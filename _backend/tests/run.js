@@ -1720,6 +1720,31 @@ if (src.indexOf('\nfunction _slaActions(') >= 0){
     {silent: false, log: true, ok200: true});
 }
 
+// ── v7.617: бот лідів — швидкодія натиску і відмова «інше» ──
+if (src.indexOf('\nfunction _leadRowV(') >= 0){
+  const cb = fn('_tgHandleCallback'), seen = fn('_tgSeen'), sheet = fn('_leadsBotSheet');
+  check('ліди: відповідь на натиск першою', 'answerCallbackQuery — перший рядок обробника; дедуп апдейтів без ScriptLock; шапка «Ліди_Бот» перевіряється раз на 6 год',
+    {ackFirst: /try\{\s*_tgAck\(cq\);/.test(cb.slice(0, 120)), noLock: !/getScriptLock/.test(seen), hdr: /lb_hdr_ok_/.test(sheet) && /_LB_SHEET_MEMO/.test(sheet)}, {ackFirst: true, noLock: true, hdr: true});
+  check('ліди: без читання всього аркуша', 'натиск читає лише рядок ліда (TextFinder), директорів — з CacheService, дзеркало — після відповіді',
+    {row: ['_leadTouchReaction', '_tgUpdateLead', '_tgEditKb', '_tgSetPending', '_tgHandlePending'].filter((f) => !/_leadRowV\(sh, /.test(fn(f)) || /getDataRange\(\)\.getValues\(\)/.test(fn(f))),
+     dirs: /CacheService/.test(fn('_tgDirsRows')), learn: /_tgDirsRows\(\)\.some/.test(fn('_tgLearnUserId')), mirror: /_mirrorFlush\(\)/.test(fn('tgWebhook')) && /_MIRROR_DEFER\[/.test(fn('_mirrorSafe'))},
+    {row: [], dirs: true, learn: true, mirror: true});
+  const R = /\nvar LEAD_REFUSE = (\[[\s\S]*?\]\s*\]);/.exec(src);
+  const LR = new Function('return ' + R[1])();
+  check('ліди: відмова — 5 причин', 'переїзд / за кордон, фінанси / дорого, школа / держсадок, логістика / далеко, інше; «інше» просить свій текст; причина на картці',
+    {list: LR.map((x) => x[2]), other: /act==='r:other'/.test(cb) && /'refother'/.test(cb), pending: /kind==='refother'/.test(fn('_tgHandlePending')), reply: /'інше: '\+/.test(fn('_tgHandleReply')),
+     card: /Причина відмови/.test(fn('_leadCardText'))},
+    {list: ['переїзд / за кордон', 'фінанси / дорого', 'школа / держсадок', 'логістика / далеко', 'інше'], other: true, pending: true, reply: true, card: true});
+  check('ліди: ручна дата ставить статус', 'після «✏️ Інша» дата екскурсії / передзвону знову ставить статус (баг коментаря v7.616)',
+    {exc: /_leadDateFull\(\('0'\+dm\[1\]\)\.slice\(-2\)\+'\.'\+\('0'\+dm\[2\]\)\.slice\(-2\)\); row\[LB\.status\]='excursion';/.test(fn('_tgHandlePending')),
+     cb: /_leadDateFull\(\('0'\+cm\[1\]\)\.slice\(-2\)\+'\.'\+\('0'\+cm\[2\]\)\.slice\(-2\)\); row\[LB\.status\]='callback_later';/.test(fn('_tgHandlePending'))}, {exc: true, cb: true});
+  // псевдо-v з _leadRowV: v[r] — рядок, r+1 — номер рядка в аркуші
+  const RV = new Function('LB', 'LEADS_BOT_HEADER', fn('_leadRowV') + ';return _leadRowV;')({lead_id: 0}, ['lead_id', 'x']);
+  const fake = {getLastRow: () => 5, getLastColumn: () => 2, getRange: (r, c, n, w) => ({createTextFinder: () => ({matchEntireCell: () => ({findNext: () => ({getRow: () => 4})})}), getValues: () => [['ld_b', 'дані']]})};
+  const vv = RV(fake, 'ld_b');
+  check('ліди: рядок ліда без читання аркуша', 'знайдений у рядку 4 → v[3] — рядок, sh.getRange(r+1) = 4', {len: vv.length, row: vv[3], nulls: vv.slice(0, 3).every((x) => x === null)}, {len: 4, row: ['ld_b', 'дані'], nulls: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

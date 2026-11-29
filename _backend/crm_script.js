@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.616
+// m.kids CRM — Google Apps Script v7.617
+// v7.617: бот лідів — швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
 // v7.616: бот лідів за аудитом — дати екскурсій/передзвонів з роком (старі «дд.мм»: −7 днів → наступний рік), «за 2 год» лише коли ≥ 2 год, tgSlaCheck під замком з перечитуванням рядка і лише полями нагадувань, лічильник LEADS_WAITING (0 — без читання таблиці), r1_sent_at/r2_sent_at, макс. час тригерів і час doPost вебхуків, tgWebhookInfo, «Передати мені» не закриває SLA, примітки ≤ 1/год, знімки дашборда рідше, тижневий звіт власнику — дія installOwnerReportTrigger + запасний шлях у tgDailyDigest
 // v7.615: статистика й воронка лідів — лише «Ліди_Бот» (без «Ліди_Історія»); імпорт історії з таблиці маркетолога вимкнено, id прибрано; тригер auditExportsNightly (лишився від v7.610) нічого не робить, поки звірку не ввімкнено, auditExportsSetup його прибирає
 // v7.614: нічна звірка експортів — прогони лише вночі 01:00–06:00 (на invoiceQueueTick, не в tgSlaCheck), о 09:00 — лише надсилання звіту
@@ -6735,12 +6736,16 @@ function _tgNorm(s){ return String(s||'').trim().replace(/\s+/g,' ').toLowerCase
 // Автовизначення user_id при першому натисканні: якщо username збігається, а user_id порожній — вписуємо.
 function _tgLearnUserId(username, user_id){
   if(!username || !user_id) return;
+  // v7.617: спершу кеш — аркуш читаємо лише коли є рядок з цим username без user_id (раз на людину, а не на кожен натиск)
+  var un = String(username).toLowerCase();
+  if (!_tgDirsRows().some(function(x, i){ return i > 0 && String(x[1]||'').replace(/^@/,'').trim().toLowerCase() === un && !String(x[2]||'').trim(); })) return;
   var sh=_tgDirsSheet(); var v=sh.getDataRange().getValues();
   for(var r=1;r<v.length;r++){
     if(String(v[r][1]||'').replace(/^@/,'').trim().toLowerCase()===String(username).toLowerCase() && !String(v[r][2]||'').trim()){
       sh.getRange(r+1,3).setValue(String(user_id));
     }
   }
+  _tgDirsDrop();   // v7.617
 }
 function _tgMention(d){
   if(!d) return '';
@@ -6845,7 +6850,7 @@ function _seedDirectorsMe(dryRun){
     o('Дописано рядки ' + start + '–' + (start + appends.length - 1));
   }
   SpreadsheetApp.flush();
-  _TG_DIRS_CACHE = null;                       // кеш читання став неактуальним
+  _tgDirsDrop();                               // кеш читання став неактуальним (v7.617: і CacheService)
 
   // Показуємо аркуш ЯК ВІН Є після запису — щоб не вірити на слово.
   var after = sh.getDataRange().getValues();
@@ -6891,11 +6896,16 @@ function _tgSend(chatId, text, extra){
   return _tgApi('sendMessage', p);
 }
 // Лист «Ліди_Бот» (створюємо з заголовком за потреби).
+var _LB_SHEET_MEMO = null;
 function _leadsBotSheet(){
+  if (_LB_SHEET_MEMO) return _LB_SHEET_MEMO;   // v7.617: один раз на виконання
   var ss = getCRMSpreadsheet();
   var need = LEADS_BOT_HEADER.length;
   var sh = ss.getSheetByName(LEADS_BOT_SHEET);
   if(!sh) sh = ss.insertSheet(LEADS_BOT_SHEET);
+  // v7.617: перевірка шапки й текстовий формат колонок (це ЗАПИС у таблицю) — раз на 6 год, а не на кожен натиск (було 3–4 рази на натиск)
+  var _hk = 'lb_hdr_ok_' + need, _hc = null; try { _hc = CacheService.getScriptCache().get(_hk); } catch(_c){}
+  if (_hc){ _LB_SHEET_MEMO = sh; return sh; }
   // грід має вмістити всі колонки, ІНАКШЕ getRange/setValue за межами кидає помилку.
   if(sh.getMaxColumns() < need) sh.insertColumnsAfter(sh.getMaxColumns(), need - sh.getMaxColumns());
   var lastCol = sh.getLastColumn();
@@ -6909,6 +6919,8 @@ function _leadsBotSheet(){
   // через що '+380…' перечитувалось як 380… і плюс зникав з картки.
   ['excursion_time','callback_time','phone'].forEach(function(cn){ var c=LEADS_BOT_HEADER.indexOf(cn)+1;
     if(c>0){ try{ sh.getRange(1,c,sh.getMaxRows(),1).setNumberFormat('@'); }catch(_tf){} } });
+  try { CacheService.getScriptCache().put(_hk, '1', 21600); } catch(_p){}
+  _LB_SHEET_MEMO = sh;
   return sh;
 }
 // Одноразове налаштування: зберегти chat_id + згенерувати секрет вебхука + створити лист +
@@ -6945,19 +6957,21 @@ function _tgSeen(updateId){
   if(updateId==null) return false;
   var cache = CacheService.getScriptCache();
   var key = 'tgu_'+updateId;
-  var lock = LockService.getScriptLock();
-  var locked=false;
-  try { locked = lock.waitLock(8000); } catch(_le){ locked=false; }
-  try {
-    if(cache.get(key)) return true;      // уже бачили → дубль
-    cache.put(key, '1', 3600);           // позначаємо ДО роботи
-    return false;
-  } finally { if(locked){ try{lock.releaseLock();}catch(_){} } }
+  // v7.617: БЕЗ ScriptLock — його тримають експорти допів / рахунки, і кожен натиск чекав до 8 с (лог 29.11: до 13,8 с на апдейт).
+  //   Реле Cloudflare відповідає Telegram 200 одразу, тож ретраїв майже немає; кешу досить.
+  if(cache.get(key)) return true;      // уже бачили → дубль
+  cache.put(key, '1', 3600);           // позначаємо ДО роботи
+  return false;
 }
 
 // ЕТАП 2: вебхук. Секрет — у query (?s=), бо Apps Script doPost не читає заголовки,
 // тож звіряємо TG_WEBHOOK_SECRET із e.parameter.s. Приймаємо лише апдейти з LEADS_CHAT_ID.
 function tgWebhook(e){
+  _MIRROR_DEFER = {};   // v7.617: дзеркало — після відповідей у Telegram
+  try { return _tgWebhookCore(e); }
+  finally { try { _mirrorFlush(); } catch(_mf){} }
+}
+function _tgWebhookCore(e){
   try{
     var secret = _tgProp('TG_WEBHOOK_SECRET');
     if(!secret || !e || !e.parameter || String(e.parameter.s) !== secret) return {ok:false, error:'bad secret'};
@@ -7156,6 +7170,7 @@ function _leadCardText(ld){
   if(_w && !_w.missing) lines.push('👤 Відповідальна: '+_w.tag);
   else if(_w) lines.push('⚠️ Відповідальну не призначено в ТГ_Директори');
   lines.push('');
+  if(ld.status==='refused' && ld.refusal) lines.push('🚫 Причина відмови: <b>'+_htmlEsc(ld.refusal)+'</b>');   // v7.617
   lines.push('Статус: <b>'+(LEAD_STATUS_LABEL[ld.status]||ld.status)+'</b>'+(ld.assignee?' · '+_htmlEsc(ld.assignee):''));
   return lines.join('\n');
 }
@@ -7231,10 +7246,22 @@ function _leadCalledKb(id){
   ]};
 }
 var LB = {}; LEADS_BOT_HEADER.forEach(function(h,i){ LB[h]=i; });   // мапа колонок
+// v7.617: рядок ліда без читання всього аркуша — TextFinder по колонці lead_id. → {r: індекс як у getValues (0 = шапка), v: [шапка-заглушка…, рядок]}
+//   Повертає «псевдо-v»: v[r] — рядок ліда, тож старі цикли for(r=1…) з sh.getRange(r+1,…) працюють без змін.
+function _leadRowV(sh, id){
+  id = String(id || '').trim(); if (!id) return [[]];
+  var last = sh.getLastRow(); if (last < 2) return [[]];
+  var cell = sh.getRange(2, LB.lead_id + 1, last - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+  if (!cell) return [[]];
+  var r1 = cell.getRow(), w = Math.max(sh.getLastColumn(), LEADS_BOT_HEADER.length), row = sh.getRange(r1, 1, 1, w).getValues()[0], v = [];
+  for (var i = 0; i < r1 - 1; i++) v.push(null);
+  v.push(row);
+  return v;
+}
 // Редагувати лише клавіатуру картки ліда за id.
 function _tgEditKb(id, kb){
-  var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues();
-  for(var r=1;r<v.length;r++){ if(String(v[r][LB.lead_id])!==String(id)) continue;
+  var sh=_leadsBotSheet(); var v=_leadRowV(sh, id);   // v7.617
+  for(var r=1;r<v.length;r++){ if(!v[r]) continue; if(String(v[r][LB.lead_id])!==String(id)) continue;
     _tgApi('editMessageReplyMarkup',{chat_id:v[r][LB.tg_chat_id], message_id:v[r][LB.tg_message_id], reply_markup:kb}); return; }
 }
 function _leadObj(row){
@@ -7243,7 +7270,7 @@ function _leadObj(row){
     campaign:row[LB['кампанія']], client_id:row[LB.client_id],   // v7.169
     chat_id:row[LB.tg_chat_id], tg_message_id:row[LB.tg_message_id], status:row[LB.status], assignee:row[LB.assignee],
     excursion_date:row[LB.excursion_date], excursion_time:_fmtTime(row[LB.excursion_time]),
-    callback_date:row[LB.callback_date], callback_time:_fmtTime(row[LB.callback_time]), notes:row[LB.notes]};
+    callback_date:row[LB.callback_date], callback_time:_fmtTime(row[LB.callback_time]), notes:row[LB.notes], refusal:row[LB.refusal_reason]};   // v7.617: причина відмови на картці
 }
 function _leadMinutes(a, b){   // рядки 'dd.MM.yyyy HH:mm'
   function ms(s){ var m=String(s||'').match(/(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})/); if(!m)return null;
@@ -7390,9 +7417,17 @@ function _mirrorLead(row){
 }
 
 // Єдина точка виклику. Бот працює далі, навіть якщо файл недоступний.
+// v7.617: під час обробки натиску дзеркало «m.kids Leads 26» (openById ~1–3 с) пишемо ПІСЛЯ відповіді в Telegram — у кінці вебхука.
+var _MIRROR_DEFER = null;
 function _mirrorSafe(row){
+  if (_MIRROR_DEFER){ _MIRROR_DEFER[String(row[LB.lead_id] || '')] = row.slice(); return true; }
   try{ return _mirrorLead(row); }
   catch(e){ _tgErr('mirror', e); return false; }
+}
+function _mirrorFlush(){
+  var q = _MIRROR_DEFER; _MIRROR_DEFER = null; if (!q) return 0;
+  var n = 0; Object.keys(q).forEach(function(k){ if (!k) return; try { _mirrorLead(q[k]); n++; } catch(e){ _tgErr('mirror', e); } });
+  return n;
 }
 
 
@@ -7545,8 +7580,8 @@ function _leadClearCallback(row){
 }
 
 function _tgUpdateLead(id, act, who){
-  var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues();
-  for(var r=1;r<v.length;r++){
+  var sh=_leadsBotSheet(); var v=_leadRowV(sh, id);   // v7.617: лише рядок ліда
+  for(var r=1;r<v.length;r++){ if(!v[r]) continue;
     if(String(v[r][LB.lead_id])!==id) continue;
     var row=v[r], now=formatDate(new Date()), toast='';
     function addlog(a){ var arr=[]; try{arr=JSON.parse(row[LB.log]||'[]');}catch(_){}; arr.push({ts:now,who:who,act:a}); row[LB.log]=JSON.stringify(arr); }
@@ -9361,9 +9396,14 @@ function _pad2(s,n){ s=String(s); while(s.length<n) s+=' '; return s; }
 var _TG_DIRS_CACHE = null;
 function _tgDirsRows(){                       // один читальний прохід на виконання,
   if(_TG_DIRS_CACHE) return _TG_DIRS_CACHE;   // а не по разу на кожен лід у tgSlaCheck
-  _TG_DIRS_CACHE = _tgDirsSheet().getDataRange().getValues();
+  // v7.617: між виконаннями — з CacheService (10 хв), щоб натиск кнопки не читав аркуш директорів
+  try { var _c = CacheService.getScriptCache().get(TG_DIRS_CACHE_KEY); if (_c){ _TG_DIRS_CACHE = JSON.parse(_c); return _TG_DIRS_CACHE; } } catch(_e){}
+  _TG_DIRS_CACHE = _tgDirsSheet().getDataRange().getDisplayValues();
+  try { CacheService.getScriptCache().put(TG_DIRS_CACHE_KEY, JSON.stringify(_TG_DIRS_CACHE), 600); } catch(_p){}
   return _TG_DIRS_CACHE;
 }
+var TG_DIRS_CACHE_KEY = 'tg_dirs_v1';
+function _tgDirsDrop(){ _TG_DIRS_CACHE = null; try { CacheService.getScriptCache().remove(TG_DIRS_CACHE_KEY); } catch(_e){} }
 function _tgDirsRow(r){
   return {row:r+1, loc:String(_tgDirsRows()[r][0]||'').trim(),
           username:String(_tgDirsRows()[r][1]||'').replace(/^@/,'').trim(),
@@ -9407,8 +9447,8 @@ function _tgWhoFor(loc){
 // ═══════════════════════════════════════════════════════════════════════════
 function _leadTouchReaction(id, who){
   try{
-    var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues(); var now=formatDate(new Date());
-    for(var r=1;r<v.length;r++){
+    var sh=_leadsBotSheet(); var v=_leadRowV(sh, id); var now=formatDate(new Date());   // v7.617: лише рядок ліда
+    for(var r=1;r<v.length;r++){ if(!v[r]) continue;
       if(String(v[r][LB.lead_id])!==String(id)) continue;
       var row=v[r];
       if(String(row[LB.first_reaction_at]||'').trim()) return false;   // вже зафіксовано
@@ -9430,16 +9470,22 @@ var LEAD_NAV_ACTS = {note:1, campaign:1, exother:1, extother:1, cbother:1, cbtot
 function _leadIsNavAct(act){ act = String(act || ''); return !!LEAD_NAV_ACTS[act] || act.indexOf('exth:') === 0 || act.indexOf('cbth:') === 0; }
 function _tgHandleCallback(cq){
   try{
+    _tgAck(cq);   // v7.617: відповідь Telegram ПЕРШИМ рядком, до будь-якого читання таблиць (кнопка перестає «крутитись» одразу)
+    try { _trigAcc('·tg: до відповіді на натиск', _EXEC_T0); } catch(_ta){}
     var parts=String(cq.data||'').split('|');
-    if(parts[0]!=='L'){ _tgAck(cq); return; }
+    if(parts[0]!=='L'){ return; }
     var id=parts[1], act=parts[2];
     var who=cq.from && (cq.from.username?('@'+cq.from.username):(cq.from.first_name||'')) || '';
-    try{ if(cq.from && cq.from.username && cq.from.id){ _tgLearnUserId(cq.from.username, cq.from.id); _TG_DIRS_CACHE=null; } }catch(_lu){}  // автозаповнення user_id
+    try{ if(cq.from && cq.from.username && cq.from.id){ _tgLearnUserId(cq.from.username, cq.from.id); } }catch(_lu){}  // автозаповнення user_id (v7.617: аркуш — лише якщо треба дописати)
     // v7.156: фіксуємо реакцію ДО розгалуження. v7.613: але НЕ на кнопки-переходи (відкрити меню дат / годин, «← назад»,
     //   запит примітки чи кампанії без тексту) — вони не змінюють ліда, а SLA закривали: Бровари 27.11 18:36, «Олена 2 роки» —
     //   натиск о 18:38 без дії, статус лишився «новий», нагадування о 18:51 не пішло. Реакцію ставлять сама дія (_tgUpdateLead)
     //   або введений текст (_tgHandlePending / _tgHandleReply).
     if (!_leadIsNavAct(act)) _leadTouchReaction(id, who);
+    // v7.617: «🚫 Відмова → інше» — фіксуємо відмову одразу (статус, кнопки прибрано, нагадування вимкнено) і просимо написати свою причину
+    if(act==='r:other'){ var ro=_tgUpdateLead(id, act, who);
+      if(ro&&ro.ld) _tgApi('editMessageText',{chat_id:ro.ld.chat_id, message_id:ro.ld.tg_message_id, text:_leadCardText(ro.ld), parse_mode:'HTML', reply_markup:{inline_keyboard:[]}});
+      _tgSetPending(cq, id, 'refother', 'напишіть причину відмови (своїми словами):', 'Причина відмови'); return; }
     // Кнопки, що чекають ВВІД: лише popup-підтвердження, НІЧОГО в чат; наступне повідомлення = ввід.
     if(act==='note'){    _tgAck(cq); _tgSetPending(cq, id, 'note',    'напишіть примітку:',              'Примітка до ліда'); return; }
     if(act==='campaign'){_tgAck(cq); _tgSetPending(cq, id, 'campaign','напишіть кампанію:',              'напр. знижка вересень'); return; }   // v7.169
@@ -9480,7 +9526,8 @@ function _fmtTime(v){
   if(Object.prototype.toString.call(v)==='[object Date]') return Utilities.formatDate(v,'Europe/Kiev','H:mm');
   var m=String(v).match(/(\d{1,2}):(\d{2})/); return m?((+m[1])+':'+m[2]):String(v);
 }
-function _tgAck(cq, text){ try{ _tgApi('answerCallbackQuery',{callback_query_id:cq.id, text:text||'✅ Прийнято'}); }catch(_){} }
+var _TG_ACKED = {};
+function _tgAck(cq, text){ if(!cq || _TG_ACKED[cq.id]) return; _TG_ACKED[cq.id] = 1; try{ _tgApi('answerCallbackQuery',{callback_query_id:cq.id, text:text||'✅ Прийнято'}); }catch(_){} }   // v7.617: один раз на натиск
 
 // 📝 Примітка: шлемо force_reply-запит (як reply на картку → тред), мапимо message_id
 // цього запиту → message_id картки в Cache. Людина одразу пише у підставлене поле, не
@@ -9492,8 +9539,8 @@ function _tgAck(cq, text){ try{ _tgApi('answerCallbackQuery',{callback_query_id:
 // стан очікуваного вводу по user_id. promptMid зберігаємо, щоб потім видалити запрошення разом із
 // повідомленням користувача. Наступне текстове повідомлення цієї людини → ввід.
 function _tgSetPending(cq, id, kind, promptText, placeholder){
-  var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues();
-  for(var r=1;r<v.length;r++){
+  var sh=_leadsBotSheet(); var v=_leadRowV(sh, id);   // v7.617
+  for(var r=1;r<v.length;r++){ if(!v[r]) continue;
     if(String(v[r][LB.lead_id])!==String(id)) continue;
     var chat=v[r][LB.tg_chat_id], mid=v[r][LB.tg_message_id]; var f=cq.from||{};
     var mention = f.username ? ('@'+f.username) : ('<a href="tg://user?id='+f.id+'">'+_htmlEsc(f.first_name||'ви')+'</a>');
@@ -9505,8 +9552,8 @@ function _tgSetPending(cq, id, kind, promptText, placeholder){
 }
 // Обробка очікуваного вводу. leadId + kind + текст. Видаляє повідомлення користувача і запрошення.
 function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
-  var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues(); var now=formatDate(new Date());
-  for(var r=1;r<v.length;r++){
+  var sh=_leadsBotSheet(); var v=_leadRowV(sh, leadId); var now=formatDate(new Date());   // v7.617
+  for(var r=1;r<v.length;r++){ if(!v[r]) continue;
     if(String(v[r][LB.lead_id])!==String(leadId)) continue;
     var row=v[r]; var chat=row[LB.tg_chat_id]; var nextKb=null;
     var a=[]; try{a=JSON.parse(row[LB.log]||'[]');}catch(_){}; a.push({ts:now,who:who,act:kind,text:String(text).slice(0,200)}); row[LB.log]=JSON.stringify(a);
@@ -9517,7 +9564,7 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
     // станів треба тримати і тут — інакше дірка лишилася б саме в цьому шляху.
     } else if(kind==='excdate'){
       var _et=_extractTime(String(text)); var _tx=_et.time?_et.rest:String(text);
-      var dm=_tx.match(/(\d{1,2})[.\/](\d{1,2})/); if(dm){ row[LB.excursion_date]=_leadDateFull(('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2));   // v7.616: з роком row[LB.status]='excursion';
+      var dm=_tx.match(/(\d{1,2})[.\/](\d{1,2})/); if(dm){ row[LB.excursion_date]=_leadDateFull(('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2)); row[LB.status]='excursion';   // v7.616: з роком (v7.617: коментар більше не ховає статус)
         if(_leadClearCallback(row)) a.push({ts:now,who:who,act:'cb_cleared:exc'});
         _leadArmExc(row);
         // час уже названий у тексті → не питаємо його вдруге
@@ -9527,13 +9574,15 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
         if(_leadClearCallback(row)) a.push({ts:now,who:who,act:'cb_cleared:exc'});
         _leadArmExc(row); }
     } else if(kind==='cbdate'){
-      var cm=String(text).match(/(\d{1,2})[.\/](\d{1,2})/); if(cm){ row[LB.callback_date]=_leadDateFull(('0'+cm[1]).slice(-2)+'.'+('0'+cm[2]).slice(-2));   // v7.616: з роком row[LB.status]='callback_later';
+      var cm=String(text).match(/(\d{1,2})[.\/](\d{1,2})/); if(cm){ row[LB.callback_date]=_leadDateFull(('0'+cm[1]).slice(-2)+'.'+('0'+cm[2]).slice(-2)); row[LB.status]='callback_later';   // v7.616: з роком (v7.617: коментар більше не ховає статус)
         _leadArmCb(row); nextKb=_leadCbTimeKb(leadId); }
     } else if(kind==='campaign'){
       row[LB['кампанія']]=String(text).trim().slice(0,120);   // v7.169
     } else if(kind==='cbtime'){
       var ct2=String(text).match(/(\d{1,2})[:.](\d{2})/); if(ct2){ row[LB.callback_time]=(+ct2[1])+':'+ct2[2]; row[LB.status]='callback_later';
         _leadArmCb(row); }
+    } else if(kind==='refother'){   // v7.617: «🚫 Відмова → інше» — свій текст причини
+      var rt=String(text).trim().slice(0,150); if(rt){ row[LB.status]='refused'; row[LB.refusal_reason]='інше: '+rt; _leadClearCallback(row); _leadCancelExc(row); }
     }
     row[LB.log]=JSON.stringify(a);   // гілки вище могли дописати в журнал — пересеріалізуємо
     if(!String(row[LB.first_reaction_at]).trim()){ row[LB.first_reaction_at]=now; if(!String(row[LB.assignee]).trim()) row[LB.assignee]=who;
@@ -9751,6 +9800,10 @@ function _tgHandleReply(cardMid, text, who, opts){
     // Було навпаки — у notes лягав увесь текст, тож «екскурсія 25.08» одночасно
     // оновлювала дату і дублювалась рядком «📝 Примітка: екскурсія 25.08».
     var askTime=false, rest=String(text);
+    // v7.617: відмова «інше» — відповідь на картку стає причиною («інше: <текст>»), а не приміткою
+    if(String(row[LB.status])==='refused' && String(row[LB.refusal_reason]||'').trim()==='інше'){
+      row[LB.refusal_reason]='інше: '+String(text).trim().slice(0,150); rest='';
+    }
     if(opts.kind==='exc'){
       // після кнопки «✏️ Інша дата» текст буває голим «25.08», без слова «екскурсія»
       var et=_extractTime(rest); var etime=et.time; if(etime) rest=et.rest;
@@ -10044,7 +10097,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.616', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.617', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
