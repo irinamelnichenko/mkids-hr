@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.617
-// v7.617: бот лідів — швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
+// v7.617: бот лідів — текст у групі: відповідь на картку і ≥ 9 цифр мають пріоритет над очікуваним введенням (Тест4 більше не губиться), очікування 3 хв; швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
 // v7.616: бот лідів за аудитом — дати екскурсій/передзвонів з роком (старі «дд.мм»: −7 днів → наступний рік), «за 2 год» лише коли ≥ 2 год, tgSlaCheck під замком з перечитуванням рядка і лише полями нагадувань, лічильник LEADS_WAITING (0 — без читання таблиці), r1_sent_at/r2_sent_at, макс. час тригерів і час doPost вебхуків, tgWebhookInfo, «Передати мені» не закриває SLA, примітки ≤ 1/год, знімки дашборда рідше, тижневий звіт власнику — дія installOwnerReportTrigger + запасний шлях у tgDailyDigest
 // v7.615: статистика й воронка лідів — лише «Ліди_Бот» (без «Ліди_Історія»); імпорт історії з таблиці маркетолога вимкнено, id прибрано; тригер auditExportsNightly (лишився від v7.610) нічого не робить, поки звірку не ввімкнено, auditExportsSetup його прибирає
 // v7.614: нічна звірка експортів — прогони лише вночі 01:00–06:00 (на invoiceQueueTick, не в tgSlaCheck), о 09:00 — лише надсилання звіту
@@ -7003,20 +7003,23 @@ function _tgWebhookCore(e){
         _tgSend(allow, '🧹 Закрито тестових лідів (були «нові»): <b>'+cl.count+'</b>', {reply_to_message_id: msg.message_id});
         return {ok:true, kind:'closeold', count:cl.count};
       }
-      // ОЧІКУВАНИЙ ВВІД: якщо ця людина щойно тапнула кнопку вводу — її наступне повідомлення = ввід.
+      // v7.617 МАРШРУТ ТЕКСТУ (Тест4 29.11 загубився як «введення» після кнопки):
+      //   1) /newlead, /lead → новий лід; 2) відповідь (reply) на КАРТКУ → до цього ліда; 3) ≥ 9 цифр → завжди новий лід, навіть якщо від
+      //   цієї людини чекали введення; 4) очікуване введення — лише від тієї ж людини (ключ — її user_id), 3 хв; 5) інше — звичайний чат.
       var pend=null; try{ pend=CacheService.getScriptCache().get('tgpend_'+(msg.from&&msg.from.id)); }catch(_p){}
-      if (pend){
+      var _isCmd=/^\/(newlead|lead)\b/i.test(txt), _rmid=msg.reply_to_message ? String(msg.reply_to_message.message_id) : '';
+      var _toCard=(_rmid && !_isCmd) ? _leadIsCardMsg(_rmid) : false;
+      var _route=_tgTextRoute(!!pend, _toCard, txt.replace(/\D/g,'').length, _isCmd);
+      if (_route==='reply'){
+        if (_tgHandleReply(_rmid, txt, who, {})) return {ok:true, kind:'reply-log'};
+      }
+      else if (_route==='pending'){
         var pp=pend.split('|');   // leadId | kind | promptMid
         var okp=_tgHandlePending(pp[0], pp[1], txt, who, pp[2], String(msg.message_id));
         try{ CacheService.getScriptCache().remove('tgpend_'+msg.from.id); }catch(_){}
         if(okp) return {ok:true, kind:'pending:'+pp[1]};
       }
-      // Пряма відповідь у тред картки (не через кнопку) → лог + збагачення
-      if (msg.reply_to_message && !/^\/(newlead|lead)\b/i.test(txt)){
-        if (_tgHandleReply(String(msg.reply_to_message.message_id), txt, who, {})) return {ok:true, kind:'reply-log'};
-      }
-      // ЕТАП 3+4: команда /newlead АБО будь-який текст із телефоном ≥9 цифр → новий лід
-      if (/^\/(newlead|lead)\b/i.test(txt) || txt.replace(/\D/g,'').length>=9){
+      else if (_route==='newlead'){
         try{
           var parsed = _parseLead(txt);
           var cr = _tgCreateLead(parsed, who);
@@ -9468,6 +9471,19 @@ function _leadTouchReaction(id, who){
 // v7.613: кнопки, що лише відкривають меню / просять ввід (лід не змінюють) — не реакція для SLA.
 var LEAD_NAV_ACTS = {note:1, campaign:1, exother:1, extother:1, cbother:1, cbtother:1, later:1, exc:1, back:1, extback:1, cbtback:1, refuse:1, reassign:1};   // v7.616: «🔄 Передати мені» лише міняє відповідальну, SLA не закриває
 function _leadIsNavAct(act){ act = String(act || ''); return !!LEAD_NAV_ACTS[act] || act.indexOf('exth:') === 0 || act.indexOf('cbth:') === 0; }
+// v7.617: куди йде текст у групі (чиста функція, тест). → 'newlead' | 'reply' | 'pending' | 'chat'
+function _tgTextRoute(hasPending, replyToCard, digits, isCmd){
+  if (isCmd) return 'newlead';
+  if (replyToCard) return 'reply';
+  if (Number(digits) >= 9) return 'newlead';
+  if (hasPending) return 'pending';
+  return 'chat';
+}
+// Чи це повідомлення — картка ліда (за tg_message_id, без читання всього аркуша)
+function _leadIsCardMsg(mid){
+  try { var sh = _leadsBotSheet(), last = sh.getLastRow(); if (last < 2) return false;
+        return !!sh.getRange(2, LB.tg_message_id + 1, last - 1, 1).createTextFinder(String(mid)).matchEntireCell(true).findNext(); } catch(_e){ return false; }
+}
 function _tgHandleCallback(cq){
   try{
     _tgAck(cq);   // v7.617: відповідь Telegram ПЕРШИМ рядком, до будь-якого читання таблиць (кнопка перестає «крутитись» одразу)
@@ -9526,6 +9542,7 @@ function _fmtTime(v){
   if(Object.prototype.toString.call(v)==='[object Date]') return Utilities.formatDate(v,'Europe/Kiev','H:mm');
   var m=String(v).match(/(\d{1,2}):(\d{2})/); return m?((+m[1])+':'+m[2]):String(v);
 }
+var TG_PEND_TTL_S = 180;   // v7.617: очікуване введення після кнопки — 3 хв
 var _TG_ACKED = {};
 function _tgAck(cq, text){ if(!cq || _TG_ACKED[cq.id]) return; _TG_ACKED[cq.id] = 1; try{ _tgApi('answerCallbackQuery',{callback_query_id:cq.id, text:text||'✅ Прийнято'}); }catch(_){} }   // v7.617: один раз на натиск
 
@@ -9546,7 +9563,7 @@ function _tgSetPending(cq, id, kind, promptText, placeholder){
     var mention = f.username ? ('@'+f.username) : ('<a href="tg://user?id='+f.id+'">'+_htmlEsc(f.first_name||'ви')+'</a>');
     var p=_tgSend(chat, mention+', '+promptText, {reply_to_message_id:mid, reply_markup:{force_reply:true, selective:true, input_field_placeholder:placeholder}});
     var pmid=p&&p.result&&p.result.message_id;
-    try{ CacheService.getScriptCache().put('tgpend_'+f.id, String(id)+'|'+kind+'|'+(pmid||''), 300); }catch(_){}
+    try{ CacheService.getScriptCache().put('tgpend_'+f.id, String(id)+'|'+kind+'|'+(pmid||''), TG_PEND_TTL_S); }catch(_){}   // v7.617: 3 хв (було 5)
     return;
   }
 }

@@ -1745,6 +1745,23 @@ if (src.indexOf('\nfunction _leadRowV(') >= 0){
   check('ліди: рядок ліда без читання аркуша', 'знайдений у рядку 4 → v[3] — рядок, sh.getRange(r+1) = 4', {len: vv.length, row: vv[3], nulls: vv.slice(0, 3).every((x) => x === null)}, {len: 4, row: ['ld_b', 'дані'], nulls: true});
 }
 
+// ── v7.617: маршрут тексту в групі лідів (Тест4) ──
+if (src.indexOf('\nfunction _tgTextRoute(') >= 0){
+  const RT = new Function(fn('_tgTextRoute') + ';return _tgTextRoute;')();
+  const digits = (t) => t.replace(/\D/g, '').length;
+  check('ліди: новий лід не губиться як введення', 'від тієї ж людини чекали примітку, а вона пише лід з телефоном — створюється новий лід',
+    {lead: RT(true, false, digits('Позняки Тест4 3 роки 0670000004'), false), cmd: RT(true, false, 0, true)}, {lead: 'newlead', cmd: 'newlead'});
+  check('ліди: очікуване введення', 'без телефону від тієї ж людини — введення (примітка/кампанія/час); дата з часом не плутається з телефоном; без очікування — звичайний чат',
+    {note: RT(true, false, digits('передзвонити ввечері'), false), time: RT(true, false, digits('25.08 о 14:30'), false), chat: RT(false, false, digits('привіт'), false)},
+    {note: 'pending', time: 'pending', chat: 'chat'});
+  check('ліди: відповідь на картку', 'reply на картку йде до цього ліда — навіть коли чекали введення і навіть з телефоном у тексті',
+    {plain: RT(true, true, 0, false), phone: RT(false, true, digits('новий номер 0671112233'), false)}, {plain: 'reply', phone: 'reply'});
+  const wh = fn('_tgWebhookCore');
+  check('ліди: очікування — лише від тієї ж людини, 3 хв', 'ключ очікування — user_id того, хто натиснув; час — 180 с',
+    {key: /'tgpend_'\+\(msg\.from&&msg\.from\.id\)/.test(wh), ttl: /\nvar TG_PEND_TTL_S = 180;/.test(src), put: /TG_PEND_TTL_S\)/.test(fn('_tgSetPending')), route: /_tgTextRoute\(/.test(wh)},
+    {key: true, ttl: true, put: true, route: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
