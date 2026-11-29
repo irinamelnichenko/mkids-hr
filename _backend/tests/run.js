@@ -1624,14 +1624,15 @@ if (src.indexOf('\nfunction _cardsFromPayPlan(') >= 0){
 
 // ── v7.612: квота тригерів, допи → Payment за зв'язком, закриті місяці в OPEX / ЗП ──
 if (src.indexOf('\nfunction _invTickDue(') >= 0){
-  const Q = new Function(/\nvar INV_TICK_IDLE_MS[^\n]*/.exec(src)[0] + '\n' + fn('_invTickDue') + '\n' + fn('_dsStale') + ';return {_invTickDue, _dsStale};')();
+  const Q = new Function(/\nvar INV_TICK_IDLE_MS[^\n]*/.exec(src)[0] + '\n' + (/\nvar DSNAP_MIN_AGE_S[^\n]*/.exec(src) || [''])[0] + '\n' + fn('_invTickDue') + '\n' + fn('_dsStale') + ';return {_invTickDue, _dsStale};')();
   const now = 1e12;
   check('квота: черга рахунків за подією', 'повний прохід — є нове (вебхук) або минуло 30 хв; інакше тік порожній',
     {dirty: Q._invTickDue('1', now - 60000, now), idle: Q._invTickDue(null, now - 60000, now), late: Q._invTickDue(null, now - 31 * 60000, now), first: Q._invTickDue(null, null, now)},
     {dirty: true, idle: false, late: true, first: true});
-  check('квота: знімки дашборда', 'частина перебудовується лише коли змінились дані або знімок застарів',
-    {same: Q._dsStale({sig: '1,2', at: now - 600000}, '1,2', 3600, now), changed: Q._dsStale({sig: '1,2', at: now - 600000}, '1,3', 3600, now), old: Q._dsStale({sig: '', at: now - 4000000}, '', 3600, now), none: Q._dsStale(null, '', 3600, now)},
-    {same: false, changed: true, old: true, none: true});
+  check('квота: знімки дашборда', 'частина перебудовується, коли знімок застарів, або коли змінились дані — але не частіше 1 разу на годину (v7.616)',
+    {same: Q._dsStale({sig: '1,2', at: now - 600000}, '1,2', 10800, now), changed10m: Q._dsStale({sig: '1,2', at: now - 600000}, '1,3', 10800, now), changed2h: Q._dsStale({sig: '1,2', at: now - 7200000}, '1,3', 10800, now),
+     old: Q._dsStale({sig: '', at: now - 11000000}, '', 10800, now), none: Q._dsStale(null, '', 3600, now)},
+    {same: false, changed10m: false, changed2h: true, old: true, none: true});
   check('квота: статті рахунків', 'заявки «чекає» без локації не забирають пачку; пропущені — кеш 6 год; час приміток на tgSlaCheck рахується',
     {noLoc: /не локація/.test(fn('_catPendingSweep')) && /cat_skip_/.test(fn('_catPendingSweep')), notes: /_trigAcc\('notesTick \(на tgSlaCheck\)'/.test(src), webhook: /INV_DIRTY', '1'/.test(fn('tgInvoiceWebhook'))},
     {noLoc: true, notes: true, webhook: true});
@@ -1655,7 +1656,7 @@ if (src.indexOf('\nfunction _leadIsNavAct(') >= 0){
   const N = new Function(/\nvar LEAD_NAV_ACTS[^\n]*/.exec(src)[0] + '\n' + fn('_leadIsNavAct') + ';return _leadIsNavAct;')();
   check('SLA лідів: що є реакцією', 'меню екскурсії / передзвону, години, «назад», запит примітки — не реакція; взяти, додзвонився, не відповів, дата, договір, причина відмови — реакція',
     {nav: ['exc', 'later', 'note', 'campaign', 'back', 'exth:10', 'cbth:9', 'extback', 'refuse', 'exother'].filter((a) => !N(a)),
-     real: ['take', 'call_ok', 'call_no', 'sign', 'exd:28.11', 'ext:10:00', 'cbd:28.11', 'cbt:9:00', 'r:price', 'reassign'].filter((a) => N(a))}, {nav: [], real: []});
+     real: ['take', 'call_ok', 'call_no', 'sign', 'exd:28.11', 'ext:10:00', 'cbd:28.11', 'cbt:9:00', 'r:price'].filter((a) => N(a)), reassign: N('reassign')}, {nav: [], real: [], reassign: true});
   check('SLA лідів: першочергово', 'у tgSlaCheck немає нічної звірки; реакцію ставить лише не-перехід',
     {sla: !/_auditExpPiggy/.test(fn('tgSlaCheck')), gate: /if \(!_leadIsNavAct\(act\)\) _leadTouchReaction/.test(fn('_tgHandleCallback'))}, {sla: true, gate: true});
 }
@@ -1668,6 +1669,55 @@ if (/\nvar LEADS_HISTORY_IN_STATS/.test(src)){
     {id: false, srcId: true, off: true, guardImport: true, guardStats: true});
   check('звірка: тригер-сирота', 'auditExportsNightly нічого не робить без AUDIT_EXP_ON; auditExportsSetup прибирає тригери звірки',
     {nightly: /AUDIT_EXP_ON'\) !== '1'\) return;/.test(fn('auditExportsNightly')), setup: /deleteTrigger/.test(fn('auditExportsSetup'))}, {nightly: true, setup: true});
+}
+
+// ── v7.616: бот лідів за аудитом ──
+if (src.indexOf('\nfunction _slaActions(') >= 0){
+  const H = /\nvar LEADS_BOT_HEADER = \[([\s\S]*?)\];/.exec(src)[1];
+  const consts = 'var LEADS_BOT_HEADER = [' + H + ']; var LB = {}; LEADS_BOT_HEADER.forEach(function(h,i){ LB[h]=i; }); var TG_M15 = 15, TG_M30 = 30, TG_CALLH = 2, TG_TEST = false;';
+  const L = new Function(consts + '\n' + ['_leadMs', '_fmtTime', '_htmlEsc', '_leadDateParts', '_leadDateFull', '_leadDM', '_leadDateTimeMs', '_exc2hOk', '_leadWaits', '_leadsWaitingCount', '_slaSkip', '_slaActions'].map(fn).join('\n') +
+    '\n' + /\nvar EXC2H_GRACE_MS[^\n]*/.exec(src)[0] + '\n' + /\nvar LEADS_WAITING_PROP[^\n]*/.exec(src)[0] + ';return {LB, LEADS_BOT_HEADER, _leadDateFull, _leadDM, _leadDateTimeMs, _exc2hOk, _leadsWaitingCount, _slaSkip, _slaActions, _leadMs};')();
+  const dec = new Date(2026, 11, 30, 12, 0).getTime(), nov = new Date(2026, 10, 29, 12, 0).getTime();
+  check('ліди: дата з роком', 'нова дата — дд.мм.рррр; «05.01» у грудні — наступний рік; дата до 7 днів тому — цей рік; рік у тексті береться як є',
+    {jan: L._leadDateFull('05.01', dec), week: L._leadDateFull('25.12', dec), old: L._leadDateFull('20.11', dec), full: L._leadDateFull('03.03.2026', dec), dm: L._leadDM('05.01.2027')},
+    {jan: '05.01.2027', week: '25.12.2026', old: '20.11.2027', full: '03.03.2026', dm: '05.01'});
+  const row = (o) => { const a = L.LEADS_BOT_HEADER.map(() => ''); Object.keys(o).forEach((k) => { a[L.LB[k]] = o[k]; }); return a; };
+  const who = () => ({tag: '@dir', warn: '', missing: false});
+  const at = (s) => L._leadMs(s);
+  const ex = row({lead_id: 'x', status: 'excursion', excursion_date: '05.01', excursion_time: '11:00', reminders: '{}', child: 'Софія'});
+  const keys = (r, nowS) => L._slaActions(r, at(nowS), nowS, who).map((a) => a.key + (a.text ? '+' : '-'));
+  check('ліди: екскурсія в січні, записана в грудні', 'нагадування не «згоряють»: 30.12 нічого; 04.01 18:00 — «завтра»; 05.01 09:00 — «за 2 год»',
+    {dec30: keys(ex, '30.12.2026 12:00'), eve: keys(ex, '04.01.2027 18:02'), pre2: keys(row({lead_id: 'x', status: 'excursion', excursion_date: '05.01.2027', excursion_time: '11:00', reminders: '{"exEve":1}'}), '05.01.2027 09:03')},
+    {dec30: [], eve: ['exEve+'], pre2: ['ex2h+']});
+  const late = row({lead_id: 'y', status: 'excursion', excursion_date: '27.11.2026', excursion_time: '21:40', reminders: '{"exEve":1}'});
+  check('ліди: «за 2 год» лише коли ≥ 2 год', 'екскурсію записали за 38 хв — «за 2 год» не шлемо, лише позначаємо',
+    {late: keys(late, '27.11.2026 21:02'), ok: L._exc2hOk(at('27.11.2026 21:40'), at('27.11.2026 19:43')), no: L._exc2hOk(at('27.11.2026 21:40'), at('27.11.2026 21:02'))},
+    {late: ['ex2h-'], ok: true, no: false});
+  const nw = row({lead_id: 'z', status: 'new', created_at: '28.11.2026 10:00', reminders: '{}'});
+  check('ліди: SLA 15 / 30 хв', '15 хв — нагадування (r1_sent_at), 30 хв — ескалація (r2_sent_at); реакція — нічого',
+    {m14: keys(nw, '28.11.2026 10:14'), m15: keys(nw, '28.11.2026 10:15'), m31: keys(row({lead_id: 'z', status: 'new', created_at: '28.11.2026 10:00', reminders: '{"r1":"x"}'}), '28.11.2026 10:31'),
+     reacted: keys(row({lead_id: 'z', status: 'new', created_at: '28.11.2026 10:00', first_reaction_at: '28.11.2026 10:05', reminders: '{}'}), '28.11.2026 10:40'),
+     col: (() => { const r = nw.slice(); L._slaActions(r, at('28.11.2026 10:16'), '28.11.2026 10:16', who)[0].patch.forEach((f) => f(r)); return [r[L.LB.r1_sent_at], r[L.LB.first_reaction_at]]; })()},
+    {m14: [], m15: ['r1+'], m31: ['r2+'], reacted: [], col: ['28.11.2026 10:16', '']});
+  const na = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '0', reminders: '{}'});
+  check('ліди: «не відповів»', '+2 год — спроба 1/3; 3 спроби + 2 год — «не вдалось»; одразу після — нічого (без дублю)',
+    {h1: keys(na, '28.11.2026 09:30'), h2: keys(na, '28.11.2026 10:01'), fin: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 14:00', call_attempts: '3'}), '28.11.2026 16:05'),
+     after: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 10:01', call_attempts: '1'}), '28.11.2026 10:06')},
+    {h1: [], h2: ['call1+'], fin: ['unreachable+'], after: []});
+  const W = [L.LEADS_BOT_HEADER, nw, row({lead_id: 'a', status: 'signed'}), row({lead_id: 'b', status: 'excursion', excursion_date: '27.11.2026', reminders: '{"exEve":1,"ex2h":1,"exAfter":1}'}), na];
+  check('ліди: лічильник, що чекають', 'новий без реакції і «не відповів» — чекають; договір і відпрацьована екскурсія — ні; 0 — tgSlaCheck не читає таблицю (але раз на годину — повний прохід)',
+    {n: L._leadsWaitingCount(W), skip0: L._slaSkip('0', Date.now() - 600000, Date.now()), hourly: L._slaSkip('0', Date.now() - 3700000, Date.now()), unknown: L._slaSkip(null, Date.now(), Date.now())},
+    {n: 2, skip0: true, hourly: false, unknown: false});
+  const sla = fn('_tgSlaCheck__impl');
+  check('ліди: tgSlaCheck під замком', 'перечитує рядок під LockService і пише лише поля нагадувань; реакція не чіпає r1_sent_at; doPost вебхука й макс. час логуються; tgWebhookInfo — лише читання',
+    {lock: /getUserLock\(\)/.test(sla) && /tryLock/.test(sla) && /var fresh = sh\.getRange/.test(sla), noOldWrite: !/sh\.getRange\(r\+1,1,1,row\.length\)\.setValues\(\[row\]\)/.test(sla),
+     touch: !/r1_sent_at/.test(fn('_leadTouchReaction')), doPost: /_trigAcc\('·doPost: tgWebhook'/.test(src), max: /x\.max = ms/.test(fn('_trigAcc')),
+     info: /getWebhookInfo/.test(fn('tgWebhookInfo')) && !/setWebhook|deleteWebhook/.test(fn('tgWebhookInfo')), notes: /60 \* 60 \* 1000/.test(fn('_notesTickPiggy')), net: /weeklyOwnerReport\(\)/.test(fn('_ownerReportSafetyNet'))},
+    {lock: true, noOldWrite: true, touch: true, doPost: true, max: true, info: true, notes: true, net: true});
+  const RL = path.join(__dirname, '..', '..', '_worker', 'tg-relay.js');
+  if (fs.existsSync(RL)) check('реле: помилки в лог', 'замість .catch(() => {}) — console.error зі статусом і текстом; Telegram і далі отримує 200',
+    {silent: /\.catch\(\(\) => \{\}\)\s*\/\/ збій exec/.test(fs.readFileSync(RL, 'utf8')), log: /console\.error/.test(fs.readFileSync(RL, 'utf8')), ok200: /return new Response\('ok', \{ status: 200 \}\)/.test(fs.readFileSync(RL, 'utf8'))},
+    {silent: false, log: true, ok200: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

@@ -57,13 +57,23 @@ export default {
     const target = `${env.EXEC_URL}?action=${action}&s=${encodeURIComponent(secret)}`;
 
     // Telegram отримує 200 негайно; Apps Script доопрацьовує у фоні.
+    // v7.616: збій exec більше не ковтаємо мовчки — статус і текст ідуть у лог воркера
+    //   (Cloudflare → Workers → <воркер> → Logs / `wrangler tail`). Відповідь Telegram і далі 200 (без ретраїв).
     ctx.waitUntil(
       fetch(target, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
         redirect: 'follow',          // ← те, чого не вміє Telegram
-      }).catch(() => {})             // збій exec не має перетворюватись на ретрай Telegram
+      }).then(async (r) => {
+        const text = await r.text().catch(() => '');
+        // Apps Script на помилку відповідає 200 з {"ok":false,…} (напр. «bad secret») — теж у лог
+        if (!r.ok || /"ok"\s*:\s*false/.test(text)) {
+          console.error(JSON.stringify({ relay: action, status: r.status, body: text.slice(0, 500) }));
+        }
+      }).catch((e) => {
+        console.error(JSON.stringify({ relay: action, status: 'fetch-failed', error: String(e && e.message || e) }));
+      })
     );
 
     return new Response('ok', { status: 200 });

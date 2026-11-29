@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.615
+// m.kids CRM — Google Apps Script v7.616
+// v7.616: бот лідів за аудитом — дати екскурсій/передзвонів з роком (старі «дд.мм»: −7 днів → наступний рік), «за 2 год» лише коли ≥ 2 год, tgSlaCheck під замком з перечитуванням рядка і лише полями нагадувань, лічильник LEADS_WAITING (0 — без читання таблиці), r1_sent_at/r2_sent_at, макс. час тригерів і час doPost вебхуків, tgWebhookInfo, «Передати мені» не закриває SLA, примітки ≤ 1/год, знімки дашборда рідше, тижневий звіт власнику — дія installOwnerReportTrigger + запасний шлях у tgDailyDigest
 // v7.615: статистика й воронка лідів — лише «Ліди_Бот» (без «Ліди_Історія»); імпорт історії з таблиці маркетолога вимкнено, id прибрано; тригер auditExportsNightly (лишився від v7.610) нічого не робить, поки звірку не ввімкнено, auditExportsSetup його прибирає
 // v7.614: нічна звірка експортів — прогони лише вночі 01:00–06:00 (на invoiceQueueTick, не в tgSlaCheck), о 09:00 — лише надсилання звіту
 // v7.613: SLA лідів — кнопки-переходи (меню дат/годин, «назад», запит примітки) більше не закривають SLA, лише дія чи введений текст; нічна звірка експортів перенесена з tgSlaCheck на invoiceQueueTick
@@ -1666,12 +1667,12 @@ function _leadsFromBot(){
       reacted: String(row[LB.first_reaction_at] || ''),
       reactMin: _leadMinutes(row[LB.created_at], row[LB.first_reaction_at]),
       slaOk: String(row[LB.sla_ok] || ''),
-      excDate: exd, excTime: _fmtTime(row[LB.excursion_time]),
-      cbDate: cbd,  cbTime: _fmtTime(row[LB.callback_time]),
+      excDate: exd ? _leadDM(exd) : '', excTime: _fmtTime(row[LB.excursion_time]),   // v7.616: екрану лідів — «дд.мм» (у таблиці з роком)
+      cbDate: cbd ? _leadDM(cbd) : '',  cbTime: _fmtTime(row[LB.callback_time]),
       refusal: String(row[LB.refusal_reason] || ''),
       refuseGroup: didRefuse ? _leadRefuseNorm(row[LB.refusal_reason] || row[LB.notes]) : '',
       comment: String(row[LB.comment] || ''),
-      cbToday: (cbd === today), excTomorrow: (exd === tomorrow),
+      cbToday: (_leadDM(cbd) === today), excTomorrow: (_leadDM(exd) === tomorrow),   // v7.616: дата може бути з роком
       didCall: didCall, didExc: didExc, didSign: didSign, didRefuse: didRefuse,
       lifeDays: life, excDays: null,
       campaign: String(row[LB['кампанія']] || '').trim(),      // v7.169
@@ -2394,6 +2395,35 @@ function sendOwnerReport(params){
           pdf:!!pdf, pdfError:pdfErr};
 }
 
+// v7.616: POST {action:'installOwnerReportTrigger', actorId} (CFO) — ставить тригер і показує, що він один.
+function installOwnerReportTriggerAction(body){
+  var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var err = ''; try { installOwnerReportTrigger(); } catch(e){ err = String(e && e.message || e); }
+  var all = ScriptApp.getProjectTriggers().map(function(t){ return t.getHandlerFunction(); });
+  var n = all.filter(function(h){ return h === 'weeklyOwnerReport'; }).length;
+  return {ok:!err && n === 1, error:err, weeklyOwnerReport:n, triggers:all.length, safetyNet:'якщо тригера немає — щопонеділка звіт шле tgDailyDigest о 9:00'};
+}
+// v7.616: запасний шлях — якщо тригера weeklyOwnerReport немає (ліміт тригерів), понеділковий tgDailyDigest шле звіт сам, раз на тиждень.
+function _ownerReportSafetyNet(){
+  var now = new Date(); if (Utilities.formatDate(now, 'Europe/Kiev', 'u') !== '1') return;   // понеділок
+  if (ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === 'weeklyOwnerReport'; })) return;
+  var P = PropertiesService.getScriptProperties(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
+  if (P.getProperty('OWNER_REPORT_NET') === day) return;
+  P.setProperty('OWNER_REPORT_NET', day);
+  weeklyOwnerReport();
+}
+// v7.616: GET tgWebhookInfo[&bot=invoice] — стан вебхука в Telegram (лише читання; секрет у URL замасковано).
+function tgWebhookInfo(p){
+  try {
+    p = p || {}; var inv = String(p.bot || '') === 'invoice';
+    var info = inv ? _invApi('getWebhookInfo', {}) : _tgApi('getWebhookInfo', {});
+    if (!info || !info.ok) return {ok:false, error:(info && info.description) || 'немає відповіді Telegram'};
+    var r = info.result || {}, url = String(r.url || '').replace(/([?&]s=)[^&]+/, '$1***');
+    return {ok:true, bot:inv ? 'invoice' : 'leads', url:url, viaRelay:/workers\.dev/i.test(url), pending_update_count:r.pending_update_count || 0,
+            last_error_date:r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : '', last_error_message:r.last_error_message || '',
+            max_connections:r.max_connections || null, allowed_updates:r.allowed_updates || null, has_custom_certificate:!!r.has_custom_certificate};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+}
 // ── Тригер: щопонеділка о 9:00 ──
 function installOwnerReportTrigger(){
   ScriptApp.getProjectTriggers().forEach(function(t){
@@ -2482,9 +2512,9 @@ function _tgDailyDigest__impl(){
       if (ms != null && (nowMs - ms) > 15 * 60000) stale.push({ld:ld, mins: Math.round((nowMs - ms)/60000)});
     }
 
-    if (String(row[LB.callback_date]  || '').trim() === today)    cbToday.push(ld);
-    if (String(row[LB.excursion_date] || '').trim() === today)    excToday.push(ld);
-    if (String(row[LB.excursion_date] || '').trim() === tomorrow) excTomorrow.push(ld);
+    if (_leadDM(row[LB.callback_date])  === today)    cbToday.push(ld);   // v7.616: дата може бути з роком
+    if (_leadDM(row[LB.excursion_date]) === today)    excToday.push(ld);
+    if (_leadDM(row[LB.excursion_date]) === tomorrow) excTomorrow.push(ld);
   }
 
   function who(ld){
@@ -6670,7 +6700,7 @@ var LEADS_BOT_HEADER = ['lead_id','created_at','source','локація','phone'
   'child_age','comment','tg_chat_id','tg_message_id','status','assignee','first_reaction_at',
   'sla_ok','refusal_reason','reminders','log','client_id','updated_at','excursion_date',
   'notes','call_attempts','last_noanswer_at','excursion_time','callback_date','callback_time',
-  'кампанія'];   // v7.169: append-only, індекси наявних колонок не зсуваються
+  'кампанія','r1_sent_at','r2_sent_at'];   // v7.616: час SLA-нагадувань (реакція їх не перезаписує); v7.169: append-only, індекси наявних колонок не зсуваються
 // Лист прив'язки директорів до локацій: локація · username · user_id · ПІБ. Рядок '*' = усі локації.
 var TG_DIRECTORS_SHEET = 'ТГ_Директори';
 var TG_DIR_HEADER = ['локація','username','user_id','ПІБ'];
@@ -7537,7 +7567,7 @@ function _tgUpdateLead(id, act, who){
     if(act==='take'){ row[LB.status]='in_progress'; row[LB.assignee]=who; toast='Взяли в роботу'; addlog('take'); }
     else if(act==='call_ok'){ row[LB.status]='called'; if(!row[LB.assignee])row[LB.assignee]=who; toast='Додзвонились'; addlog('call_ok'); }
     else if(act==='call_no'){ row[LB.status]='no_answer'; if(!row[LB.assignee])row[LB.assignee]=who; row[LB.call_attempts]=0; row[LB.last_noanswer_at]=now; toast='Не відповів'; addlog('call_no'); }
-    else if(isExd){ var xd=act.slice(4); row[LB.excursion_date]=xd; row[LB.status]='excursion'; if(!row[LB.assignee])row[LB.assignee]=who;
+    else if(isExd){ var xd=_leadDateFull(act.slice(4)); row[LB.excursion_date]=xd; row[LB.status]='excursion'; if(!row[LB.assignee])row[LB.assignee]=who;
       if(_leadClearCallback(row)) addlog('cb_cleared:exc');
       _leadArmExc(row);                                   // нова дата → нагадування переозброїти
       toast='Екскурсія '+xd; addlog('exc:'+xd); }
@@ -7545,7 +7575,7 @@ function _tgUpdateLead(id, act, who){
       if(_leadClearCallback(row)) addlog('cb_cleared:exc');
       _leadArmExc(row);                                   // час змінився → «за 2 год» рахувати наново
       toast='Екскурсія о '+xt; addlog('exctime:'+xt); }
-    else if(isCbd){ var cd=act.slice(4); row[LB.callback_date]=cd; row[LB.status]='callback_later'; if(!row[LB.assignee])row[LB.assignee]=who;
+    else if(isCbd){ var cd=_leadDateFull(act.slice(4)); row[LB.callback_date]=cd; row[LB.status]='callback_later'; if(!row[LB.assignee])row[LB.assignee]=who;
       _leadArmCb(row);                                    // нова дата → нагадування переозброїти
       toast='Передзвонити '+cd; addlog('callback:'+cd); }
     else if(isCbt){ var ct=act.slice(4); row[LB.callback_time]=ct; row[LB.status]='callback_later'; if(!row[LB.assignee])row[LB.assignee]=who;
@@ -9396,7 +9426,7 @@ function _leadTouchReaction(id, who){
 }
 
 // v7.613: кнопки, що лише відкривають меню / просять ввід (лід не змінюють) — не реакція для SLA.
-var LEAD_NAV_ACTS = {note:1, campaign:1, exother:1, extother:1, cbother:1, cbtother:1, later:1, exc:1, back:1, extback:1, cbtback:1, refuse:1};
+var LEAD_NAV_ACTS = {note:1, campaign:1, exother:1, extother:1, cbother:1, cbtother:1, later:1, exc:1, back:1, extback:1, cbtback:1, refuse:1, reassign:1};   // v7.616: «🔄 Передати мені» лише міняє відповідальну, SLA не закриває
 function _leadIsNavAct(act){ act = String(act || ''); return !!LEAD_NAV_ACTS[act] || act.indexOf('exth:') === 0 || act.indexOf('cbth:') === 0; }
 function _tgHandleCallback(cq){
   try{
@@ -9487,7 +9517,7 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
     // станів треба тримати і тут — інакше дірка лишилася б саме в цьому шляху.
     } else if(kind==='excdate'){
       var _et=_extractTime(String(text)); var _tx=_et.time?_et.rest:String(text);
-      var dm=_tx.match(/(\d{1,2})[.\/](\d{1,2})/); if(dm){ row[LB.excursion_date]=('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2); row[LB.status]='excursion';
+      var dm=_tx.match(/(\d{1,2})[.\/](\d{1,2})/); if(dm){ row[LB.excursion_date]=_leadDateFull(('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2));   // v7.616: з роком row[LB.status]='excursion';
         if(_leadClearCallback(row)) a.push({ts:now,who:who,act:'cb_cleared:exc'});
         _leadArmExc(row);
         // час уже названий у тексті → не питаємо його вдруге
@@ -9497,7 +9527,7 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
         if(_leadClearCallback(row)) a.push({ts:now,who:who,act:'cb_cleared:exc'});
         _leadArmExc(row); }
     } else if(kind==='cbdate'){
-      var cm=String(text).match(/(\d{1,2})[.\/](\d{1,2})/); if(cm){ row[LB.callback_date]=('0'+cm[1]).slice(-2)+'.'+('0'+cm[2]).slice(-2); row[LB.status]='callback_later';
+      var cm=String(text).match(/(\d{1,2})[.\/](\d{1,2})/); if(cm){ row[LB.callback_date]=_leadDateFull(('0'+cm[1]).slice(-2)+'.'+('0'+cm[2]).slice(-2));   // v7.616: з роком row[LB.status]='callback_later';
         _leadArmCb(row); nextKb=_leadCbTimeKb(leadId); }
     } else if(kind==='campaign'){
       row[LB['кампанія']]=String(text).trim().slice(0,120);   // v7.169
@@ -9522,74 +9552,120 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
 
 // ── ЕТАП 5: SLA 15 хв. Тайм-тригер щохвилини. Лід у статусі 'new' без першої реакції:
 // >15 хв → нагадування в тред; >30 хв → ескалація. Прапорці r1/r2 у колонці reminders.
+// v7.616: ДАТИ ЛІДІВ З РОКОМ. Нові дати екскурсії / передзвону зберігаються як «дд.мм.рррр». Старі «дд.мм» без року: рік поточний,
+//   а якщо так дата раніше за сьогодні більш ніж на 7 днів — наступний (екскурсія на 05.01, записана в грудні, — це січень наступного року;
+//   раніше вона ставала «минулою», і всі три нагадування тихо позначались відпрацьованими).
+function _leadDateParts(v, nowMs){
+  if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? null : {d:v.getDate(), m:v.getMonth() + 1, y:v.getFullYear()};
+  var m = String(v == null ? '' : v).match(/(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?/); if (!m) return null;
+  var d = +m[1], mo = +m[2], y = m[3] ? (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]) : null;
+  if (y == null){
+    var now = new Date(nowMs != null ? nowMs : Date.now()); y = now.getFullYear();
+    if (new Date(y, mo - 1, d).getTime() < (nowMs != null ? nowMs : Date.now()) - 7 * 86400000) y++;
+  }
+  return {d:d, m:mo, y:y};
+}
+function _leadDateFull(v, nowMs){ var p = _leadDateParts(v, nowMs); return p ? ('0' + p.d).slice(-2) + '.' + ('0' + p.m).slice(-2) + '.' + p.y : String(v == null ? '' : v); }
+function _leadDM(v){ var p = _leadDateParts(v); return p ? ('0' + p.d).slice(-2) + '.' + ('0' + p.m).slice(-2) : ''; }
+// Мітка часу «дд.мм.рррр ГГ:хх» (той самий масштаб, що _leadMs для now/created_at)
+function _leadDateTimeMs(dateV, hhmm, nowMs){
+  var p = _leadDateParts(dateV, nowMs); if (!p) return null;
+  var t = String(hhmm || '10:00').match(/(\d{1,2}):(\d{2})/), hh = t ? ('0' + t[1]).slice(-2) : '10', mm = t ? t[2] : '00';
+  return _leadMs(('0' + p.d).slice(-2) + '.' + ('0' + p.m).slice(-2) + '.' + p.y + ' ' + hh + ':' + mm);
+}
+// v7.616: «⏰ за 2 год екскурсія» — лише якщо до екскурсії справді ~2 год (тік кожні 5 хв: допуск 15 хв). Записали пізніше — не шлемо.
+var EXC2H_GRACE_MS = 15 * 60000;
+function _exc2hOk(excMs, nowMs){ return excMs != null && (excMs - nowMs) >= 2 * 3600000 - EXC2H_GRACE_MS; }
+
+// v7.616: ЛІЧИЛЬНИК ЛІДІВ, ЩО ЧЕКАЮТЬ (Script Property LEADS_WAITING). tgSlaCheck при 0 не читає ні таблицю, ні директорів.
+//   Оновлюється після кожного апдейту вебхука бота, форми сайту і самим tgSlaCheck; раз на годину — повний прохід як запобіжник.
+var LEADS_WAITING_PROP = 'LEADS_WAITING', LEADS_SLA_FULL_PROP = 'LEADS_SLA_FULL', LEADS_SLA_FULL_MS = 60 * 60000;
+function _leadWaits(row){
+  var st = String(row[LB.status] || '').trim(), rem = {}; try { rem = JSON.parse(row[LB.reminders] || '{}') || {}; } catch(_){}
+  if (st === 'new') return !String(row[LB.first_reaction_at] || '').trim() && !(rem.r1 && rem.r2);
+  if (st === 'no_answer') return true;
+  if (st === 'excursion') return !!String(row[LB.excursion_date] || '').trim() && !(rem.exEve && rem.ex2h && rem.exAfter);
+  if (st === 'callback_later') return !!String(row[LB.callback_date] || '').trim() && !rem.cb;
+  return false;
+}
+function _leadsWaitingCount(v){ var n = 0; for (var r = 1; r < v.length; r++) if (String(v[r][LB.lead_id] || '').trim() && _leadWaits(v[r])) n++; return n; }
+function _leadsWaitingRecount(){
+  var P = PropertiesService.getScriptProperties();
+  try { var n = _leadsWaitingCount(_leadsBotSheet().getDataRange().getValues()); P.setProperty(LEADS_WAITING_PROP, String(n)); return n; }
+  catch(e){ try { P.deleteProperty(LEADS_WAITING_PROP); } catch(_){} return -1; }   // невідомо → tgSlaCheck піде повним проходом
+}
+function _slaSkip(waiting, lastFull, nowMs){ return String(waiting) === '0' && (nowMs - (Number(lastFull) || 0)) < LEADS_SLA_FULL_MS; }
+
+// Що зараз треба зробити з рядком (без запису): [{key, text, patch(row, now)}]. Викликається двічі: на знімку і на свіжому рядку під замком.
+function _slaActions(row, nowRef, now, who){
+  var out = [], HR = 3600000, st = String(row[LB.status] || '');
+  var due = function(t){ return t != null && nowRef >= t && (nowRef - t) <= 12 * HR; }, past = function(t){ return t != null && nowRef >= t; };
+  var rem = {}; try { rem = JSON.parse(row[LB.reminders] || '{}') || {}; } catch(_){}
+  var w = who(row[LB['локація']]), men = w.tag, warn = w.warn ? ('\n' + w.warn) : '';
+  var setRem = function(k, val){ return function(x){ var r0 = {}; try { r0 = JSON.parse(x[LB.reminders] || '{}') || {}; } catch(_){} r0[k] = val; x[LB.reminders] = JSON.stringify(r0); }; };
+  var setCol = function(col, val){ return function(x){ if (LB[col] != null) x[LB[col]] = val; }; };
+  if (st === 'new' && !row[LB.first_reaction_at]){
+    var cMs = _leadMs(row[LB.created_at]); if (cMs == null) return out;
+    var mins = Math.round((nowRef - cMs) / 60000); if (mins < 0) return out;
+    if (w.missing){
+      if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:(men ? men + ', ' : '') + '<b>лід без реакції і без відповідальної</b>' + warn,
+        patch:[setRem('r1', now), setRem('r2', now), setCol('r1_sent_at', now)]});
+    }
+    else if (mins >= TG_M30 && !rem.r2) out.push({key:'r2', text:'‼️ ' + men + ' <b>лід без реакції — ескалація!</b>', patch:[setRem('r2', now), setRem('r1', rem.r1 || now), setCol('r2_sent_at', now)]});
+    else if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:'⏰ ' + men + ', <b>лід без реакції</b>', patch:[setRem('r1', now), setCol('r1_sent_at', now)]});
+  }
+  else if (st === 'no_answer'){
+    var lastMs = _leadMs(row[LB.last_noanswer_at] || row[LB.updated_at]); if (lastMs == null) return out;
+    var att = Number(row[LB.call_attempts] || 0);
+    if ((nowRef - lastMs) / 3600000 >= TG_CALLH){
+      if (att >= 3) out.push({key:'unreachable', text:'📵 ' + men + ' 3 спроби без відповіді — статус «не вдалось додзвонитись».' + warn,
+        patch:[function(x){ x[LB.status] = 'unreachable'; var a = []; try { a = JSON.parse(x[LB.log] || '[]'); } catch(_){} a.push({ts:now, who:'system', act:'unreachable'}); x[LB.log] = JSON.stringify(a); }], mirror:true});
+      else out.push({key:'call' + (att + 1), text:'🔁 ' + men + ', час набрати ще раз (спроба ' + (att + 1) + '/3)' + warn,
+        patch:[setCol('call_attempts', att + 1), setCol('last_noanswer_at', now)], mirror:true});
+    }
+  }
+  else if (st === 'excursion' && row[LB.excursion_date]){
+    var tt = _fmtTime(row[LB.excursion_time]) || '10:00';
+    var day00 = _leadDateTimeMs(row[LB.excursion_date], '00:00', nowRef), excDT = _leadDateTimeMs(row[LB.excursion_date], tt, nowRef);
+    if (day00 == null || excDT == null) return out;
+    var eve = TG_TEST ? (excDT - 4 * 60000) : (day00 - 6 * HR), pre2 = TG_TEST ? (excDT - 2 * 60000) : (excDT - 2 * HR), after = TG_TEST ? (excDT + 4 * 60000) : (day00 + 33 * HR);
+    if (!rem.exEve && past(eve)) out.push({key:'exEve', text:due(eve) ? '🔔 ' + men + ' завтра о ' + tt + ' екскурсія — ' + _htmlEsc(row[LB.child] || 'лід') + warn : '', patch:[setRem('exEve', 1)]});
+    if (!rem.ex2h && past(pre2)) out.push({key:'ex2h', text:(due(pre2) && (TG_TEST || _exc2hOk(excDT, nowRef))) ? '⏰ ' + men + ' за 2 год екскурсія о ' + tt + warn : '', patch:[setRem('ex2h', 1)]});
+    if (!rem.exAfter && past(after)) out.push({key:'exAfter', text:due(after) ? '❓ ' + men + ' чим закінчилась екскурсія? онови статус ліда' + warn : '', patch:[setRem('exAfter', 1)]});
+  }
+  else if (st === 'callback_later' && row[LB.callback_date]){
+    var cbT = _leadDateTimeMs(row[LB.callback_date], _fmtTime(row[LB.callback_time]) || (TG_TEST ? '00:00' : '09:00'), nowRef);
+    if (cbT != null && !rem.cb && past(cbT)) out.push({key:'cb', text:due(cbT) ? '📞 ' + men + ' час передзвонити (' + _htmlEsc(row[LB.callback_date]) + (_fmtTime(row[LB.callback_time]) ? (' о ' + _fmtTime(row[LB.callback_time])) : '') + ')' + warn : '', patch:[setRem('cb', 1)]});
+  }
+  return out;
+}
 function _tgSlaCheck__impl(){
   try{
-    var sh=_leadsBotSheet(); var v=sh.getDataRange().getValues(); var chat=_leadsChatId();
-    var now=formatDate(new Date());          // «зараз» у Києві, тим самим форматом, що created_at
-    var nowRef=_leadMs(now);                 // парсимо тим самим _leadMs → зсув поясу скорочується
-    var curYear=now.slice(6,10);
-    var HR=3600000;
-    function _due(t){ return t!=null && nowRef>=t && (nowRef-t)<=12*HR; }   // настав і не старіший 12 год
-    function _past(t){ return t!=null && nowRef>=t; }
-    function _mkMs(ddmm, hhmm){ var m=String(ddmm).match(/(\d{1,2})[.\/](\d{1,2})/); if(!m) return null;
-      var t=String(hhmm||'10:00').match(/(\d{1,2}):(\d{2})/); var hh=t?('0'+t[1]).slice(-2):'10', mm=t?t[2]:'00';
-      return _leadMs(('0'+m[1]).slice(-2)+'.'+('0'+m[2]).slice(-2)+'.'+curYear+' '+hh+':'+mm); }
-    for(var r=1;r<v.length;r++){
-      var row=v[r]; var st=String(row[LB.status]); if(nowRef==null) continue;
-      var mid=row[LB.tg_message_id], fired=false;
-      var w=_tgWhoFor(row[LB['локація']]);
-      var men=w.tag, warn=w.warn ? ('\n'+w.warn) : '';
-      // ── SLA 15/30 хв для лідів без першої реакції ──
-      if(st==='new' && !row[LB.first_reaction_at]){
-        var cMs=_leadMs(row[LB.created_at]); if(cMs==null) continue;
-        var mins=Math.round((nowRef-cMs)/60000); if(mins<0) continue;
-        var rem={}; try{rem=JSON.parse(row[LB.reminders]||'{}');}catch(_){}
-        if(w.missing){
-          // Директорки для локації немає → лід нічий. Не чекаємо 30 хв на ескалацію:
-          // одразу тегаємо '*' і прямо кажемо, чого бракує в ТГ_Директори.
-          if(mins>=TG_M15 && !rem.r1){
-            _tgSend(chat,(men?men+', ':'')+'<b>лід без реакції і без відповідальної</b>'+warn,{reply_to_message_id:mid});
-            rem.r1=now; rem.r2=now; fired=true;   // друге нагадування вже зайве
-          }
-        }
-        else if(mins>=TG_M30 && !rem.r2){ _tgSend(chat,'‼️ '+men+' <b>лід без реакції — ескалація!</b>',{reply_to_message_id:mid}); rem.r2=now; fired=true; }
-        else if(mins>=TG_M15 && !rem.r1){ _tgSend(chat,'⏰ '+men+', <b>лід без реакції</b>',{reply_to_message_id:mid}); rem.r1=now; fired=true; }
-        if(fired){ row[LB.reminders]=JSON.stringify(rem); row[LB.updated_at]=now; sh.getRange(r+1,1,1,row.length).setValues([row]); }
-      }
-      // ── «Не відповів»: кожні 2 год нагадування (до 3×), потім статус «не вдалось» ──
-      else if(st==='no_answer'){
-        var lastMs=_leadMs(row[LB.last_noanswer_at]||row[LB.updated_at]); if(lastMs==null) continue;
-        var hrs=(nowRef-lastMs)/3600000; var att=Number(row[LB.call_attempts]||0);
-        if(hrs>=TG_CALLH){
-          if(att>=3){ row[LB.status]='unreachable'; var _a=[]; try{_a=JSON.parse(row[LB.log]||'[]');}catch(_){}; _a.push({ts:now,who:'system',act:'unreachable'}); row[LB.log]=JSON.stringify(_a); _tgSend(chat,'📵 '+men+' 3 спроби без відповіді — статус «не вдалось додзвонитись».'+warn,{reply_to_message_id:mid}); }
-          else { att++; _tgSend(chat,'🔁 '+men+', час набрати ще раз (спроба '+att+'/3)'+warn,{reply_to_message_id:mid}); row[LB.call_attempts]=att; row[LB.last_noanswer_at]=now; }
-          row[LB.updated_at]=now; sh.getRange(r+1,1,1,row.length).setValues([row]);
-          _mirrorSafe(row);                            // v7.159: статус міг стати «unreachable»
-        }
-      }
-      // ── Екскурсія: напередодні 18:00 · за 2 год · наступний ранок якщо статус не змінився ──
-      else if(st==='excursion' && row[LB.excursion_date]){
-        var rem={}; try{rem=JSON.parse(row[LB.reminders]||'{}');}catch(_){}
-        var tt=_fmtTime(row[LB.excursion_time])||'10:00';
-        var day00=_mkMs(row[LB.excursion_date],'00:00'), excDT=_mkMs(row[LB.excursion_date], tt);
-        if(day00==null||excDT==null) continue;
-        var eve  = TG_TEST ? (excDT-4*60000) : (day00-6*HR);     // тест: -4хв · прод: 18:00 напередодні
-        var pre2 = TG_TEST ? (excDT-2*60000) : (excDT-2*HR);     // тест: -2хв · прод: за 2 год
-        var after= TG_TEST ? (excDT+4*60000) : (day00+33*HR);    // тест: +4хв · прод: наступний ранок 9:00
-        var ch=false;
-        if(!rem.exEve && _past(eve)){ if(_due(eve)) _tgSend(chat,'🔔 '+men+' завтра о '+tt+' екскурсія — '+_htmlEsc(row[LB.child]||'лід')+warn,{reply_to_message_id:mid}); rem.exEve=1; ch=true; }
-        if(!rem.ex2h && _past(pre2)){ if(_due(pre2)) _tgSend(chat,'⏰ '+men+' за 2 год екскурсія о '+tt+warn,{reply_to_message_id:mid}); rem.ex2h=1; ch=true; }
-        if(!rem.exAfter && _past(after)){ if(_due(after)) _tgSend(chat,'❓ '+men+' чим закінчилась екскурсія? онови статус ліда'+warn,{reply_to_message_id:mid}); rem.exAfter=1; ch=true; }
-        if(ch){ row[LB.reminders]=JSON.stringify(rem); row[LB.updated_at]=now; sh.getRange(r+1,1,1,row.length).setValues([row]); }
-      }
-      // ── Передзвонити пізніше: вранці того дня о 9:00 ──
-      else if(st==='callback_later' && row[LB.callback_date]){
-        var rem2={}; try{rem2=JSON.parse(row[LB.reminders]||'{}');}catch(_){}
-        var cbT=_mkMs(row[LB.callback_date], _fmtTime(row[LB.callback_time]) || (TG_TEST?'00:00':'09:00'));   // о призначеному часі
-        if(cbT!=null && !rem2.cb && _past(cbT)){ if(_due(cbT)) _tgSend(chat,'📞 '+men+' час передзвонити ('+_htmlEsc(row[LB.callback_date])+(_fmtTime(row[LB.callback_time])?(' о '+_fmtTime(row[LB.callback_time])):'')+')'+warn,{reply_to_message_id:mid}); rem2.cb=1; row[LB.reminders]=JSON.stringify(rem2); row[LB.updated_at]=now; sh.getRange(r+1,1,1,row.length).setValues([row]); }
-      }
+    var P = PropertiesService.getScriptProperties(), nowMs0 = Date.now();
+    if (_slaSkip(P.getProperty(LEADS_WAITING_PROP), P.getProperty(LEADS_SLA_FULL_PROP), nowMs0)) return {ok:true, skipped:'немає лідів, що чекають'};   // v7.616: без читання таблиці
+    P.setProperty(LEADS_SLA_FULL_PROP, String(nowMs0));
+    var sh = _leadsBotSheet(), v = sh.getDataRange().getValues(), chat = _leadsChatId();
+    var now = formatDate(new Date()), nowRef = _leadMs(now); if (nowRef == null) return {ok:false, error:'now'};
+    var whoC = {}, who = function(loc){ var k = String(loc || ''); return whoC[k] || (whoC[k] = _tgWhoFor(loc)); };
+    var lock = LockService.getUserLock(), sent = 0;
+    for (var r = 1; r < v.length; r++){
+      if (!_slaActions(v[r], nowRef, now, who).length) continue;
+      if (!lock.tryLock(5000)) break;   // інший прохід ще пише — доробить наступний тік
+      try {
+        // v7.616: під замком перечитуємо рядок і змінюємо ЛИШЕ поля нагадувань — натиски кнопок між читанням і записом не затираються
+        var fresh = sh.getRange(r + 1, 1, 1, sh.getLastColumn()).getValues()[0];
+        if (String(fresh[LB.lead_id]) !== String(v[r][LB.lead_id])) continue;
+        var acts = _slaActions(fresh, nowRef, now, who); if (!acts.length) continue;
+        var mirror = false;
+        acts.forEach(function(a){ if (a.text){ _tgSend(chat, a.text, {reply_to_message_id:fresh[LB.tg_message_id]}); sent++; } a.patch.forEach(function(f){ f(fresh); }); if (a.mirror) mirror = true; });
+        fresh[LB.updated_at] = now;
+        sh.getRange(r + 1, 1, 1, fresh.length).setValues([fresh]);
+        v[r] = fresh;
+        if (mirror) _mirrorSafe(fresh);
+      } finally { try { lock.releaseLock(); } catch(_l){} }
     }
-    return {ok:true};
+    P.setProperty(LEADS_WAITING_PROP, String(_leadsWaitingCount(v)));
+    return {ok:true, sent:sent};
   }catch(e){ return {ok:false, error:String(e&&e.message||e)}; }
 }
 
@@ -9609,7 +9685,7 @@ function _enrichFromReply(row, text){
     var dm=t2.match(/(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?/);
     if(dm){
       t=t2.replace(dm[0],' ');
-      var d=('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2)+(dm[3]?('.'+(dm[3].length===2?'20'+dm[3]:dm[3])):'');
+      var d=_leadDateFull(('0'+dm[1]).slice(-2)+'.'+('0'+dm[2]).slice(-2)+(dm[3]?('.'+(dm[3].length===2?'20'+dm[3]:dm[3])):''));   // v7.616: з роком
       if(String(row[LB.excursion_date])!==d){ row[LB.excursion_date]=d; changes.push('екскурсія '+d); }
       if(['new','called','no_answer',''].indexOf(String(row[LB.status]))>=0){ row[LB.status]='excursion'; changes.push('статус→екскурсія'); }
       // взаємовиключність станів (v7.154) має діяти і на шляху реплаю
@@ -9681,7 +9757,7 @@ function _tgHandleReply(cardMid, text, who, opts){
       var dmx=rest.match(/(\d{1,2})[.\/](\d{1,2})(?:[.\/](\d{2,4}))?/);
       if(dmx){
         rest=rest.replace(dmx[0],' ');
-        row[LB.excursion_date]=('0'+dmx[1]).slice(-2)+'.'+('0'+dmx[2]).slice(-2)+(dmx[3]?('.'+(dmx[3].length===2?'20'+dmx[3]:dmx[3])):'');
+        row[LB.excursion_date]=_leadDateFull(('0'+dmx[1]).slice(-2)+'.'+('0'+dmx[2]).slice(-2)+(dmx[3]?('.'+(dmx[3].length===2?'20'+dmx[3]:dmx[3])):''));
         if(['new','called','no_answer',''].indexOf(String(row[LB.status]))>=0) row[LB.status]='excursion';
         _leadClearCallback(row); _leadArmExc(row);
         if(etime) row[LB.excursion_time]=etime;
@@ -9968,7 +10044,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.615', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.616', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10023,6 +10099,7 @@ function doGet(e) {
     else if (action === 'diagNeedsAttentionCompare') result = diagNeedsAttentionCompare();   // v7.334 звірка повне/вузьке читання
     else if (action === 'getAuthLog')         result = getAuthLog();   // v7.118 діагностика Авторизація_Лог
     else if (action === 'tgGetUpdates')       result = tgGetUpdates();   // v7.122 діагностика Telegram-бота
+    else if (action === 'tgWebhookInfo')      result = tgWebhookInfo(e.parameter || {});   // v7.616 стан вебхука (лише читання)
     else if (action === 'getLeads')           result = getLeads(e.parameter || {});   // v7.152 екран лідів
     else if (action === 'anDiag')             result = anDiag();   // v7.181 read-only знімок клітинок дашборда
     else if (action === 'refreshAnalytics')   result = refreshLeadsAnalytics();   // v7.184 перерахунок дашборда без редактора
@@ -10177,12 +10254,14 @@ function doPost(e) {
   try {
     // Telegram-вебхук: тіло — update без поля action, ідентифікуємо по ?action=tgWebhook.
     // Оминає _authGate (перевірка — секрет у query), парсить update сам.
-    if (e && e.parameter && e.parameter.action === 'tgWebhook'){ _cacheBump('leads'); return jsonOut(tgWebhook(e)); }   // v7.402: ліди змінились
+    if (e && e.parameter && e.parameter.action === 'tgWebhook'){ _cacheBump('leads'); var _tw = Date.now(), _rw = tgWebhook(e);   // v7.402: ліди змінились
+      if (_rw && !_rw.dup && _rw.kind !== 'ignored' && _rw.kind !== 'other' && !_rw.ignored){ try { _leadsWaitingRecount(); } catch(_wc){} }   // v7.616: лічильник для tgSlaCheck
+      _trigAcc('·doPost: tgWebhook', _tw); return jsonOut(_rw); }   // v7.616: час вебхука (·… — не тригер, у суму квоти не йде)
     // v7.312 бот рахунків: свій токен/група/секрет, теж повз _authGate (секрет у query).
-    if (e && e.parameter && e.parameter.action === 'tgInvoiceWebhook') return jsonOut(tgInvoiceWebhook(e));
+    if (e && e.parameter && e.parameter.action === 'tgInvoiceWebhook'){ var _ti = Date.now(), _ri = tgInvoiceWebhook(e); _trigAcc('·doPost: tgInvoiceWebhook', _ti); return jsonOut(_ri); }   // v7.616: час
     // v7.153 форма з сайту: власний секрет у query, тому теж повз _authGate.
     // Поки WEB_LEAD_SECRET не заданий — webLeadIntake сам відмовляє.
-    if (e && e.parameter && e.parameter.action === 'webLead'){ _cacheBump('leads'); return jsonOut(webLeadIntake(e)); }
+    if (e && e.parameter && e.parameter.action === 'webLead'){ _cacheBump('leads'); var _rl = webLeadIntake(e); try { if (_rl && _rl.ok) _leadsWaitingRecount(); } catch(_wl){} return jsonOut(_rl); }   // v7.616: лічильник
     var body = JSON.parse(e.postData.contents);
     var _g = _authGate(body.action, body.token || '', 'POST');   // v7.110
     if (_g) return jsonOut(_g);
@@ -10306,6 +10385,7 @@ function doPost(e) {
     else if (body.action === 'applyClassPromotions')      result = applyClassPromotions(body);  // v7.420 застосувати з 1 вересня (офіс; dryRun:true — перегляд)
     else if (body.action === 'pilot2027Payment')          result = pilot2027Payment(body);      // v7.419 пілот Payment 2027 (CFO; нові вкладки, старі не чіпає)
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
+    else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
     else if (body.action === 'auditExportsSetup')         result = auditExportsSetup(body);     // v7.610 тригери 05:00 / 09:00 (CFO)
     else if (body.action === 'promoNightlySetup')         result = promoNightlySetup(body);     // v7.414 тригер 08:30 (CFO)
     else if (body.action === 'salaryReconMoveMonth')      result = salaryReconMoveMonth(body);  // v7.374 перенос відомості в інший місяць (CFO, dryRun)
@@ -15076,10 +15156,11 @@ function dashSnapshotBuild(parts){
 // v7.612 КВОТА: тік (кожні 30 хв) перебудовує ЛИШЕ частини, у яких змінились дані (версії кешу _cacheBump) або знімок старший
 //   за свій вік. Раніше — всі 14 частин щоразу (~60 с × 28 = 37–53 хв/добу). getDashboard без знімка, як і раніше, рахує сам.
 //   [групи версій, макс. вік с]: відмітки (att) міняються щохвилини — для них лише вік.
-var DSNAP_DEPS = {roster:[['clients'], 7200], caps:[['clients'], 18000], komp:[['clients'], 10800], kompPrev:[[], 18000], norms:[[], 18000],
-  ratings:[[], 10800], payLive:[['pay', 'money'], 3600], payments:[['payyear', 'pay'], 7200], attCur:[[], 3600], attPrev:[[], 18000],
-  dq:[['clients', 'pay', 'payyear'], 7200], salOv:[['money', 'salary'], 7200], salOvPrev:[[], 18000], opexOv:[['money'], 7200]};
-function _dsStale(meta, sig, maxAgeS, nowMs){ return !meta || meta.sig !== sig || !(nowMs - (Number(meta.at) || 0) < maxAgeS * 1000); }
+var DSNAP_DEPS = {roster:[['clients'], 14400], caps:[['clients'], 18000], komp:[['clients'], 18000], kompPrev:[[], 18000], norms:[[], 18000],   // v7.616: квота ≤ 10 хв/добу
+  ratings:[[], 18000], payLive:[['pay', 'money'], 10800], payments:[['payyear', 'pay'], 14400], attCur:[[], 10800], attPrev:[[], 18000],
+  dq:[['clients', 'pay', 'payyear'], 14400], salOv:[['money', 'salary'], 14400], salOvPrev:[[], 18000], opexOv:[['money'], 14400]};
+var DSNAP_MIN_AGE_S = 3600;   // v7.616: зміна даних перебудовує частину не частіше 1 разу на годину
+function _dsStale(meta, sig, maxAgeS, nowMs){ if (!meta) return true; var age = nowMs - (Number(meta.at) || 0); return !(age < maxAgeS * 1000) || (meta.sig !== sig && !(age < DSNAP_MIN_AGE_S * 1000)); }
 function _dashSnapshotDue(){
   var c = CacheService.getScriptCache(), now = Date.now(), out = [];
   Object.keys(DSNAP_FN).forEach(function(k){
@@ -15154,7 +15235,7 @@ function _trigAcc(name, t0){
   try {
     var ms = Date.now() - t0, day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), P = PropertiesService.getScriptProperties(), k = 'trigstat_' + day;
     var o = {}; try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){ o = {}; }
-    var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; x.ms += ms;
+    var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; x.ms += ms; if (!(x.max >= ms)) x.max = ms;   // v7.616: найдовший запуск за добу
     P.setProperty(k, JSON.stringify(o));
   } catch(_e){}
 }
@@ -15185,7 +15266,7 @@ function nightlyVacExportGuarantee(e){ var _t = Date.now(); try { return _nightl
 function nightlyDepartureSnapshot(e){ var _t = Date.now(); try { return _nightlyDepartureSnapshot__impl(e); } finally { _trigAcc('nightlyDepartureSnapshot', _t); } }
 function nightlyGeocodeClients(e){ var _t = Date.now(); try { return _nightlyGeocodeClients__impl(e); } finally { _trigAcc('nightlyGeocodeClients', _t); } }
 function refreshLeadsAnalytics(e){ var _t = Date.now(); try { return _refreshLeadsAnalytics__impl(e); } finally { _trigAcc('refreshLeadsAnalytics', _t); } }
-function tgDailyDigest(e){ var _t = Date.now(); try { return _tgDailyDigest__impl(e); } finally { _trigAcc('tgDailyDigest', _t); } }
+function tgDailyDigest(e){ var _t = Date.now(); try { return _tgDailyDigest__impl(e); } finally { _trigAcc('tgDailyDigest', _t); try { _ownerReportSafetyNet(); } catch(_o){} } }   // v7.616: + запасний тижневий звіт
 function dailyTaskReminders(e){ var _t = Date.now(); try { return _dailyTaskReminders__impl(e); } finally { _trigAcc('dailyTaskReminders', _t); } }
 function weeklyOwnerReport(e){ var _t = Date.now(); try { return _weeklyOwnerReport__impl(e); } finally { _trigAcc('weeklyOwnerReport', _t); } }
 function invFlushPaidQueue(e){ var _t = Date.now(); try { return _invFlushPaidQueue__impl(e); } finally { _trigAcc('invFlushPaidQueue', _t); } }
@@ -49200,7 +49281,7 @@ function _notesMarkDirty(keys){
 // v7.568: без власного тригера — раз на 10 хв із tgSlaCheck (5 хв), бюджет 2 хв.
 function _notesTickPiggy(){
   var P = PropertiesService.getScriptProperties(), last = Number(P.getProperty('NOTES_LAST_TICK')) || 0;
-  if (Date.now() - last < 10 * 60 * 1000) return;
+  if (Date.now() - last < 60 * 60 * 1000) return;   // v7.616: квота — примітки не частіше 1 разу на годину
   P.setProperty('NOTES_LAST_TICK', String(Date.now()));
   notesTick(2 * 60 * 1000);
 }
