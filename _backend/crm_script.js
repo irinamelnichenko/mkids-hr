@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.619
+// m.kids CRM — Google Apps Script v7.620
+// v7.620: вік «,5» = пів року (2,5 → 2 роки 6 міс); tgEscalationTest — тестова ескалація особисто CFO без запису
 // v7.619: бот лідів — «Не відповів»: спроба = натиск людини, «не вдалось додзвонитись» лише після 3-го натиску; 30 хв без дії після «час набрати ще раз» і SLA 30 хв — ескалація особисто керівнику (аркуш «Ескалація», за замовч. CFO), у групі «ескалація передана керівнику», завжди; тихі години 21:00–8:00 (нічні нагадування о 8:00 одним повідомленням, SLA нічних лідів з 8:00); ім'я дитини з малої / не дієслово, вік «3 роки 1 міс»
 // v7.618: Польща OPEX — прив'язки рядків лише за назвою (PL_REDIRECT / PL_FIXED / пам'ять рішень), новий контрагент з грудня → новий рядок у кінці діапазону статті схожих платежів з розширенням формули (Lublin одразу, інші — план до підтвердження CFO), номери в журналах зсуваються
 // v7.617: бот лідів — текст у групі: відповідь на картку і ≥ 9 цифр мають пріоритет над очікуваним введенням (Тест4 більше не губиться), очікування 3 хв; швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
@@ -7128,6 +7129,7 @@ function _leadAgeText(v){
   if (/міс/i.test(s)) return s;
   var m = /^(\d{1,2})(?:[.,](\d{1,2}))?\s*(?:рок|роч|рік|р\b|р\.|год|г\b|г\.)?/i.exec(s); if (!m) return s;
   var y = +m[1], mo = m[2] != null ? +m[2] : 0;
+  if (m[2] === '5') mo = 6;   // v7.620: «,5» / «.5» — пів року (2,5 → 2 роки 6 міс); інші цифри 1–11 — місяці
   var yw = (y % 10 === 1 && y % 100 !== 11) ? 'рік' : (y % 10 >= 2 && y % 10 <= 4 && (y % 100 < 12 || y % 100 > 14)) ? 'роки' : 'років';
   if (m[2] != null && mo >= 1 && mo <= 11) return y + ' ' + yw + ' ' + mo + ' міс';
   return y + ' ' + yw;
@@ -9699,10 +9701,11 @@ function _slaBaseMs(created){
 }
 // v7.619: отримувачі ескалації — аркуш «Ескалація» (ПІБ · username · user_id · активний); немає / порожній — за замовчуванням CFO (рядок «*» з ТГ_Директори)
 var TG_ESC_SHEET = 'Ескалація', TG_ESC_HEADER = ['ПІБ', 'username', 'user_id', 'активний'];
-function _tgEscRecipients(){
+function _tgEscRecipients(readOnly){
   var out = [];
   try {
     var ss = getCRMSpreadsheet(), sh = ss.getSheetByName(TG_ESC_SHEET);
+    if (!sh && readOnly) throw new Error('аркуша «Ескалація» ще немає (лише читання)');
     if (!sh){ sh = ss.insertSheet(TG_ESC_SHEET); sh.getRange(1, 1, 1, TG_ESC_HEADER.length).setValues([TG_ESC_HEADER]); sh.setFrozenRows(1);
       var st = _tgStarDirector(); if (st && st.user_id) sh.getRange(2, 1, 1, 4).setValues([[st.name || '', st.username || '', String(st.user_id), 'так']]); }
     var v = sh.getDataRange().getDisplayValues();
@@ -9711,6 +9714,15 @@ function _tgEscRecipients(){
   } catch(e){ _tgErr('escalation', e); }
   if (!out.length){ var s0 = null; try { s0 = _tgStarDirector(); } catch(_s){} if (s0 && s0.user_id) out.push({name:s0.name, username:s0.username, user_id:s0.user_id}); }
   return out;
+}
+// v7.620: POST {action:'tgEscalationTest', actorId} (CFO) — тестова ескалація особисто отримувачам; нічого не пише в таблиці
+function tgEscalationTest(body){
+  var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var list = []; try { list = _tgEscRecipients(true); } catch(e){ list = []; }
+  if (!list.length){ var st = null; try { st = _tgStarDirector(); } catch(_s){} if (st && st.user_id) list = [{name:st.name, username:st.username, user_id:st.user_id}]; }
+  var text = '🧪 <b>Тестова ескалація</b> (перевірка зв\'язку, лід не змінюється)\n‼️ <b>Ескалація по ліду</b> — немає першої реакції\n⏱ без реакції: <b>30 хв</b>\n👤 Відповідальна: —\n⚠️ на локації Тест не призначено директорку\n\n🆕 <b>Лід</b> · Тест\n👶 Тест, 3 роки\n📞 +380000000000';
+  var res = list.map(function(x){ var r = _tgSend(x.user_id, text); return {to:x.name || x.username || x.user_id, ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''}; });
+  return {ok:res.some(function(x){ return x.ok; }), sent:res};
 }
 function _tgEscalate(text){
   var sent = 0; _tgEscRecipients().forEach(function(x){ var r = _tgSend(x.user_id, text); if (r && r.ok) sent++; else _tgErr('escalation-dm', (x.name || x.user_id) + ': ' + String((r && r.description) || 'не надіслано')); });
@@ -10175,7 +10187,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.619', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.620', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10516,6 +10528,7 @@ function doPost(e) {
     else if (body.action === 'applyClassPromotions')      result = applyClassPromotions(body);  // v7.420 застосувати з 1 вересня (офіс; dryRun:true — перегляд)
     else if (body.action === 'pilot2027Payment')          result = pilot2027Payment(body);      // v7.419 пілот Payment 2027 (CFO; нові вкладки, старі не чіпає)
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
+    else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
     else if (body.action === 'auditExportsSetup')         result = auditExportsSetup(body);     // v7.610 тригери 05:00 / 09:00 (CFO)
     else if (body.action === 'promoNightlySetup')         result = promoNightlySetup(body);     // v7.414 тригер 08:30 (CFO)

@@ -1804,9 +1804,10 @@ if (src.indexOf('\nfunction _slaBaseMs(') >= 0){
     {q2059: Q._tgQuietAt(ms('29.11.2026 20:59')), q2100: Q._tgQuietAt(ms('29.11.2026 21:00')), q0759: Q._tgQuietAt(ms('30.11.2026 07:59')), q0800: Q._tgQuietAt(ms('30.11.2026 08:00')),
      night: Q._slaBaseMs('29.11.2026 23:10') === ms('30.11.2026 08:00'), morning: Q._slaBaseMs('30.11.2026 06:30') === ms('30.11.2026 08:00'), day: Q._slaBaseMs('30.11.2026 14:05') === ms('30.11.2026 14:05')},
     {q2059: false, q2100: true, q0759: true, q0800: false, night: true, morning: true, day: true});
-  check('ліди: вік на картці', '«3.1 роки» → «3 роки 1 міс»; «4 роки» — як є; «1.5 р» → «1 рік 5 міс»; «5 років»; «10 міс» — як є',
+  check('ліди: вік на картці', '«3.1 роки» → «3 роки 1 міс»; «4 роки» — як є; «1.5 р» → «1 рік 6 міс» (пів року); «5 років»; «10 міс» — як є',
     {a: Q._leadAgeText('3.1 роки'), b: Q._leadAgeText('4 роки'), c: Q._leadAgeText('1.5 р'), d: Q._leadAgeText('5 років'), e: Q._leadAgeText('10 міс'), f: Q._leadAgeText('2,0 роки')},
-    {a: '3 роки 1 міс', b: '4 роки', c: '1 рік 5 міс', d: '5 років', e: '10 міс', f: '2 роки'});
+    {a: '3 роки 1 міс', b: '4 роки', c: '1 рік 6 міс', d: '5 років', e: '10 міс', f: '2 роки'});
+  check('ліди: «,5» — пів року', '2,5 → 2 роки 6 міс; 3.11 → 3 роки 11 міс', {a: Q._leadAgeText('2,5 роки'), b: Q._leadAgeText('3.11 р')}, {a: '2 роки 6 міс', b: '3 роки 11 міс'});
   check('ліди: ім\'я дитини', '«Зателефонувати», «сад» — не ім\'я; «олена» — ім\'я',
     {zat: Q._leadNotName('Зателефонувати'), sad: Q._leadNotName('сад'), olena: Q._leadNotName('олена'), ivan: Q._leadNotName('Іван')}, {zat: true, sad: true, olena: false, ivan: false});
   const up = fn('_tgUpdateLead'), sla = fn('_tgSlaCheck__impl'), act = fn('_slaActions');
