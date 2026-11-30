@@ -7294,8 +7294,11 @@ var LEAD_SOURCES = [
   [/реком|порад|знайом|сарафан/i, 'рек.| прох. мимо'],
   [/прох|мимо|вивіск|борд/i, 'прох. мимо']
 ];
+// v7.631: міжнародний префікс «00» (і «0» з хвоста @username — «@Ira_Melnichenk0 0672947475» давав «+00672947475») → +380…
 function _fmtPhone(raw){
   var d = String(raw||'').replace(/\D/g,'');
+  if(/^00/.test(d)) d = d.replace(/^0+/, '');
+  if(d.length===11 && d.slice(0,2)==='80') return '+3'+d;
   if(d.length===10 && d[0]==='0') return '+38'+d;
   if(d.length===12 && d.slice(0,3)==='380') return '+'+d;
   if(d.length===9) return '+380'+d;
@@ -7336,8 +7339,10 @@ function _extractTime(t){
 // Нерозпізнаний залишок: без розділових і без службових слів, що лишились
 // від вирізаних конструкцій («о» від «о 14:00», «на» від «на 25.08»).
 var LEAD_STOPWORDS = {'о':1,'об':1,'на':1,'в':1,'у':1,'з':1,'зі':1,'і':1,'й':1,'та':1,'до':1,'за':1,'ж':1,'же':1,'-':1};
+// v7.631: @username (автор повідомлення / згадка) — службове, у коментар ліда не йде
+function _leadStripMentions(t){ return String(t || '').replace(/(^|[\s(,;:])@[A-Za-z0-9_]{3,32}[:,]?/g, '$1 '); }
 function _leadResidual(t){
-  var s = String(t||'').replace(/[,;]+/g,' ').replace(/\s+/g,' ').trim();
+  var s = _leadStripMentions(t).replace(/[,;]+/g,' ').replace(/\s+/g,' ').trim();
   if(!s) return '';
   var meaningful = s.split(' ').filter(function(w){
     var k = w.toLowerCase().replace(/^[.!?()]+|[.!?()]+$/g,'');
@@ -7374,7 +7379,7 @@ function _leadAgeText(v){
   return y + ' ' + yw;
 }
 function _parseLead(text){
-  var t = String(text||'').replace(/^\/(newlead|lead)\b\s*/i,'').trim();
+  var t = _leadStripMentions(String(text||'').replace(/^\/(newlead|lead)\b\s*/i,'')).trim();   // v7.631: @username автора — не коментар і не цифри телефону
   var res = {phone:'', loc:'', source:'', parent:'', child:'', age:'', comment:'', campaign:''};
   // v7.169: «кампанія: знижка вересень» — мітку і значення вирізаємо разом,
   // до коми або кінця рядка, щоб хвіст не осів у коментарі.
@@ -10133,7 +10138,7 @@ function _tgSlaCheck__impl(){
 // повертає список змін (людською мовою). Порожні поля заповнюємо; наявні НЕ перезаписуємо
 // (крім імені — якщо у відповіді повніше, напр. «Коваленко Софія» замість «Софія»).
 function _enrichFromReply(row, text){
-  var changes=[]; var t=' '+String(text||'')+' '; var askExcTime=false;
+  var changes=[]; var t=' '+_leadStripMentions(text)+' '; var askExcTime=false;   // v7.631
 
   // 1) екскурсія. «екск[…]» без \b — кирилична межа слова в JS не працює.
   //    Час дістаємо ЛИШЕ в цій гілці: інакше «передзвонила о 14:00» втратила б
@@ -10508,7 +10513,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.630', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.631', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

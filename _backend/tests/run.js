@@ -417,6 +417,15 @@ if (src.indexOf('\nfunction _invCarryCalc(') >= 0){
     {n: it.length, review: it[0] && it[0].review, due: it[0] && it[0].study.due}, {n: 1, review: ['переплата за навчання з минулих місяців 18 750 грн — у бюджеті місяця немає'], due: 1250});
 }
 
+// v7.631: ліди — @username автора не в коментар і не в телефон; формат телефону з «00»
+if (src.indexOf('\nfunction _leadStripMentions(') >= 0){
+  const P = new Function(['_fmtPhone','_leadStripMentions'].map(fn).join('\n') + '\nreturn {_fmtPhone, _leadStripMentions};')();
+  check('ліди v7.631: телефон і @username', '«@User_Name0 0672947475» → +380672947475 і без @ у тексті; «00…», «80…», «380…» → +380…; email не чіпаємо',
+    {strip: P._leadStripMentions('@User_Name0 0672947475 Локація').replace(/\s+/g, ' ').trim(), phones: ['00672947475', '0672947475', '80672947475', '00380672947475', '380672947475', '672947475'].map(P._fmtPhone),
+     mail: P._leadStripMentions('пишіть на a@b.com')},
+    {strip: '0672947475 Локація', phones: Array(6).fill('+380672947475'), mail: 'пишіть на a@b.com'});
+}
+
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
 if (src.indexOf('\nfunction _bankTestText(') >= 0){
   const T = new Function(['INV_TG_MAX','BANK_TEST_LINE','BANK_TEST_TYPES'].map(varLine).concat(['_htmlEsc','_bankChunks','_bankTestText','_bankFeedbackTexts'].map(fn)).join('\n') +
