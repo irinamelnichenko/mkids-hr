@@ -375,7 +375,21 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
 
 // v7.629: рахунки — залишок минулого місяця, «борг» лише справжній, перевірка перед розсилкою (імена вигадані)
 if (src.indexOf('\nfunction _invCarryCalc(') >= 0){
-  const W = new Function(['_invR2','_fmtUahSrv','_invCarryCalc','_invStudyLines','_invReviewReasons'].map(fn).join('\n') + '\nreturn {_invCarryCalc, _invStudyLines, _invReviewReasons};')();
+  const W = new Function(['_invR2','_fmtUahSrv'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc','_invStudyLines','_invReviewReasons']).map(fn).join('\n') +
+    '\nreturn {_invCarryCalc, _invStudyLines, _invReviewReasons, _invFormulaAddends: (typeof _invFormulaAddends === "function" ? _invFormulaAddends : null)};')();
+  if (W._invFormulaAddends){
+    const kid = {bs: 21500, fs: 0, be: 370, fe: 0, overN: 0, overD: 0};
+    check('рахунки v7.630: без задвоєння', 'борг уже доданком у формулі бюджету — не додаємо; переплата «=18750-18750» — не додаємо; місяць закрито (бюджет = факт) — 0; строк оплати не минув — борг не додаємо, переплату — так',
+      {adds: [W._invFormulaAddends('=21500+6000'), W._invFormulaAddends('=18750-18750'), W._invFormulaAddends('=3*340+7*330'), W._invFormulaAddends('21500'), W._invFormulaAddends('=24000-2400+2400')],
+       inFormula: W._invCarryCalc(kid, false, {terms: {n: [21500], d: [370]}}), tail: W._invCarryCalc({bs: 6000, fs: 0, be: 0, fe: 0}, false, {terms: {n: [4000, 2000]}}),
+       over: W._invCarryCalc({bs: 18750, fs: 37500, be: 0, fe: 0}, false, {terms: {n: [-18750]}}), closed: W._invCarryCalc({bs: 23800, fs: 23800, be: 5000, fe: 5000, overN: 9000}, false, {}),
+       notDue: W._invCarryCalc({bs: 18750, fs: 0, be: 0, fe: 400}, false, {debtDue: false}), plain: W._invCarryCalc(kid, false, {terms: {n: [], d: []}, debtDue: true})},
+      {adds: [[6000], [-18750], [], [], [-2400, 2400]], inFormula: {n: 0, d: 0}, tail: {n: 0, d: 0}, over: {n: 0, d: 0}, closed: {n: 0, d: 0}, notDue: {n: 0, d: -400}, plain: {n: 21500, d: 370}});
+    const IB = new Function(fn('_invCarryInBudget') + '\nreturn _invCarryInBudget;')();
+    check('рахунки v7.630: залишок уже в бюджеті (числом)', 'бюджет 27 500 = ціна 21 500 + борг 6 000 — не додаємо; бюджет 0 = ціна 18 750 − переплата 18 750 — не додаємо; звичайний бюджет — додаємо',
+      {debtIn: IB(6000, 27500, [21500]), overIn: IB(-18750, 0, [18750]), normal: IB(-18750, 18750, [18750]), none: IB(0, 18750, [18750])},
+      {debtIn: true, overIn: true, normal: false, none: false});
+  }
   check('рахунки v7.629: залишок минулого місяця', 'сплатили грудень у листопаді → −сума; не сплатили листопад → борг; переплата раніших місяців — так, старий борг — ні; відкладені CFO — 0',
     {prepaid: W._invCarryCalc({bs: 18750, fs: 37500, be: 350, fe: 350, overN: 0, overD: 0}), debt: W._invCarryCalc({bs: 21500, fs: 0, be: 370, fe: 0, overN: 0, overD: 0}),
      oldOver: W._invCarryCalc({bs: 25500, fs: 0, be: 0, fe: 0, overN: 25500, overD: 0}), oldDebt: W._invCarryCalc({bs: 20000, fs: 20000, be: 0, fe: 0, overN: -5000, overD: -300}),
