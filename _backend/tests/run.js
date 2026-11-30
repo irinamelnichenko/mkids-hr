@@ -1817,6 +1817,21 @@ if (src.indexOf('\nfunction _slaBaseMs(') >= 0){
     {press: true, noAuto: true, quiet: true, dm: true, always: true, sheet: true, oneMsg: true});
 }
 
+// ── v7.621: лід без локації ──
+if (src.indexOf('\nfunction _leadLocRows(') >= 0){
+  const K = new Function('_tgDirsRows', 'LEAD_REFUSE', ['_leadLocList', '_leadLocRows', '_leadKb'].map(fn).join('\n') + ';return {_leadKb};')(
+    () => [['локація'], ['Осокорки'], ['Позняки'], ['Тичини'], ['*']], []);
+  const kbNo = K._leadKb('ld_x', null, {loc: ''}).inline_keyboard, kbYes = K._leadKb('ld_x', null, {loc: 'Позняки'}).inline_keyboard;
+  check('ліди: без локації — кнопки вибору', 'локації з ТГ_Директори (без «*»), по 2 в ряд, над звичайними; з локацією — як раніше',
+    {first: kbNo[0].map((b) => b.text + '=' + b.callback_data), second: kbNo[1].map((b) => b.text), rows: kbNo.length - kbYes.length, yes: kbYes[0][0].text},
+    {first: ['📍 Осокорки=L|ld_x|loc:0', '📍 Позняки=L|ld_x|loc:1'], second: ['📍 Тичини'], rows: 2, yes: '📞 Додзвонився'});
+  const cb = fn('_tgHandleCallback');
+  check('ліди: без локації — текст і вибір', 'картка «📍 Локацію не вказано»; нагадування «локацію не вказано», не «⚠️ — —»; вибір — рядок, дзеркало, картка; не реакція SLA',
+    {card: /Локацію не вказано/.test(fn('_leadCardText')), warn: /локацію не вказано<\/b> — оберіть/.test(fn('_tgWhoFor')), esc: /w\.noLoc \? '\\n⚠️ локацію не вказано'/.test(fn('_slaActions')),
+     pick: /act\.indexOf\('loc:'\)===0/.test(cb) && /_mirrorDropFrom\('Без локації', id\)/.test(cb) && /_mirrorSafe\(_row\)/.test(cb), nav: /act\.indexOf\('loc:'\) === 0/.test(fn('_leadIsNavAct'))},
+    {card: true, warn: true, esc: true, pick: true, nav: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

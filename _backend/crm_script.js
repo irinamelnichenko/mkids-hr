@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.620
+// m.kids CRM — Google Apps Script v7.621
+// v7.621: бот лідів — лід без локації: на картці «📍 Локацію не вказано» і кнопки локацій (з ТГ_Директори), вибір оновлює картку, рядок і дзеркало; у нагадуваннях/ескалації «локацію не вказано» замість «⚠️ — —»
 // v7.620: вік «,5» = пів року (2,5 → 2 роки 6 міс); tgEscalationTest — тестова ескалація особисто CFO без запису
 // v7.619: бот лідів — «Не відповів»: спроба = натиск людини, «не вдалось додзвонитись» лише після 3-го натиску; 30 хв без дії після «час набрати ще раз» і SLA 30 хв — ескалація особисто керівнику (аркуш «Ескалація», за замовч. CFO), у групі «ескалація передана керівнику», завжди; тихі години 21:00–8:00 (нічні нагадування о 8:00 одним повідомленням, SLA нічних лідів з 8:00); ім'я дитини з малої / не дієслово, вік «3 роки 1 міс»
 // v7.618: Польща OPEX — прив'язки рядків лише за назвою (PL_REDIRECT / PL_FIXED / пам'ять рішень), новий контрагент з грудня → новий рядок у кінці діапазону статті схожих платежів з розширенням формули (Lublin одразу, інші — план до підтвердження CFO), номери в журналах зсуваються
@@ -7176,6 +7177,7 @@ var LEAD_REFUSE = [ ['move','переїзд','переїзд / за кордон
   ['other','інше','інше'] ];
 function _leadCardText(ld){
   var lines = ['🆕 <b>Лід</b>'+(ld.loc?' · '+_htmlEsc(ld.loc):'')];
+  if(!String(ld.loc||'').trim()) lines.push('📍 <b>Локацію не вказано</b> — оберіть кнопкою нижче');   // v7.621
   if(ld.child || ld.age) lines.push('👶 '+_htmlEsc(ld.child||'—')+(ld.age?', '+_htmlEsc(_leadAgeText(ld.age)):''));   // v7.619: вік «3 роки 1 міс»
   if(ld.parent) lines.push('👤 '+_htmlEsc(ld.parent));
   if(ld.phone) lines.push('📞 '+_htmlEsc(ld.phone));
@@ -7197,7 +7199,13 @@ function _leadCardText(ld){
   lines.push('Статус: <b>'+(LEAD_STATUS_LABEL[ld.status]||ld.status)+'</b>'+(ld.assignee?' · '+_htmlEsc(ld.assignee):''));
   return lines.join('\n');
 }
-function _leadKb(id, mode){
+// v7.621: локацію не розпізнано → кнопки вибору локації (з «ТГ_Директори», без «*»), по 2 в ряд, над звичайними
+function _leadLocList(){ var out = []; try { _tgDirsRows().forEach(function(r, i){ var l = String(r[0] || '').trim(); if (i > 0 && l && l !== '*' && out.indexOf(l) < 0) out.push(l); }); } catch(_e){} return out; }
+function _leadLocRows(id){ var L = _leadLocList(), rows = [];
+  for (var i = 0; i < L.length; i += 2) rows.push(L.slice(i, i + 2).map(function(l, k){ return {text:'📍 ' + l, callback_data:'L|' + id + '|loc:' + (i + k)}; }));
+  return rows; }
+function _leadKb(id, mode, ld){
+  if(!mode && ld && !String(ld.loc || '').trim()){ var kb0 = _leadKb(id); kb0.inline_keyboard = _leadLocRows(id).concat(kb0.inline_keyboard); return kb0; }   // v7.621
   if(mode==='refuse'){
     var rows = LEAD_REFUSE.map(function(r){ return [{text:r[1], callback_data:'L|'+id+'|r:'+r[0]}]; });
     rows.push([{text:'← назад', callback_data:'L|'+id+'|back'}]);
@@ -7442,6 +7450,14 @@ function _mirrorLead(row){
 // Єдина точка виклику. Бот працює далі, навіть якщо файл недоступний.
 // v7.617: під час обробки натиску дзеркало «m.kids Leads 26» (openById ~1–3 с) пишемо ПІСЛЯ відповіді в Telegram — у кінці вебхука.
 var _MIRROR_DEFER = null;
+// v7.621: прибрати рядок ліда з вкладки дзеркала (коли лід отримав локацію і переїжджає у свою вкладку)
+function _mirrorDropFrom(tabName, id){
+  var ss=SpreadsheetApp.openById(_mirrorFileId()), sh=ss.getSheetByName(tabName); if(!sh) return false;
+  var last=sh.getLastRow(); if(last<MIRROR_FIRST_ROW) return false;
+  var ids=sh.getRange(1,MIRROR_ID_COL,last,1).getValues();
+  for(var i=MIRROR_FIRST_ROW-1;i<ids.length;i++){ if(String(ids[i][0]).trim()===String(id)){ sh.getRange(i+1,1,1,MIRROR_ID_COL).clearContent(); return true; } }
+  return false;
+}
 function _mirrorSafe(row){
   if (_MIRROR_DEFER){ _MIRROR_DEFER[String(row[LB.lead_id] || '')] = row.slice(); return true; }
   try{ return _mirrorLead(row); }
@@ -7562,7 +7578,7 @@ function _tgCreateLead(parsed, who){
     campaign:parsed.campaign||'',
     parent:parsed.parent||'', child:parsed.child, age:parsed.age, comment:parsed.comment,
     chat_id:chat, status:'new', assignee:''};
-  var sent = _tgSend(chat, _leadCardText(ld), {reply_markup:_leadKb(id)});
+  var sent = _tgSend(chat, _leadCardText(ld), {reply_markup:_leadKb(id, null, ld)});   // v7.621: без локації — кнопки вибору
   var mid = (sent && sent.result && sent.result.message_id) || '';
   var log = [{ts:now, who:who||'', act:'created'}];
   var row = new Array(LEADS_BOT_HEADER.length).fill('');
@@ -9408,7 +9424,7 @@ function _repairLeadConflicts(dryRun){
       var ld=_leadObj(row), closed=(st==='signed'||st==='refused');
       _tgApi('editMessageText',{chat_id:ld.chat_id, message_id:ld.tg_message_id,
         text:_leadCardText(ld), parse_mode:'HTML',
-        reply_markup: closed?{inline_keyboard:[]}:_leadKb(ld.lead_id)});
+        reply_markup: closed?{inline_keyboard:[]}:_leadKb(ld.lead_id, null, ld)});
     }catch(_e2){}
   }
   out.push('');
@@ -9463,8 +9479,9 @@ function _tgWhoFor(loc){
   var L=String(loc||'').trim() || '—';
   if(tag) return {tag:tag, missing:false, loc:L, warn:'', name:(d && (d.name || (d.username ? '@' + d.username : ''))) || tag};   // v7.619: ім'я для ескалації
   var star=null; try{ star=_tgStarDirector(); }catch(_e2){}
-  return {tag:_tgMention(star), missing:true, loc:L,
-          warn:'⚠️ <b>'+_htmlEsc(L)+'</b> — директорку не призначено в ТГ_Директори'};
+  var noLoc = !String(loc||'').trim();   // v7.621: без локації — так і пишемо, а не «⚠️ — —»
+  return {tag:_tgMention(star), missing:true, loc:L, noLoc:noLoc,
+          warn: noLoc ? '⚠️ <b>локацію не вказано</b> — оберіть її на картці' : '⚠️ <b>'+_htmlEsc(L)+'</b> — директорку не призначено в ТГ_Директори'};
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -9497,7 +9514,7 @@ function _leadTouchReaction(id, who){
 
 // v7.613: кнопки, що лише відкривають меню / просять ввід (лід не змінюють) — не реакція для SLA.
 var LEAD_NAV_ACTS = {note:1, campaign:1, exother:1, extother:1, cbother:1, cbtother:1, later:1, exc:1, back:1, extback:1, cbtback:1, refuse:1, reassign:1};   // v7.616: «🔄 Передати мені» лише міняє відповідальну, SLA не закриває
-function _leadIsNavAct(act){ act = String(act || ''); return !!LEAD_NAV_ACTS[act] || act.indexOf('exth:') === 0 || act.indexOf('cbth:') === 0; }
+function _leadIsNavAct(act){ act = String(act || ''); return !!LEAD_NAV_ACTS[act] || act.indexOf('exth:') === 0 || act.indexOf('cbth:') === 0 || act.indexOf('loc:') === 0; }   // v7.621: вибір локації — не реакція для SLA
 // v7.617: куди йде текст у групі (чиста функція, тест). → 'newlead' | 'reply' | 'pending' | 'chat'
 function _tgTextRoute(hasPending, replyToCard, digits, isCmd){
   if (isCmd) return 'newlead';
@@ -9525,6 +9542,20 @@ function _tgHandleCallback(cq){
     //   натиск о 18:38 без дії, статус лишився «новий», нагадування о 18:51 не пішло. Реакцію ставлять сама дія (_tgUpdateLead)
     //   або введений текст (_tgHandlePending / _tgHandleReply).
     if (!_leadIsNavAct(act)) _leadTouchReaction(id, who);
+    // v7.621: вибір локації для ліда, де її не розпізнано: рядок у таблиці, дзеркало (з «Без локації» — у вкладку локації), картка
+    if(act.indexOf('loc:')===0){ var _li=Number(act.slice(4)), _ln=_leadLocList()[_li]; if(!_ln) return;
+      var _sh=_leadsBotSheet(), _v=_leadRowV(_sh, id);
+      for(var _r=1;_r<_v.length;_r++){ if(!_v[_r] || String(_v[_r][LB.lead_id])!==String(id)) continue;
+        var _row=_v[_r], _now=formatDate(new Date()), _a=[]; try{_a=JSON.parse(_row[LB.log]||'[]');}catch(_){}
+        var _old=String(_row[LB['локація']]||'').trim(); if(_old) return;   // локація вже є — не перезаписуємо
+        _a.push({ts:_now, who:who, act:'loc:'+_ln}); _row[LB.log]=JSON.stringify(_a); _row[LB['локація']]=_ln; _row[LB.updated_at]=_now;
+        _sh.getRange(_r+1,1,1,_row.length).setValues([_row]);
+        try{ _mirrorDropFrom('Без локації', id); }catch(_md){}
+        _mirrorSafe(_row);
+        var _ld=_leadObj(_row), _cl=(_ld.status==='signed'||_ld.status==='refused');
+        _tgApi('editMessageText',{chat_id:_ld.chat_id, message_id:_ld.tg_message_id, text:_leadCardText(_ld), parse_mode:'HTML', reply_markup:_cl?{inline_keyboard:[]}:_leadKb(id, null, _ld)});
+        return; }
+      return; }
     // v7.617: «🚫 Відмова → інше» — фіксуємо відмову одразу (статус, кнопки прибрано, нагадування вимкнено) і просимо написати свою причину
     if(act==='r:other'){ var ro=_tgUpdateLead(id, act, who);
       if(ro&&ro.ld) _tgApi('editMessageText',{chat_id:ro.ld.chat_id, message_id:ro.ld.tg_message_id, text:_leadCardText(ro.ld), parse_mode:'HTML', reply_markup:{inline_keyboard:[]}});
@@ -9556,8 +9587,8 @@ function _tgHandleCallback(cq){
     if(res && res.changed && res.ld){   // подвійне натискання (changed:false) → нічого не редагуємо
       var closed=(res.ld.status==='signed'||res.ld.status==='refused');
       if(res.mode==='refuse')      _tgApi('editMessageReplyMarkup',{chat_id:res.ld.chat_id, message_id:res.ld.tg_message_id, reply_markup:_leadKb(id,'refuse')});
-      else if(res.mode==='menu')   _tgApi('editMessageReplyMarkup',{chat_id:res.ld.chat_id, message_id:res.ld.tg_message_id, reply_markup:_leadKb(id)});
-      else _tgApi('editMessageText',{chat_id:res.ld.chat_id, message_id:res.ld.tg_message_id, text:_leadCardText(res.ld), parse_mode:'HTML', reply_markup: closed?{inline_keyboard:[]}:_leadKb(id)});
+      else if(res.mode==='menu')   _tgApi('editMessageReplyMarkup',{chat_id:res.ld.chat_id, message_id:res.ld.tg_message_id, reply_markup:_leadKb(id, null, res.ld)});
+      else _tgApi('editMessageText',{chat_id:res.ld.chat_id, message_id:res.ld.tg_message_id, text:_leadCardText(res.ld), parse_mode:'HTML', reply_markup: closed?{inline_keyboard:[]}:_leadKb(id, null, res.ld)});
     }
   } catch(err){ _tgErr('cb-err', String(err&&err.message||err)); }   // лог лише на реальну помилку
 }
@@ -9635,7 +9666,7 @@ function _tgHandlePending(leadId, kind, text, who, promptMid, userMsgId){
     row[LB.updated_at]=now; sh.getRange(r+1,1,1,row.length).setValues([row]);
     _mirrorSafe(row);                                  // v7.159
     var ld=_leadObj(row), closed=(ld.status==='signed'||ld.status==='refused');
-    _tgApi('editMessageText',{chat_id:ld.chat_id, message_id:ld.tg_message_id, text:_leadCardText(ld), parse_mode:'HTML', reply_markup: nextKb || (closed?{inline_keyboard:[]}:_leadKb(leadId))});
+    _tgApi('editMessageText',{chat_id:ld.chat_id, message_id:ld.tg_message_id, text:_leadCardText(ld), parse_mode:'HTML', reply_markup: nextKb || (closed?{inline_keyboard:[]}:_leadKb(leadId, null, ld))});
     try{ if(promptMid) _tgApi('deleteMessage',{chat_id:chat, message_id:promptMid}); }catch(_){}   // прибрати запрошення
     try{ if(userMsgId) _tgApi('deleteMessage',{chat_id:chat, message_id:userMsgId}); }catch(_){}   // прибрати повідомлення користувача
     return true;
@@ -9738,7 +9769,7 @@ function _slaActions(row, nowRef, now, who){
   var esc = function(kind, mins, why){   // v7.619: ескалація — ОСОБИСТО керівнику (аркуш «Ескалація»), у групу — коротко; завжди, навіть якщо відповідальна = отримувач
     return {group:'‼️ <b>ескалація передана керівнику</b>' + warn,
             dm:'‼️ <b>Ескалація по ліду</b> — ' + why + '\n⏱ без реакції: <b>' + mins + ' хв</b>\n👤 Відповідальна: ' + (w.missing ? '—' : (w.name || men || '—')) +
-               (w.missing ? '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку' : '') + '\n\n' + _leadCardText(_leadObj(row))};
+               (w.missing ? (w.noLoc ? '\n⚠️ локацію не вказано' : '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку') : '') + '\n\n' + _leadCardText(_leadObj(row))};
   };
   if (st === 'new' && !row[LB.first_reaction_at]){
     var cMs = _slaBaseMs(row[LB.created_at]); if (cMs == null) return out;   // v7.619: лід уночі — відлік з 8:00
@@ -9921,7 +9952,7 @@ function _tgHandleReply(cardMid, text, who, opts){
     var ld=_leadObj(row), closed=(ld.status==='signed'||ld.status==='refused');
     // дата є, часу немає → одразу показуємо клавіатуру годин, як з меню
     _tgApi('editMessageText',{chat_id:ld.chat_id, message_id:ld.tg_message_id, text:_leadCardText(ld), parse_mode:'HTML',
-      reply_markup: closed ? {inline_keyboard:[]} : (askTime ? _leadExcTimeKb(ld.lead_id) : _leadKb(ld.lead_id))});
+      reply_markup: closed ? {inline_keyboard:[]} : (askTime ? _leadExcTimeKb(ld.lead_id) : _leadKb(ld.lead_id, null, ld))});
     if(opts.promptMid){ try{ _tgApi('deleteMessage',{chat_id:ld.chat_id, message_id:opts.promptMid}); }catch(_){} }  // прибрати запрошення
     return true;
   }
@@ -10187,7 +10218,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.620', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.621', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
