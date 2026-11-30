@@ -435,6 +435,14 @@ if (src.indexOf('\nfunction _tgStartLog(') >= 0){
     {before: true, log: true, reply: true, esc: true, rep: true});
 }
 
+// v7.633: ескалації й тижневий звіт по лідах — у групу лідів, особисті вимкнено
+{
+  const sor = fn('sendOwnerReport'), te = fn('tgEscalationTest'), od = fn('ownerReportDraft');
+  check('ліди v7.633: група замість особистих', 'тижневий звіт — у LEADS_CHAT_ID, не «Звіт_Отримувачі»; тестова ескалація — у групу; чернетка не шле особисто',
+    {report: /_leadsChatId\(\)/.test(sor) && !/_reportRecipients\(\)/.test(sor), test: /_leadsChatId\(\)/.test(te) && !/_tgSend\(x\.user_id/.test(te), draft: !/_tgSend\(/.test(od)},
+    {report: true, test: true, draft: true});
+}
+
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
 if (src.indexOf('\nfunction _bankTestText(') >= 0){
   const T = new Function(['INV_TG_MAX','BANK_TEST_LINE','BANK_TEST_TYPES'].map(varLine).concat(['_htmlEsc','_bankChunks','_bankTestText','_bankFeedbackTexts'].map(fn)).join('\n') +
@@ -1815,9 +1823,9 @@ if (src.indexOf('\nfunction _slaActions(') >= 0){
     {m14: [], m15: ['r1+'], m31: ['r2+'], reacted: [], col: ['28.11.2026 10:16', '']});
   const na = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '0', reminders: '{}'});
   const na1 = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"28.11.2026 10:01"}'});
-  check('ліди: «не відповів» (v7.619)', '+2 год після натиску — «час набрати ще раз» (спроба 2/3); 30 хв без дії — ескалація керівнику, статус не змінюється; повтор — без дублю',
+  check('ліди: «не відповів» (v7.619)', '+2 год після натиску — «час набрати ще раз» (спроба 2/3); 30 хв без дії — ескалація повним текстом у групу (v7.633), статус не змінюється; повтор — без дублю',
     {h1: keys(na, '28.11.2026 09:30'), h2: keys(na, '28.11.2026 10:01'), wait: keys(na1, '28.11.2026 10:20'), esc: keys(na1, '28.11.2026 10:31'),
-     escDm: !!L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].dm, noAuto: L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who).every((a) => !a.mirror),
+     escDm: /Ескалація по ліду/.test(L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].text) && !L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].dm, noAuto: L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who).every((a) => !a.mirror),
      done: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"x","naEsc1":"y"}'}), '28.11.2026 12:00')},
     {h1: [], h2: ['na1+'], wait: [], esc: ['naEsc1+'], escDm: true, noAuto: true, done: []});
   const W = [L.LEADS_BOT_HEADER, nw, row({lead_id: 'a', status: 'signed'}), row({lead_id: 'b', status: 'excursion', excursion_date: '27.11.2026', reminders: '{"exEve":1,"ex2h":1,"exAfter":1}'}), na];
@@ -1925,8 +1933,8 @@ if (src.indexOf('\nfunction _slaBaseMs(') >= 0){
   check('ліди: ім\'я дитини', '«Зателефонувати», «сад» — не ім\'я; «олена» — ім\'я',
     {zat: Q._leadNotName('Зателефонувати'), sad: Q._leadNotName('сад'), olena: Q._leadNotName('олена'), ivan: Q._leadNotName('Іван')}, {zat: true, sad: true, olena: false, ivan: false});
   const up = fn('_tgUpdateLead'), sla = fn('_tgSlaCheck__impl'), act = fn('_slaActions');
-  check('ліди: «не вдалось» лише після 3 натисків', 'натиск «Не відповів» +1 спроба; 3-й — «не вдалось додзвонитись»; tgSlaCheck статус не змінює; уночі tgSlaCheck мовчить; ескалація — особисто і завжди',
-    {press: /_att>=3\)\{ row\[LB\.status\]='unreachable'/.test(up), noAuto: !/'unreachable'/.test(act), quiet: /_tgQuietAt\(nowRef\)\) return/.test(sla), dm: /_tgEscalate\(a\.dm\)/.test(sla),
+  check('ліди: «не вдалось» лише після 3 натисків', 'натиск «Не відповів» +1 спроба; 3-й — «не вдалось додзвонитись»; tgSlaCheck статус не змінює; уночі tgSlaCheck мовчить; ескалація — завжди, повним текстом у групі (v7.633: особисті вимкнено)',
+    {press: /_att>=3\)\{ row\[LB\.status\]='unreachable'/.test(up), noAuto: !/'unreachable'/.test(act), quiet: /_tgQuietAt\(nowRef\)\) return/.test(sla), dm: /function _tgEscalate\(text\)\{ return 0; \}/.test(src.replace(/\s+/g, ' ').replace(/\{ /g, '{').replace(/; \}/g, '; }')) || /function _tgEscalate\(text\)\s*\{\s*return 0;\s*\}/.test(src),
      always: !/missing\)\s*\{[^}]*r2/.test(act) && /mins >= TG_M30 && !rem\.r2/.test(act), sheet: /'Ескалація'/.test(src), oneMsg: /texts\.join/.test(sla)},
     {press: true, noAuto: true, quiet: true, dm: true, always: true, sheet: true, oneMsg: true});
 }

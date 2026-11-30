@@ -2428,9 +2428,7 @@ function ownerReportDraft(body){
   var f = Date.parse(from + 'T00:00:00Z'), t = Date.parse(to + 'T00:00:00Z'), span = t - f;
   var prev = {from:new Date(f - span - 86400000).toISOString().slice(0, 10), to:new Date(f - 86400000).toISOString().slice(0, 10)};
   var R = _ownerReport2Live({from:from, to:to}, prev, false), text = '🧪 <b>Чернетка</b> (новий формат)\n\n' + R.text;
-  var list = []; try { list = _tgEscRecipients(true); } catch(e){} if (!list.length){ var st = _tgStarDirector(); if (st && st.user_id) list = [{name:st.name, user_id:st.user_id}]; }
-  var sent = list.map(function(x){ var r = _tgSend(x.user_id, text); return {to:x.name || x.user_id, ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''}; });
-  return {ok:true, text:_stripTags(text), tests:R.tests, sent:sent};
+  return {ok:true, text:_stripTags(text), tests:R.tests, sent:[]};   // v7.633: особисті вимкнено — чернетка лише текстом у відповіді
 }
 function sendOwnerReport(params){
   params=params||{};
@@ -2441,15 +2439,13 @@ function sendOwnerReport(params){
   if(String(params.dry||'')==='1')
     return {ok:true, dryRun:true, range:R.range, text:_stripTags(text)};
 
-  var rcpts = params.to
-    ? [{name:'ручний запуск', uid:String(params.to).trim(), ok:true}]
-    : _reportRecipients();
+  var _gchat = String(_leadsChatId() || '').trim();   // v7.633: тижневий звіт — у групу лідів (m.kids Leads), особисті вимкнено
+  var rcpts = _gchat ? [{name:'група лідів', uid:_gchat, ok:true}] : [];
 
   var noUid=rcpts.filter(function(x){ return !x.ok; }).map(function(x){ return x.name; });
   var live =rcpts.filter(function(x){ return x.ok; });
   if(!live.length){
-    return {ok:false, error:'Немає жодного отримувача з user_id у «'+REPORT_RCPT_SHEET+'»',
-            noUid:noUid};
+    return {ok:false, error:'Групу лідів не задано (LEADS_CHAT_ID)', noUid:noUid};
   }
 
   var charts=[];   // v7.623: новий формат — лише текст (графіки «по місяцях» / воронки прибрано за рішенням CFO)
@@ -10077,13 +10073,12 @@ function tgEscalationTest(body){
   var list = []; try { list = _tgEscRecipients(true); } catch(e){ list = []; }
   if (!list.length){ var st = null; try { st = _tgStarDirector(); } catch(_s){} if (st && st.user_id) list = [{name:st.name, username:st.username, user_id:st.user_id}]; }
   var text = '🧪 <b>Тестова ескалація</b> (перевірка зв\'язку, лід не змінюється)\n‼️ <b>Ескалація по ліду</b> — немає першої реакції\n⏱ без реакції: <b>30 хв</b>\n👤 Відповідальна: —\n⚠️ на локації Тест не призначено директорку\n\n🆕 <b>Лід</b> · Тест\n👶 Тест, 3 роки\n📞 +380000000000';
-  var res = list.map(function(x){ var r = _tgSend(x.user_id, text); return {to:x.name || x.username || x.user_id, ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''}; });
-  return {ok:res.some(function(x){ return x.ok; }), sent:res};
+  var chat = _leadsChatId(), r = chat ? _tgSend(chat, text) : null;   // v7.633: у групу лідів, не особисто
+  var res = [{to:'група лідів', ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : (chat ? '' : 'LEADS_CHAT_ID не задано')}];
+  return {ok:res[0].ok, sent:res};
 }
-function _tgEscalate(text){
-  var sent = 0; _tgEscRecipients().forEach(function(x){ var r = _tgSend(x.user_id, text); if (r && r.ok) sent++; else _tgErr('escalation-dm', (x.name || x.user_id) + ': ' + String((r && r.description) || 'не надіслано')); });
-  return sent;
-}
+// v7.633: особисті ескалації вимкнено — ескалація йде повним текстом у групу лідів (_slaActions). Лишається як вимикач-заглушка.
+function _tgEscalate(text){ return 0; }
 function _slaActions(row, nowRef, now, who){
   var out = [], HR = 3600000, st = String(row[LB.status] || '');
   var due = function(t){ return t != null && nowRef >= t && (nowRef - t) <= 12 * HR; }, past = function(t){ return t != null && nowRef >= t; };
@@ -10091,10 +10086,10 @@ function _slaActions(row, nowRef, now, who){
   var w = who(row[LB['локація']]), men = w.tag, warn = w.warn ? ('\n' + w.warn) : '';
   var setRem = function(k, val){ return function(x){ var r0 = {}; try { r0 = JSON.parse(x[LB.reminders] || '{}') || {}; } catch(_){} r0[k] = val; x[LB.reminders] = JSON.stringify(r0); }; };
   var setCol = function(col, val){ return function(x){ if (LB[col] != null) x[LB[col]] = val; }; };
-  var esc = function(kind, mins, why){   // v7.619: ескалація — ОСОБИСТО керівнику (аркуш «Ескалація»), у групу — коротко; завжди, навіть якщо відповідальна = отримувач
-    return {group:'‼️ <b>ескалація передана керівнику</b>' + warn,
-            dm:'‼️ <b>Ескалація по ліду</b> — ' + why + '\n⏱ без реакції: <b>' + mins + ' хв</b>\n👤 Відповідальна: ' + (w.missing ? '—' : (w.name || men || '—')) +
-               (w.missing ? (w.noLoc ? '\n⚠️ локацію не вказано' : '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку') : '') + '\n\n' + _leadCardText(_leadObj(row))};
+  var esc = function(kind, mins, why){   // v7.633: ескалація — ПОВНИМ текстом у групу лідів (особисті вимкнено): хто відповідальна, скільки без реакції, картка ліда
+    return {group:'‼️ <b>Ескалація по ліду</b> — ' + why + '\n⏱ без реакції: <b>' + mins + ' хв</b>\n👤 Відповідальна: ' + (w.missing ? '—' : (men || w.name || '—')) +
+               (w.missing ? (w.noLoc ? '\n⚠️ локацію не вказано' : '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку') : '') + '\n\n' + _leadCardText(_leadObj(row)),
+            dm:''};
   };
   if (st === 'new' && !row[LB.first_reaction_at]){
     var cMs = _slaBaseMs(row[LB.created_at]); if (cMs == null) return out;   // v7.619: лід уночі — відлік з 8:00
@@ -10543,7 +10538,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.632', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.633', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
