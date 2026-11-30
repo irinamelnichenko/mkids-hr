@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.623
+// m.kids CRM — Google Apps Script v7.624
+// v7.624: знак знижки відсутності — N+1 заморожується лише при першому записі (база не роздувається «ціна + знижка»), «+D» поверх «−D» у формулі показується як ЗНАК; fixDiscountSign у журналі правок захищає від повторного запису
 // v7.623: тижневий звіт власнику — новий формат (підсумок · локації · проблеми · джерела · відмови, відмінки, без тестових лідів), ownerReportDraft; локація з іншим апострофом («Карʼєрна») розпізнається
 // v7.622: бот лідів — повторне звернення з тим самим номером (лід не закритий) не створює нову картку, а пише «🔁 повторне звернення» в наявну; leadMerge — злиття дубль-ліда; нечіткий пошук локації («оолосієво» → Голосієво); Польща — вибір рядка для витрати: лише рядки контрагентів OPEX з блоку, усі підряд, зі статтею
 // v7.621: бот лідів — лід без локації: на картці «📍 Локацію не вказано» і кнопки локацій (з ТГ_Директори), вибір оновлює картку, рядок і дзеркало; у нагадуваннях/ескалації «локацію не вказано» замість «⚠️ — —»
@@ -10357,7 +10358,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.623', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.624', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -30327,10 +30328,21 @@ function _vacCellPlan(cur, lastWritten, disc, wasFormula, nextFormula){
   cur = Number(cur) || 0; lastWritten = Number(lastWritten) || 0; disc = Math.round(Number(disc) || 0);
   if (wasFormula && lastWritten !== 0) return {conflict:true};       // v7.528: формула поверх записаної знижки — не вгадуємо
   var base = cur - lastWritten, newSum = disc > 0 ? -disc : 0, newValue = base + newSum, write = (newValue !== cur);
-  var protectNext = !!(disc > 0 && write && nextFormula && !PROMO_FORMULA_RE.test(String(nextFormula)));   // лише коли пишемо сам місяць
+  // v7.624 ЗНАК: N+1 заморожуємо лише при ПЕРШОМУ записі (журнал порожній → база = клітинка). Якщо знижку вже записано, база
+  //   «клітинка − записана знижка» роздувається, щойно клітинку хтось переписав повною сумою, і в N+1 летить «ціна + знижка»
+  //   (Бігова, Волошина: 18000 + 5163 = 23163 у листопаді). Після першого запису N+1 і так уже число, не формула.
+  var protectNext = !!(disc > 0 && write && lastWritten === 0 && nextFormula && !PROMO_FORMULA_RE.test(String(nextFormula)));
+  if (protectNext && base > cur) protectNext = false;   // N+1 ніколи не отримує більше, ніж було в місяці до знижки
   return {conflict:false, base:base, newSum:newSum, newValue:newValue, write:write, protectNext:protectNext};
 }
 
+// v7.624: формула клітинки містить «−D» і «+D» (D — чинна знижка відсутності) → знижку скасовано (Голосієво, Носовська: =24000-2400+2400). → D | 0
+function _vacSignCancel(formula, lastWritten, disc){
+  var f = String(formula || '').replace(/\s+/g, ''), d = Math.round(Math.abs(Number(disc) || Number(lastWritten) || 0));
+  if (!d || !/^=/.test(f)) return 0;
+  var re = function(sg){ return new RegExp('\\' + sg + d + '(?![\\d.,])'); };
+  return (re('-').test(f) && re('+').test(f)) ? d : 0;
+}
 // v7.608: ручні знижки відсутності з «Грошові_Правки_Лог» (addLocPaymentStudyDiscount з тегом «[знижка відсутності 2026-11 → 2026-12]»)
 //   → {нормІм'я|РРРР-ММ: опис} і для місяця відсутності, і для місяця запису. Чиста функція (тест).
 var ABS_MOVED_RE = /\[знижка відсутності (\d{4}-\d{2}) → (\d{4}-\d{2})\]/;
@@ -30338,7 +30350,7 @@ function _absMovedParse(rows, loc){
   var out = {}, h = (rows && rows[0]) || [], iR = h.indexOf('Роут'), iL = h.indexOf('Локація'), iN = h.indexOf('Дитина'), iP = h.indexOf('Причина'), iA = h.indexOf('Стало');
   if (iR < 0 || iL < 0 || iN < 0 || iP < 0) return out;
   for (var r = 1; r < rows.length; r++){
-    if (String(rows[r][iR]) !== 'addLocPaymentStudyDiscount' || _nameFold(rows[r][iL]) !== _nameFold(loc)) continue;
+    if (['addLocPaymentStudyDiscount', 'fixDiscountSign'].indexOf(String(rows[r][iR])) < 0 || _nameFold(rows[r][iL]) !== _nameFold(loc)) continue;   // v7.624: + виправлення знаку
     var m = ABS_MOVED_RE.exec(String(rows[r][iP] || '')); if (!m) continue;
     var nk = _normNameVac(rows[r][iN]), txt = String(rows[r][iP]) + (iA >= 0 ? ' · ' + rows[r][iA] : '');
     out[nk + '|' + m[1]] = txt; out[nk + '|' + m[2]] = txt;
@@ -30449,9 +30461,11 @@ function exportVacationDiscountToPayments(params){
       var _vp = _vacCellPlan(currentValue, lastWritten, disc, wasFormula,
                              (canProtectNext && nextFormulas[rowIdx0]) ? String(nextFormulas[rowIdx0][0] || '') : '');   // v7.530
       if (_vp.conflict){
+        var _sg = _vacSignCancel(colFormulas[rowIdx0][0], lastWritten, disc);   // v7.624: знижку скасовано доданком «+D»
         details.push({child: payName, discount: disc, currentBefore: currentValue,
-                      wasFormula: true, lastWritten: lastWritten, row: rowIdx0 + 1, status: 'conflict',
-                      note: 'у клітинці формула ' + colFormulas[rowIdx0][0] + ' поверх записаної знижки — не чіпаю'});
+                      wasFormula: true, lastWritten: lastWritten, row: rowIdx0 + 1, status: _sg ? 'sign' : 'conflict',
+                      note: _sg ? ('ЗНАК: у формулі ' + colFormulas[rowIdx0][0] + ' знижку ' + _sg + ' скасовано доданком «+' + _sg + '» — має бути лише «−' + _sg + '»')
+                                : ('у клітинці формула ' + colFormulas[rowIdx0][0] + ' поверх записаної знижки — не чіпаю')});
         return;
       }
       var baseValue    = _vp.base;                          // недисконтована база

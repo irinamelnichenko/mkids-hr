@@ -1873,6 +1873,23 @@ if (src.indexOf('\nfunction _ownerReport2(') >= 0){
   check('звіт: порожні блоки не показуємо', 'немає джерел / відмов / проблем — блоків немає', {src: /ДЖЕРЕЛА/.test(empty), ref: /ВІДМОВИ/.test(empty), pr: /ПРОБЛЕМИ/.test(empty)}, {src: false, ref: false, pr: false});
 }
 
+// ── v7.624: знак знижки відсутності ──
+if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
+  const S = new Function(fn('_vacSignCancel') + ';return _vacSignCancel;')();
+  // Бігова, Волошина: жовтень переписано повною сумою (18000), у журналі −5163 → N+1 не заморожуємо «18000 + 5163»
+  const vol = F._vacCellPlan(18000, -5163, 5163, false, '=AY29');
+  const v2 = F._vacCellPlan(18000, -5163, 4000, false, '=AY29');
+  const first = F._vacCellPlan(20650, 0, 5163, true, '=AY29');
+  check('знак: N+1 не отримує «ціна + знижка»', 'Волошина: клітинка 18000, журнал −5163 — N+1 не чіпаємо; змінена знижка — теж; перший запис — N+1 = ціна до знижки',
+    {vol: vol.protectNext, v2: v2.protectNext, first: [first.newValue, first.protectNext, first.base]}, {vol: false, v2: false, first: [15487, true, 20650]});
+  let worst = 0;   // інваріант: знижка > 0 ніколи не дає клітинці більше, ніж база, а N+1 — більше, ніж клітинка до знижки
+  for (const cur of [0, 9000, 18000, 20650]) for (const lw of [0, -500, -5163]) for (const d of [1, 500, 5163]) for (const nf of ['', '=AY29']){
+    const r = F._vacCellPlan(cur, lw, d, false, nf); if (r.newValue > r.base) worst++; if (r.protectNext && r.base > cur) worst++; }
+  check('знак: інваріант знижки', 'жодна комбінація не збільшує бюджет знижкою', {bad: worst}, {bad: 0});
+  check('знак: «−D+D» у формулі', 'Носовська =24000-2400+2400 → 2400; =24000-2400 / =20650+2513 / =24000-24000+2400 → 0',
+    {a: S('=24000-2400+2400', -2400, 2400), b: S('=24000-2400', -2400, 2400), c: S('=20650+2513', -5163, 5163), d: S('=24000-24000+2400', -2400, 2400)}, {a: 2400, b: 0, c: 0, d: 0});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
