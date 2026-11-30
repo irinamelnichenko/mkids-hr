@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.622
+// m.kids CRM — Google Apps Script v7.623
+// v7.623: тижневий звіт власнику — новий формат (підсумок · локації · проблеми · джерела · відмови, відмінки, без тестових лідів), ownerReportDraft; локація з іншим апострофом («Карʼєрна») розпізнається
 // v7.622: бот лідів — повторне звернення з тим самим номером (лід не закритий) не створює нову картку, а пише «🔁 повторне звернення» в наявну; leadMerge — злиття дубль-ліда; нечіткий пошук локації («оолосієво» → Голосієво); Польща — вибір рядка для витрати: лише рядки контрагентів OPEX з блоку, усі підряд, зі статтею
 // v7.621: бот лідів — лід без локації: на картці «📍 Локацію не вказано» і кнопки локацій (з ТГ_Директори), вибір оновлює картку, рядок і дзеркало; у нагадуваннях/ескалації «локацію не вказано» замість «⚠️ — —»
 // v7.620: вік «,5» = пів року (2,5 → 2 роки 6 міс); tgEscalationTest — тестова ескалація особисто CFO без запису
@@ -2352,10 +2353,86 @@ function _ownerReportParams(p){
   if(p.week===undefined||p.week===null||p.week==='') p.week='0';
   return p;
 }
+
+// ═══ v7.623: ТИЖНЕВИЙ ЗВІТ ВЛАСНИКУ — новий формат (рішення CFO 30.11) ═══
+//   Лише: підсумок тижня · локації (усі, де були ліди) · проблеми (якщо є) · джерела (якщо є) · відмови (топ-3, якщо є).
+//   Тестові ліди не рахуємо: ім'я «Тест*» або телефони 06700000xx / 06300101xx.
+function _plural(n, f){ n = Math.abs(Number(n) || 0); var m10 = n % 10, m100 = n % 100; return f[(m10 === 1 && m100 !== 11) ? 0 : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? 1 : 2]; }
+function _rptN(n, f){ return n + ' ' + _plural(n, f); }
+var RPT_LEAD = ['лід', 'ліди', 'лідів'], RPT_LOC = ['локація', 'локації', 'локацій'], RPT_EXC = ['екскурсія', 'екскурсії', 'екскурсій'], RPT_SIGN = ['договір', 'договори', 'договорів'];
+function _rptIsTest(ld){
+  if (/^\s*тест/i.test(String(ld.child || ''))) return true;
+  var d = String(ld.phone || '').replace(/\D/g, ''), k = d.slice(-9);
+  return /^6700000\d\d$/.test(k) || /^6300101\d\d$/.test(k);
+}
+function _rptPct(a, b){ return b ? Math.round(a * 100 / b) : 0; }
+function _rptDelta(cur, prev){ if (!prev) return ''; var d = cur - prev; return d > 0 ? ' (▲ +' + d + ')' : d < 0 ? ' (▼ ' + d + ')' : ' (→ без змін)'; }
+// Чиста частина (тест): leads — обʼєкти _leadsFromBot; dirsMissing — локації без директорки; todayISO — для «> 7 днів без результату»
+function _ownerReport2(leads, range, prevRange, dirsMissing, todayISO, partial){
+  var real = (leads || []).filter(function(x){ return !_rptIsTest(x); });
+  var inR = function(rg){ return real.filter(function(x){ return x.day && x.day >= rg.from && x.day <= rg.to; }); };
+  var cur = inR(range), prev = inR(prevRange);
+  var agg = function(list){ return {n:list.length, exc:list.filter(function(x){ return x.didExc; }).length, sign:list.filter(function(x){ return x.didSign; }).length}; };
+  var A = agg(cur), B = agg(prev), L = [];
+  L.push('📊 <b>Звіт по лідах</b> · ' + _dm(range.from) + '–' + _dm(range.to) + '.' + String(range.to).slice(0, 4) + (partial ? ' <i>(тиждень ще триває)</i>' : ''));
+  L.push('');
+  L.push('<b>ПІДСУМОК ТИЖНЯ</b>');
+  if (!A.n){ L.push('Лідів не було.'); }
+  else {
+    L.push('• ' + _rptN(A.n, RPT_LEAD) + _rptDelta(A.n, B.n));
+    L.push('• ' + _rptN(A.exc, RPT_EXC) + _rptDelta(A.exc, B.exc));
+    L.push('• ' + _rptN(A.sign, RPT_SIGN) + _rptDelta(A.sign, B.sign));
+    L.push('• конверсія лід → договір: <b>' + _rptPct(A.sign, A.n) + '%</b>' + (B.n ? ' (минулого тижня ' + _rptPct(B.sign, B.n) + '%)' : ''));
+    // ЛОКАЦІЇ
+    var by = {}; cur.forEach(function(x){ var k = String(x.loc || '').trim() || 'без локації'; var g = by[k] || (by[k] = {n:0, sign:0, rs:0, rn:0});
+      g.n++; if (x.didSign) g.sign++; if (x.reactMin != null){ g.rs += x.reactMin; g.rn++; } });
+    var locs = Object.keys(by).sort(function(a, b){ return by[b].n - by[a].n || a.localeCompare(b, 'uk'); });
+    L.push('');
+    L.push('<b>ЛОКАЦІЇ</b> (' + _rptN(locs.length, RPT_LOC) + ')');
+    L.push('<code>' + _htmlEsc('локація        ліди дог  конв  реакц') + '</code>');
+    locs.forEach(function(k){ var g = by[k], nm = (k + '               ').slice(0, 15), re = g.rn ? Math.round(g.rs / g.rn) + ' хв' : '—';
+      L.push('<code>' + _htmlEsc(nm) + ' ' + ('   ' + g.n).slice(-3) + '  ' + ('  ' + g.sign).slice(-2) + '  ' + ('   ' + _rptPct(g.sign, g.n)).slice(-3) + '%  ' + re + '</code>'); });
+  }
+  // ПРОБЛЕМИ
+  var P = [];
+  var slow = {}; cur.forEach(function(x){ if (x.reactMin != null && x.reactMin > 30){ var k = String(x.loc || '').trim() || 'без локації', g = slow[k] || (slow[k] = {n:0, who:{}}); g.n++; if (x.assignee) g.who[x.assignee] = 1; } });
+  Object.keys(slow).forEach(function(k){ P.push('• реакція > 30 хв: ' + _htmlEsc(k) + ' — ' + _rptN(slow[k].n, RPT_LEAD) + (Object.keys(slow[k].who).length ? ' (' + _htmlEsc(Object.keys(slow[k].who).join(', ')) + ')' : '')); });
+  var lim = new Date(Date.parse(todayISO + 'T00:00:00Z') - 7 * 86400000).toISOString().slice(0, 10), stale = {};
+  real.forEach(function(x){ if (!x.day || x.day > lim || x.didSign || x.status === 'refused' || x.status === 'signed' || x.status === 'closed') return; var k = String(x.loc || '').trim() || 'без локації'; stale[k] = (stale[k] || 0) + 1; });
+  Object.keys(stale).forEach(function(k){ P.push('• без результату > 7 днів: ' + _htmlEsc(k) + ' — ' + _rptN(stale[k], RPT_LEAD)); });
+  if ((dirsMissing || []).length) P.push('• не призначено директорку: ' + _htmlEsc(dirsMissing.join(', ')));
+  if (P.length){ L.push(''); L.push('<b>ПРОБЛЕМИ</b>'); L = L.concat(P); }
+  // ДЖЕРЕЛА
+  var src = {}; cur.forEach(function(x){ var k = String(x.source || '').trim(); if (!k) return; var g = src[k] || (src[k] = {n:0, sign:0}); g.n++; if (x.didSign) g.sign++; });
+  var sk = Object.keys(src).sort(function(a, b){ return src[b].n - src[a].n; });
+  if (sk.length){ L.push(''); L.push('<b>ДЖЕРЕЛА</b>'); sk.forEach(function(k){ L.push('• ' + _htmlEsc(k) + ' — ' + _rptN(src[k].n, RPT_LEAD) + ', ' + _rptN(src[k].sign, RPT_SIGN)); }); }
+  // ВІДМОВИ
+  var rf = {}; cur.forEach(function(x){ var k = String(x.refuseGroup || x.refusal || '').trim(); if (!k || !(x.didRefuse || x.status === 'refused')) return; rf[k] = (rf[k] || 0) + 1; });
+  var rk = Object.keys(rf).sort(function(a, b){ return rf[b] - rf[a]; }).slice(0, 3);
+  if (rk.length){ L.push(''); L.push('<b>ВІДМОВИ</b> (топ-3)'); rk.forEach(function(k){ L.push('• ' + _htmlEsc(k) + ' — ' + rf[k]); }); }
+  return {text:L.join('\n'), cur:A, prev:B, tests:(leads || []).length - real.length};
+}
+function _ownerReport2Live(range, prevRange, partial){
+  var leads = []; try { leads = _leadsFromBot(); } catch(e){ _tgErr('owner-report', e); }
+  var miss = []; try { (getLocations().data || []).forEach(function(l){ var n = String(l.loc || '').trim(), t = String(l.typ || ''); if (!n || /управл/i.test(t)) return;
+    var d = null; try { d = _tgDirectorExact(n); } catch(_d){} if (!d || (!d.username && !d.user_id)) miss.push(n); }); } catch(_l){}
+  return _ownerReport2(leads, range, prevRange, miss, _todayISOKyiv(), partial);
+}
+// POST {action:'ownerReportDraft', actorId, from:'2026-11-23', to:'2026-11-29'} (CFO) — чернетка нового звіту особисто з «🧪 Чернетка»
+function ownerReportDraft(body){
+  var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var from = String(body.from || ''), to = String(body.to || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return {ok:false, error:'from / to — РРРР-ММ-ДД'};
+  var f = Date.parse(from + 'T00:00:00Z'), t = Date.parse(to + 'T00:00:00Z'), span = t - f;
+  var prev = {from:new Date(f - span - 86400000).toISOString().slice(0, 10), to:new Date(f - 86400000).toISOString().slice(0, 10)};
+  var R = _ownerReport2Live({from:from, to:to}, prev, false), text = '🧪 <b>Чернетка</b> (новий формат)\n\n' + R.text;
+  var list = []; try { list = _tgEscRecipients(true); } catch(e){} if (!list.length){ var st = _tgStarDirector(); if (st && st.user_id) list = [{name:st.name, user_id:st.user_id}]; }
+  var sent = list.map(function(x){ var r = _tgSend(x.user_id, text); return {to:x.name || x.user_id, ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''}; });
+  return {ok:true, text:_stripTags(text), tests:R.tests, sent:sent};
+}
 function sendOwnerReport(params){
   params=params||{};
   var R, text;
-  try{ R=_buildOwnerReport({week: params.week}); text=_reportText(R); }
+  try{ R=_buildOwnerReport({week: params.week}); text=_ownerReport2Live(R.range, R.prevRange || _weekRange((Number(params.week)||1)+1), !!R.partial).text; }   // v7.623: новий формат
   catch(e){ return {ok:false, error:'Не вдалось зібрати звіт: '+String(e&&e.message||e)}; }
 
   if(String(params.dry||'')==='1')
@@ -2372,9 +2449,8 @@ function sendOwnerReport(params){
             noUid:noUid};
   }
 
-  var charts=_reportCharts(R);
+  var charts=[];   // v7.623: новий формат — лише текст (графіки «по місяцях» / воронки прибрано за рішенням CFO)
   var pdf=null, pdfErr='';
-  try{ pdf=_reportPdf(R, text, charts); }catch(e2){ pdfErr=String(e2&&e2.message||e2); }
 
   var sent=[];
   live.forEach(function(p){
@@ -7128,7 +7204,7 @@ function _leadLocFuzzy(text, locs){
   var one = (locs || []).filter(function(l){ return !/\s/.test(String(l).replace(/\s*\(.*\)\s*$/, '')); });
   words.forEach(function(w){ var a = _nameFold(w).replace(/[’ʼ]/g, "'");
     one.forEach(function(l){ var b = _nameFold(String(l).replace(/\s*\(.*\)\s*$/, '')).replace(/[’ʼ]/g, "'"); if (Math.abs(a.length - b.length) > 2) return;
-      var d = _levSalary(a, b), lim = b.length >= 7 ? 2 : 1; if (d > 0 && d <= lim) hits.push({loc:l, word:w, d:d}); }); });
+      var d = _levSalary(a, b), lim = b.length >= 7 ? 2 : 1; if (d <= lim) hits.push({loc:l, word:w, d:d}); }); });   // v7.623: d = 0 — інший апостроф («Карʼєрна»)
   var locsHit = {}; hits.forEach(function(h){ locsHit[h.loc] = 1; });
   return Object.keys(locsHit).length === 1 ? hits.sort(function(x, y){ return x.d - y.d; })[0] : null;
 }
@@ -10281,7 +10357,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.622', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.623', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10622,6 +10698,7 @@ function doPost(e) {
     else if (body.action === 'applyClassPromotions')      result = applyClassPromotions(body);  // v7.420 застосувати з 1 вересня (офіс; dryRun:true — перегляд)
     else if (body.action === 'pilot2027Payment')          result = pilot2027Payment(body);      // v7.419 пілот Payment 2027 (CFO; нові вкладки, старі не чіпає)
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
+    else if (body.action === 'ownerReportDraft')          result = ownerReportDraft(body);   // v7.623 чернетка тижневого звіту особисто (CFO)
     else if (body.action === 'leadMerge')                 result = leadMerge(body);   // v7.622 злиття дубль-ліда (CFO, dryRun за замовч.)
     else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)

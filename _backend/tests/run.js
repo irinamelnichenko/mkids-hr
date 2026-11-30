@@ -1841,6 +1841,7 @@ if (src.indexOf('\nfunction _leadLocFuzzy(') >= 0){
   check('ліди: локація з опечаткою', '«оолосієво» → Голосієво; «Позняак» → Позняки; звичайне слово / двозначність — нічого',
     {g: (D._leadLocFuzzy('оолосієво олена', locs) || {}).loc, p: (D._leadLocFuzzy('Позняак 3 роки', locs) || {}).loc, none: D._leadLocFuzzy('олена сад', locs), short: D._leadLocFuzzy('Бігов', ['Бігова', 'Бігове'])},
     {g: 'Голосієво', p: 'Позняки', none: null, short: null});
+  check('ліди: локація з іншим апострофом', '«Карʼєрна» (ʼ) → Кар\'єрна', {k: (D._leadLocFuzzy('Карʼєрна 3 роки', locs) || {}).loc}, {k: "Кар'єрна"});
   const row = (o) => { const a = D.LEADS_BOT_HEADER.map(() => ''); Object.keys(o).forEach((k) => { a[D.LB[k]] = o[k]; }); return a; };
   const V = [D.LEADS_BOT_HEADER, row({lead_id: 'a', phone: '+380630010114', status: 'signed'}), row({lead_id: 'b', phone: '+380630010114', status: 'callback_later'}), row({lead_id: 'c', phone: '+380671112233', status: 'refused'})];
   check('ліди: дубль за телефоном', 'відкритий лід з тим самим номером (будь-який формат) — повторне звернення; договір / відмова — новий лід',
@@ -1851,6 +1852,25 @@ if (src.indexOf('\nfunction _leadLocFuzzy(') >= 0){
   const rec = fs.readFileSync(path.join(__dirname, '..', '..', 'pl_reconcile.js'), 'utf8');
   check('Польща: вибір рядка для витрати', 'для витрати — лише рядки контрагентів OPEX (усі підряд, зі статтею); бекенд віддає opexBlock',
     {front: /Number\(it\.amount\) < 0 && o\.opexBlock/.test(rec) && /Salary — працівники/.test(rec) && rec.indexOf('OPEX — контрагенти') < rec.indexOf('Salary — працівники'), back: /o\.opexBlock = /.test(fn('_plRowOptions')), allRows: /for \(var _q = _bs; _q <= _mx; _q\+\+\)/.test(fn('_plLayout'))}, {front: true, back: true, allRows: true});
+}
+
+// ── v7.623: тижневий звіт власнику — новий формат ──
+if (src.indexOf('\nfunction _ownerReport2(') >= 0){
+  const R = new Function(/\nvar RPT_LEAD[^\n]*/.exec(src)[0] + '\n' + ['_plural', '_rptN', '_rptIsTest', '_rptPct', '_rptDelta', '_ownerReport2', '_htmlEsc', '_dm'].map(fn).join('\n') + ';return {_plural, _ownerReport2, _rptIsTest};')();
+  check('звіт: відмінки', '1 лід / 2 ліди / 5 лідів / 11 лідів / 21 лід; 1 локація / 4 локації',
+    {l: [1, 2, 5, 11, 21, 22].map((n) => n + ' ' + R._plural(n, ['лід', 'ліди', 'лідів'])), loc: [1, 4].map((n) => R._plural(n, ['локація', 'локації', 'локацій']))},
+    {l: ['1 лід', '2 ліди', '5 лідів', '11 лідів', '21 лід', '22 ліди'], loc: ['локація', 'локації']});
+  const L = (o) => Object.assign({day: '2026-11-25', loc: 'Позняки', source: '', status: 'new', reactMin: 5, didExc: false, didSign: false, didRefuse: false, phone: '+380671234567', child: 'Софія', assignee: '@dir'}, o);
+  const leads = [L({}), L({didSign: true, status: 'signed', source: 'SMM'}), L({loc: 'Тичини', reactMin: 45, assignee: '@yana'}), L({loc: 'Тичини', status: 'refused', didRefuse: true, refuseGroup: 'фінанси / дорого'}),
+    L({child: 'Тест', phone: '+380670000009'}), L({phone: '+380630010113', child: 'Олена'}), L({day: '2026-11-10', loc: 'Бровари', status: 'no_answer'})];
+  const rep = R._ownerReport2(leads, {from: '2026-11-23', to: '2026-11-29'}, {from: '2026-11-16', to: '2026-11-22'}, ['Хіміків'], '2026-11-30', false);
+  const t = rep.text;
+  check('звіт: новий формат', 'тестові відсіяно; підсумок без порівняння, коли минулого тижня 0; усі локації за кількістю лідів; проблеми; джерела; відмови; без старих блоків',
+    {tests: rep.tests, cur: rep.cur, noDelta: !/▲|▼/.test(t), order: t.indexOf('Позняки') < t.indexOf('Тичини'), slow: /реакція > 30 хв: Тичини — 1 лід \(@yana\)/.test(t), stale: /без результату > 7 днів: Бровари — 1 лід/.test(t),
+     dir: /не призначено директорку: Хіміків/.test(t), src: /SMM — 1 лід, 1 договір/.test(t), ref: /фінанси \/ дорого — 1/.test(t), old: /ВОРОНКА|ПО МІСЯЦЯХ|архів|відсіяно|у графіки/.test(t), plur: /4 ліди/.test(t) && /2 локації/.test(t)},
+    {tests: 2, cur: {n: 4, exc: 0, sign: 1}, noDelta: true, order: true, slow: true, stale: true, dir: true, src: true, ref: true, old: false, plur: true});
+  const empty = R._ownerReport2([L({loc: 'Позняки'})], {from: '2026-11-23', to: '2026-11-29'}, {from: '2026-11-16', to: '2026-11-22'}, [], '2026-11-30', false).text;
+  check('звіт: порожні блоки не показуємо', 'немає джерел / відмов / проблем — блоків немає', {src: /ДЖЕРЕЛА/.test(empty), ref: /ВІДМОВИ/.test(empty), pr: /ПРОБЛЕМИ/.test(empty)}, {src: false, ref: false, pr: false});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
