@@ -7242,7 +7242,7 @@ function _tgWebhookCore(e){
     // v7.632: «Start» в особистому чаті з ботом — записуємо в «Бот_Старт» (user_id, ім'я, @username) і відповідаємо; інше в особистому — ігноруємо
     if (msg && msg.chat && msg.chat.type === 'private'){
       if (/^\/start\b/i.test(String(msg.text || ''))){ try { _tgStartLog(msg.from || {}); } catch(_sl){ _tgErr('botStart', _sl); }
-        try { _tgSend(chatId, 'Готово, ви підключені до звітів m.kids'); } catch(_sr){}
+        try { _tgSend(chatId, 'Звіти й ескалації — у групі m.kids Leads'); } catch(_sr){}   // v7.634
         return {ok:true, kind:'start', user:String((msg.from || {}).id || '')}; }
       return {ok:true, ignored:'private'};
     }
@@ -10538,7 +10538,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.633', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.634', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12464,6 +12464,9 @@ var PAY_FILES_BY_YEAR = {
   }
 };
 var PAY_BASE_YEAR = 2026;   // рік файлів реєстру CONFIG
+// v7.634: закриті локації — без рахунків і перевірок (рахунки, перевірка перед розсилкою, нічна звірка експортів), файли наступних років не потрібні
+var CLOSED_LOCS = {'Борщагівка': '30.11.2026'};
+function _locClosed(loc){ return Object.prototype.hasOwnProperty.call(CLOSED_LOCS, String(loc || '').trim()); }
 // v7.469 (рішення CFO 21.10.2026): файли цих років — ЛИШЕ ЧИТАННЯ. Жодна дія системи в них не пише (новий договір,
 //   розірвання, перехід, чистка, бюджет, CF, OPEX, назви груп, пілот); прев'ю показують «лише читання». Зняти — прибрати рік звідси.
 var PAY_READONLY_YEARS = {2027: true};
@@ -12640,6 +12643,7 @@ function _payAutoOn(){ try { return PropertiesService.getScriptProperties().getP
 
 // Файл Payment локації за роком: {ss, sh, cpm, LO, year, file, group?} або null. Під-локація (Школа Кар'єрна) — файл хоста.
 function _payFileFor(loc, year){
+  if (_locClosed(loc) && Number(year) && Number(year) !== PAY_BASE_YEAR) return null;   // v7.634: закрита — файлу наступного року немає
   var reg = _getLocationPaymentRegistry(loc);
   if (!reg || !reg.sheetId || /управл/i.test(reg.typ || '')) return null;
   var cpm = reg.colsPerMonth || 5, y = Number(year) || PAY_BASE_YEAR, id = reg.sheetId, name = reg.sheetName || 'Payment';
@@ -15790,7 +15794,7 @@ var AUDIT_EXP_KEY = 'AUDIT_EXP_STATE', AUDIT_EXP_START_HOUR = 1, AUDIT_EXP_END_H
 function _auditExpLocs(){
   var out = [];
   (getLocations().data || []).forEach(function(l){ var t = String(l.typ || '').trim(), n = String(l.loc || '').trim();
-    if (n && (t === 'Садочок' || t === 'Школа') && out.indexOf(n) < 0) out.push(n); });
+    if (n && !_locClosed(n) && (t === 'Садочок' || t === 'Школа') && out.indexOf(n) < 0) out.push(n); });   // v7.634: без закритих
   return out;
 }
 // Місяці перевірки на дату: знижки — цілі (поточний, наступний); відмітки — джерела (минулий, поточний). Лише рік файлів, не закриті.
@@ -33917,7 +33921,7 @@ function _invCarryCalc(kid, held, opts){
     b = Number(b) || 0; f = Number(f) || 0;
     if (Math.abs(b - f) < 0.5) return 0;                                   // минулий місяць закрито
     var c = _invR2(b - f - Math.max(0, Number(over) || 0));
-    if (Math.abs(c) < 0.5) return 0;
+    if (Math.abs(c) < 10) return 0;                                       // v7.634: < 10 ₴ — залишки округлення (як BANK_DEBT_MIN), не борг і не переплата
     var tt = terms || [], tail = tt.reduce(function(a, x){ return a + x; }, 0);
     if (tt.some(function(x){ return Math.abs(x - c) < 0.5; }) || (tt.length && Math.abs(tail - c) < 0.5)) return 0;   // уже в бюджеті місяця
     if (c > 0 && !due) return 0;                                          // строк оплати минулого місяця ще не минув
@@ -34000,7 +34004,8 @@ function _invReviewReasons(c){
   if (Math.abs(ce) >= 1) r.push((ce > 0 ? 'борг' : 'переплата') + ' за допи з минулих місяців ' + m(ce) + ' грн — у бюджеті місяця немає');
   var b = Number(c.studyBudget) || 0, pb = Number(c.prevStudyBudget) || 0;
   if (!c.terminated && !c.prepayCovered && !c.dopOnly && !c.free && (Number(c.monthlyFee) || 0) > 0 && !(b > 0)) r.push('бюджет навчання 0 / порожній');
-  if (pb > 0 && b > 0 && Math.abs(b - pb) / pb > 0.3 && !((Number(c.studyDiscSum) || 0) > 0))
+  var fee = Number(c.monthlyFee) || 0, back = (fee > 0 && Math.abs(b - fee) < 0.5) || (c.studyNet != null && Math.abs(b - Number(c.studyNet)) < 0.5);   // v7.634: повернення до звичайної ціни після місяця зі знижкою — не підозра
+  if (pb > 0 && b > 0 && !back && Math.abs(b - pb) / pb > 0.3 && !((Number(c.studyDiscSum) || 0) > 0))
     r.push('сума навчання ' + m(pb) + ' → ' + m(b) + ' грн (зміна понад 30% без знижки)');
   return r;
 }
@@ -34341,6 +34346,8 @@ function getInvoiceListData(params){
     var extYear  = Number(params.extYear  || 0);
     if (!loc) return {ok:false, error:'Параметр loc обовʼязковий'};
     if (payMonth < 1 || payMonth > 12) return {ok:false, error:'payMonth має бути 1-12'};
+    if (_locClosed(loc)) return {ok:true, loc:loc, closed:true, payMonth:payMonth, payYear:payYear, extMonth:Number(params.extMonth || 0), extYear:Number(params.extYear || 0),
+                                 totalClients:0, shownChildren:0, children:[], unlinked:[], note:'Локація закрита — рахунків немає'};   // v7.634
     // v7.605: перед формуванням рахунків — свіже зведення цієї локації з Payment (refresh=1 від сторінки рахунків / масової розсилки)
     var _yr = null;
     if (String(params.refresh || '') === '1' || params.refresh === true){ try { _yr = refreshYearlyLoc(loc, {}); } catch(_ry){ _yr = {ok:false, error:String(_ry && _ry.message || _ry)}; } }

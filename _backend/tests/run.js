@@ -429,8 +429,8 @@ if (src.indexOf('\nfunction _leadStripMentions(') >= 0){
 // v7.632: лід-бот — Start в особистому чаті записується в «Бот_Старт» і отримує відповідь; отримувачів — за @username
 if (src.indexOf('\nfunction _tgStartLog(') >= 0){
   const core = fn('_tgWebhookCore'), iStart = core.indexOf("msg.chat.type === 'private'"), iChat = core.indexOf("ignored:'chat'");
-  check('лід-бот v7.632: Start в особистому', 'обробляється до фільтра «не наша група»; запис у «Бот_Старт»; відповідь «Готово, ви підключені до звітів m.kids»; ескалація й звіт беруть user_id за @username',
-    {before: iStart > 0 && iStart < iChat, log: /_tgStartLog\(msg\.from/.test(core), reply: /Готово, ви підключені до звітів m\.kids/.test(core),
+  check('лід-бот v7.632: Start в особистому', 'обробляється до фільтра «не наша група»; запис у «Бот_Старт»; відповідь «Звіти й ескалації — у групі m.kids Leads» (v7.634); ескалація й звіт беруть user_id за @username',
+    {before: iStart > 0 && iStart < iChat, log: /_tgStartLog\(msg\.from/.test(core), reply: /Звіти й ескалації — у групі m\.kids Leads/.test(core),
      esc: /_tgStartIdByUsername\(v\[r\]\[1\]\)/.test(fn('_tgEscRecipients')), rep: /_tgStartIdByUsername\(uid\)/.test(fn('_reportRecipients'))},
     {before: true, log: true, reply: true, esc: true, rep: true});
 }
@@ -441,6 +441,18 @@ if (src.indexOf('\nfunction _tgStartLog(') >= 0){
   check('ліди v7.633: група замість особистих', 'тижневий звіт — у LEADS_CHAT_ID, не «Звіт_Отримувачі»; тестова ескалація — у групу; чернетка не шле особисто',
     {report: /_leadsChatId\(\)/.test(sor) && !/_reportRecipients\(\)/.test(sor), test: /_leadsChatId\(\)/.test(te) && !/_tgSend\(x\.user_id/.test(te), draft: !/_tgSend\(/.test(od)},
     {report: true, test: true, draft: true});
+}
+
+// v7.634: закрита локація; зміна > 30% — не підозра при поверненні до звичайної ціни; залишок < 10 ₴ — не рахуємо (імена вигадані)
+if (src.indexOf('\nvar CLOSED_LOCS') >= 0){
+  const Z = new Function([varLine('CLOSED_LOCS')].concat(['_locClosed','_invR2','_fmtUahSrv','_invReviewReasons'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc']).map(fn)).join('\n') +
+    '\nreturn {_locClosed, _invReviewReasons, _invCarryCalc};')();
+  const base = {studyBudget: 25500, prevStudyBudget: 19125, monthlyFee: 25500, studyNet: 25500, carryStudy: 0, carryExtras: 0};
+  check('рахунки v7.634: закрита локація і правила перевірки', 'Борщагівка — закрита; 19 125 → 25 500 = повернення до ціни — не підозра; 28 590 → 17 000 при ціні 17 000 — теж; 14 720 → 7 190 — підозра; залишок 1 ₴ — 0',
+    {closed: [Z._locClosed('Борщагівка'), Z._locClosed('Позняки')], back: Z._invReviewReasons(base), back2: Z._invReviewReasons(Object.assign({}, base, {studyBudget: 17000, prevStudyBudget: 28590, monthlyFee: 17000, studyNet: 17000})),
+     drop: Z._invReviewReasons(Object.assign({}, base, {studyBudget: 7190, prevStudyBudget: 14720, monthlyFee: 17000, studyNet: 17000})).length,
+     tiny: Z._invCarryCalc({bs: 4000, fs: 3999, be: 0, fe: 0}, false, {debtDue: true})},
+    {closed: [true, false], back: [], back2: [], drop: 1, tiny: {n: 0, d: 0}});
 }
 
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
