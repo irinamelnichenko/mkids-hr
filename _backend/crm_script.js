@@ -5682,6 +5682,9 @@ function bankDebtCheckSend(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var loc = String(body.loc || '').trim(); if (!loc) return {ok:false, error:'loc обовʼязковий'};
+  // v7.628: 1–5 числа список боржників у групу не йде (оплата до 5-го) — і вручну теж; force:true — свідомо
+  if (!_bankDebtDayFor(Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'd'))) && body.force !== true)
+    return {ok:false, code:'DEBT_TOO_EARLY', error:'1–5 числа список боржників у групу не надсилається (оплата до 5-го). Примусово — force:true'};
   var r = (_bankDaily__impl({force:true, dryRun:true, loc:loc, kinds:['debt']}).locs || {})[loc] || {};
   if (r.error) return {ok:false, error:r.error};
   var texts = (r.texts && r.texts.debt) || []; if (!texts.length) return {ok:false, error:'список порожній'};
@@ -5977,6 +5980,9 @@ function bankTopicsCheck(body){
   if (body.send !== true && body.send !== '1') return out;
   var kinds = ['paid', 'debt', 'opex', 'salary'];
   if (body.kinds){ var _k = String(body.kinds).split(','); kinds = kinds.filter(function(k){ return _k.indexOf(k) >= 0; }); }   // v7.550: лише вибрані
+  if (!_bankDebtDayFor(Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'd'))) && body.force !== true && kinds.indexOf('debt') >= 0){   // v7.628: 1–5 числа — без боржників
+    kinds = kinds.filter(function(k){ return k !== 'debt'; }); out.skippedDebt = '1–5 числа список боржників у групу не надсилається';
+  }
   var r = (_bankDaily__impl({force:true, dryRun:true, loc:loc, kinds:kinds}).locs || {})[loc] || {texts:{}};
   if (!(r.texts.paid || []).length){   // сьогодні ще ніхто не платив — оплати з початку місяця
     var now = new Date(), m1 = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM') + '-01';
@@ -10502,7 +10508,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.627', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.628', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
