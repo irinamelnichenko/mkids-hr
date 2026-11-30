@@ -207,14 +207,15 @@ if (src.indexOf('\nfunction _invCfoReportTexts(') >= 0){
 
 // v7.536: групи «Банк — <локація>» — ізоляція, боржники (Крошкін, Абраменко), вступний частинами, заявка понад бюджет
 if (src.indexOf('\nfunction _bankChatFor(') >= 0){
-  const Bv = ['_APOSTROPHES','INV_TG_MAX','BANK_DEBT_MIN','BANK_DEBT_DAYS','BANK_GROUPS_PROP'].concat(src.indexOf('\nvar BANK_DEBT_LIST_MIN') >= 0 ? ['BANK_DEBT_LIST_MIN'] : []).concat(src.indexOf('\nvar BANK_SHARED') >= 0 ? ['BANK_SHARED','BANK_LOC_TITLE'] : []).map(varLine)
+  const Bv = ['_APOSTROPHES','INV_TG_MAX','BANK_DEBT_MIN','BANK_DEBT_DAYS','BANK_GROUPS_PROP'].concat(src.indexOf('\nvar BANK_INV_SUSPECT_X') >= 0 ? ['BANK_INV_SUSPECT_X','BANK_INV_DUP_DAYS'] : []).concat(src.indexOf('\nvar BANK_DEBT_LIST_MIN') >= 0 ? ['BANK_DEBT_LIST_MIN'] : []).concat(src.indexOf('\nvar BANK_SHARED') >= 0 ? ['BANK_SHARED','BANK_LOC_TITLE'] : []).map(varLine)
     .concat([varBlock('BANK_INV_CAT_RULES')]).concat(src.indexOf('\nvar BANK_CAT_SHORT ') >= 0 ? [varBlock('BANK_CAT_SHORT')] : []);
   const Bf = ['_lat2cyr','_nameFold','_nameFoldTight','_journalNormName','_bankWords','_dopAnKid','_levSalary','_surnameSim','_htmlEsc','_invMoneyUa','_bankGroupsParse',...(src.indexOf('\nfunction _bankOwnersOk(') >= 0 ? ['_bankSharedSet','_bankOwnersOk','_bankOwners','_bankLocsOfChat','_bankTopicOwner','_bankLocTitle'] : []),'_bankChatFor','_bankLocOfChat','_bankMoney',
               '_bankNormCat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc','_bankOpexCalc','_bankInvOver','_bankOverNew','_bankChunks',
               ...(src.indexOf('\nfunction _bankInt(') >= 0 ? ['_bankInt','_bankPadR','_bankPadL','_bankCode','_bankKids','_bankShortCat','_bankDebtGroups','_bankCarried'] : []),
-              '_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankOverTexts','_bankCommentTarget','_bankSuspectDebts','_bankHoldFilter'].map(fn);
+              '_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankOverTexts','_bankCommentTarget','_bankSuspectDebts','_bankHoldFilter',
+              ...(src.indexOf('\nfunction _bankInvCheck(') >= 0 ? ['_bankPrepaidFilter','_bankDmy','_bankInvIso','_bankSupKey','_bankInvCheck','_bankCleanChild'] : [])].map(fn);
   const K = new Function(Bv.concat(Bf).join('\n') + '\nreturn {' + ['_bankChatFor','_bankLocOfChat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc',
-    '_bankOpexCalc','_bankInvOver','_bankOverNew','_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankCommentTarget','_dopAnKid','_bankSuspectDebts','_bankHoldFilter'].concat(src.indexOf('\nfunction _bankOwnersOk(') >= 0 ? ['_bankLocsOfChat','_bankTopicOwner','_bankLocTitle'] : []).join(',') + '};')();
+    '_bankOpexCalc','_bankInvOver','_bankOverNew','_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankCommentTarget','_dopAnKid','_bankSuspectDebts','_bankHoldFilter'].concat(src.indexOf('\nfunction _bankInvCheck(') >= 0 ? ['_bankPrepaidFilter','_bankInvCheck','_bankSupKey','_bankCleanChild'] : []).concat(src.indexOf('\nfunction _bankOwnersOk(') >= 0 ? ['_bankLocsOfChat','_bankTopicOwner','_bankLocTitle'] : []).join(',') + '};')();
   const INVG = '-5142518705', CFOC = '123456789';
   {
     const pk = K._dopAnKid('Пархоменко Єва'), fx = {}; fx[pk] = {name: 'Пархоменко Єва', months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 3000, 0, 0]};
@@ -275,19 +276,22 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
   const ox = K._bankOpexTexts('Осокорки', 'листопад', K._bankOpexCalc([{name: 'КАНЦТОВАРИ', budget: 2000, spent: 1998}, {name: 'РЕМОНТ', budget: 4000, spent: 3000},
       {name: 'НЕЗАПЛАНОВАНІ ВИТРАТИ', budget: 3000, spent: 900}, {name: 'СНІДАНКИ', budget: 15000, spent: 6000}, {name: 'ІГРАШКИ', budget: 1500, spent: 0}, {name: 'Вода', budget: 800, spent: 0}],
       {'РЕМОНТ': 2200, '': 6362.51}), '16.11', 53.3)[0].split('\n');
-  check('банк: OPEX новий вигляд', 'черга = витрачено; 🔴 −сума, 🟡 > 80%, 🟢 за % спадно; ⚪ одним рядком; разом і без статті',
+  check('банк: OPEX новий вигляд', 'v7.627: витрачено = лише факт файлу; неоплачені рахунки — окремим рядком «⏳ очікує оплати»; 🟡 > 80%, 🟢 за % спадно; ⚪ одним рядком',
         {rows: ox.filter((l) => /^<code>/.test(l)), none: ox.find((l) => /Без витрат/.test(l)), sub: ox[1], tot: ox.find((l) => /Разом/.test(l)), nc: ox[ox.length - 1]},
-        {rows: ['<code>Ремонт      5 200 /  4 000  −1 200</code>', '<code>Канцтовари  1 998 /  2 000    100%</code>', '<code>Сніданки    6 000 / 15 000     40%</code>', '<code>Незаплан.     900 /  3 000     30%</code>'],
-         none: '⚪ <b>Без витрат:</b> Іграшки, Вода', sub: '<i>на 16.11 · минуло 53% місяця</i>', tot: '<b>Разом: витрачено 14 098 з 26 300 · вільно 12 202 ₴</b>', nc: '⚠️ 6 363 ₴ у рахунках без статті'});
+        {rows: ['<code>Канцтовари  1 998 /  2 000  100%</code>', '<code>Ремонт      3 000 /  4 000   75%</code>', '<code>Сніданки    6 000 / 15 000   40%</code>', '<code>Незаплан.     900 /  3 000   30%</code>'],
+         none: '⚪ <b>Без витрат:</b> Іграшки, Вода', sub: '<i>на 16.11 · минуло 53% місяця</i>', tot: '<b>Разом: витрачено 11 898 з 26 300 · вільно 14 402 ₴</b>', nc: '⏳ очікує оплати: 8 563 ₴ (з них без статті 6 363)'});
   check('банк: дні списку боржників', 'до 5-го — ні; 6, 8 (вихідні після 6-го) → 6; 31 → 30', {d5: K._bankDebtDayFor(5), d6: K._bankDebtDayFor(6), d8: K._bankDebtDayFor(8), d31: K._bankDebtDayFor(31)},
         {d5: 0, d6: 6, d8: 6, d31: 30});
   // вступний частинами (реальні «Факт вступ» Позняків 2026)
   const F = {}; [['Шагурі Єва', [0,0,0,10150,10250,100,0,0,0,0,0,0]], ['Драгунов Іван', [0,0,0,0,0,15000,0,0,20500,0,0,0]], ['Дністянський Миколай', [0,0,0,0,0,0,0,0,15000,0,0,0]]].forEach((x) => { F[K._dopAnKid(x[0])] = {name: x[0], months: x[1]}; });
-  check('банк: вступний частинами', 'Σ «Факт вступ» від дати договору; до договору не рахуємо; інше написання прізвища',
+  check('банк: вступний частинами', 'v7.627: Σ «Факт вступ» за весь рік (оплата до дати договору теж — Драгунов 15 000 у червні); інше написання прізвища',
         {list: K._bankEntryCalc([{name: 'Шагурі Єва', fee: 20500, contract: '2026-04-01'}, {name: 'Шагурі Єва', fee: 25000, contract: '2026-04-01'},
           {name: 'Драгунов Іван', fee: 20500, contract: '2026-08-31'}, {name: 'Драгунов Іван', fee: 35500, contract: '2026-08-31'},
           {name: 'Дністранський Миколай', fee: 15000, contract: '2026-09-28'}], F, 2026, '2026-11-11')},
-        {list: [{name: 'Драгунов Іван', paid: 20500, fee: 35500, contract: '31.08.2026'}, {name: 'Шагурі Єва', paid: 20500, fee: 25000, contract: '01.04.2026'}]});
+        {list: [{name: 'Шагурі Єва', paid: 20500, fee: 25000, contract: '01.04.2026'}]});
+  check('банк: вступний до дати договору (Коломійченко, Кар\'єрна 30.11)', 'договір у картці 29.11, вступний 15 500 сплачено в жовтні, ще 10 000 у листопаді — боргу немає',
+        {list: K._bankEntryCalc([{name: 'Коломійченко Данило', fee: 15500, contract: '2026-11-29'}], {[K._dopAnKid('Коломійченко Данило')]: {name: 'Коломійченко Данило', months: [0,0,0,0,0,0,0,0,0,15500,10000,0]}}, 2026, '2026-11-30')},
+        {list: []});
   // заявка понад бюджет: ХОЗ.ТОВАРИ Позняків листопад — бюджет 5 720, витрачено 5 412; нова заявка 1 055,20
   check('банк: заявка понад бюджет', 'витрачено + черга + заявка − бюджет; текст попередження',
         {over: K._bankInvOver(5720, 5412, 0, 1055.2), under: K._bankInvOver(5720, 0, 640, 1000), text: K._bankInvOverText('290', 'ХОЗ.ТОВАРИ', 747.2, 5720),
@@ -319,6 +323,50 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
         {empty: K._bankPaidTexts('Позняки', [], '11.11').length,
          last: K._bankPaidTexts('Позняки', [{child: 'Хмельницький Іван', amount: 21500, kind: 'навчання', date: '10.11.2026'}, {child: 'Драгунов Іван', amount: 2250, kind: 'допи', date: '10.11.2026'}], '11.11')[0].split('\n').pop()},
         {empty: 0, last: '<b>Разом: 23 750 ₴</b>'});
+  if (K._bankInvCheck){
+    const ctx = {total: 445221, ym: '2026-11', prevYm: '2026-10', today: '2026-11-30', others: [
+      {id: '262', amount: 35600, sup: 'e2490422967', num: '', createdMs: Date.UTC(2026, 10, 10)},
+      {id: '457', amount: 35600, sup: 'e2490422967', num: '', createdMs: Date.UTC(2026, 10, 25)},
+      {id: '394', amount: 44718.76, sup: 'e1643710686', num: 'ДН-0275', createdMs: Date.UTC(2026, 10, 18)},
+      {id: '395', amount: 44718.76, sup: 'e2615224220', num: 'ДН-0477/26', createdMs: Date.UTC(2026, 10, 18)},
+      {id: '500', amount: 15000, sup: 'e11111111', num: '12', createdMs: Date.UTC(2026, 10, 1)},
+      {id: '501', amount: 15000, sup: 'e11111111', num: '13', createdMs: Date.UTC(2026, 10, 28)}]};
+    const ck = (inv) => { const r = K._bankInvCheck(inv, ctx); return r.kind + (r.reasons.length ? ': ' + r.reasons.join('; ') : ''); };
+    check('банк: підозрілі рахунки (аудит 30.11)', 'сума > 3× бюджету / дата не поточний-минулий місяць або в майбутньому / дубль (контрагент + сума за 30 днів) — CFO; минулий місяць — не проти бюджету поточного',
+          {b274: ck({id: '274', amount: 1199736.67, budget: 239654, dateISO: '2028-11-10', createdISO: '2026-11-10', sup: 'e33212226', num: '197', createdMs: Date.UTC(2026, 10, 10)}),
+           b225: ck({id: '225', amount: 6294910.63, budget: null, dateISO: '2026-11-06', createdISO: '2026-11-06', sup: 'e4500665265', num: '', createdMs: Date.UTC(2026, 10, 6)}),
+           b394: ck({id: '394', amount: 44718.76, budget: 250000, dateISO: '2023-08-01', sup: 'e1643710686', num: 'ДН-0275', createdMs: Date.UTC(2026, 10, 18)}),
+           b395: ck({id: '395', amount: 44718.76, budget: 250000, dateISO: '2026-11-01', sup: 'e2615224220', num: 'ДН-0477/26', createdMs: Date.UTC(2026, 10, 18)}),
+           b457: ck({id: '457', amount: 35600, budget: 0, dateISO: '', createdISO: '2026-11-25', sup: 'e2490422967', num: '', createdMs: Date.UTC(2026, 10, 25)}),
+           b262: ck({id: '262', amount: 35600, budget: null, dateISO: '', createdISO: '2026-11-10', sup: 'e2490422967', num: '', createdMs: Date.UTC(2026, 10, 10)}),
+           rent: ck({id: '501', amount: 15000, budget: 15000, dateISO: '2026-11-28', sup: 'e11111111', num: '13', createdMs: Date.UTC(2026, 10, 28)}),
+           oct: ck({id: '396', amount: 21000, budget: 218481, dateISO: '2026-10-31', sup: 'e45006657', num: '13', createdMs: Date.UTC(2026, 10, 18)}),
+           sup: [K._bankSupKey('', 'Покупець'), K._bankSupKey('', 'ФОП Рогова Н.М.'), K._bankSupKey('02490422', '')]},
+          {b274: 'suspect: дата в майбутньому (10.11.2028); сума 1 199 737 ₴ — понад 3× бюджету статті (239 654)',
+           b225: 'suspect: сума 6 294 911 ₴ — понад 3× бюджету OPEX (445 221)',
+           b394: 'suspect: дата 01.08.2023 — не поточний і не минулий місяць', b395: 'ok',
+           b457: 'suspect: дубль #262 (той самий контрагент і сума)', b262: 'ok', rent: 'ok', oct: 'prev',
+           sup: ['', 'sрогова н м', 'e02490422']});
+    check('банк: OPEX без черги у витраченому', 'стаття в мінусі лише за фактом; черга не з\'їдає «вільно»',
+          {calc: (() => { const c = K._bankOpexCalc([{name: 'ОРЕНДА', budget: 239654, spent: 239684}, {name: 'СНІДАНКИ', budget: 16650, spent: 18119}], {'СНІДАНКИ': 1488, '': 21636}); return {free: c.total.free, wait: c.total.wait, over: c.lines.map((l) => l.over)}; })()},
+          {calc: {free: -1499, wait: 23124, over: [true, true]}});
+  }
+  if (K._bankPrepaidFilter){
+    const kids = [{name: 'Капітонов Ян', overN: 25500, overD: 0}, {name: 'Шевчук Саша', overN: 1000, overD: 3810}];
+    const deb = [{name: 'Капітонов Ян', navch: {debt: 25500, carried: 0}, dop: null, total: 25500}, {name: 'Шевчук Саша', navch: {debt: 4200, carried: 0}, dop: {debt: 3810, carried: 0}, total: 8010},
+                 {name: 'Звичайний', navch: {debt: 100, carried: 0}, dop: null, total: 100}];
+    check('банк: переплата покриває борг (Капітонов, Осокорки)', 'переплата вересня 25 500 ≥ борг листопада — не в списку; часткова (1 000 < 4 200) — борг лишається; допи покриті — лише навчання',
+          {list: K._bankPrepaidFilter(deb, kids).map((x) => x.name + ':' + x.total)}, {list: ['Шевчук Саша:4200', 'Звичайний:100']});
+  }
+  if (K._bankCleanChild){
+    check('банк: ім\'я в «Оплатили»', 'без «(група) · р.N» і «(група)»',
+          {a: K._bankCleanChild('Тіхонова Еліза (Findi-Ki) · р.115'), b: K._bankCleanChild('Володенкова Мілана (Preschool)'), c: K._bankCleanChild("Дем'янчук Домінік"), d: K._bankCleanChild('Зимуха-Романов Ян (Study-ki) · р.66')},
+          {a: 'Тіхонова Еліза', b: 'Володенкова Мілана', c: "Дем'янчук Домінік", d: 'Зимуха-Романов Ян'});
+    check('банк: «Оплатили» — дати в банку', 'заголовок — період оплат у банку, не день надсилання',
+          {many: K._bankPaidTexts('Осокорки', [{child: 'А', amount: 1, kind: 'навчання', date: '29.11.2026'}, {child: 'Б', amount: 2, kind: 'навчання', date: '27.11.2026'}], '30.11')[0].split('\n')[0],
+           one: K._bankPaidTexts('Пуща', [{child: 'А', amount: 1, kind: 'навчання', date: '27.11.2026'}], '30.11')[0].split('\n')[0]},
+          {many: '💰 <b>Оплатили — Осокорки, оплати з 27.11 по 29.11</b>', one: '💰 <b>Оплатили — Пуща, оплати 27.11</b>'});
+  }
 }
 
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
