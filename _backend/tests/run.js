@@ -426,6 +426,15 @@ if (src.indexOf('\nfunction _leadStripMentions(') >= 0){
     {strip: '0672947475 Локація', phones: Array(6).fill('+380672947475'), mail: 'пишіть на a@b.com'});
 }
 
+// v7.632: лід-бот — Start в особистому чаті записується в «Бот_Старт» і отримує відповідь; отримувачів — за @username
+if (src.indexOf('\nfunction _tgStartLog(') >= 0){
+  const core = fn('_tgWebhookCore'), iStart = core.indexOf("msg.chat.type === 'private'"), iChat = core.indexOf("ignored:'chat'");
+  check('лід-бот v7.632: Start в особистому', 'обробляється до фільтра «не наша група»; запис у «Бот_Старт»; відповідь «Готово, ви підключені до звітів m.kids»; ескалація й звіт беруть user_id за @username',
+    {before: iStart > 0 && iStart < iChat, log: /_tgStartLog\(msg\.from/.test(core), reply: /Готово, ви підключені до звітів m\.kids/.test(core),
+     esc: /_tgStartIdByUsername\(v\[r\]\[1\]\)/.test(fn('_tgEscRecipients')), rep: /_tgStartIdByUsername\(uid\)/.test(fn('_reportRecipients'))},
+    {before: true, log: true, reply: true, esc: true, rep: true});
+}
+
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
 if (src.indexOf('\nfunction _bankTestText(') >= 0){
   const T = new Function(['INV_TG_MAX','BANK_TEST_LINE','BANK_TEST_TYPES'].map(varLine).concat(['_htmlEsc','_bankChunks','_bankTestText','_bankFeedbackTexts'].map(fn)).join('\n') +

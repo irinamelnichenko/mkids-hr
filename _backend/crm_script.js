@@ -2016,6 +2016,7 @@ function _reportRecipients(){
   for(var r=1;r<v.length;r++){
     var name=String(v[r][0]||'').trim();
     var uid =String(v[r][1]||'').trim().replace(/\.0$/,'');
+    if(/^@/.test(uid) || (uid && /[A-Za-z_]/.test(uid))) uid = _tgStartIdByUsername(uid) || '';   // v7.632: у колонці user_id можна вписати @username (з «Бот_Старт»)
     var act =String(v[r][2]||'').trim().toLowerCase();
     if(!name && !uid) continue;
     if(['так','yes','1','true','+','y'].indexOf(act)<0) continue;
@@ -7122,6 +7123,28 @@ function _tgApi(method, payload){
   try { return JSON.parse(res.getContentText()); } catch(e){ return {ok:false, description:String(res.getContentText()).slice(0,200)}; }
 }
 // sendMessage у чат. extra: {reply_markup, reply_to_message_id, ...}. HTML-розмітка.
+// v7.632: «Бот_Старт» (m.kids CRM Data) — хто натиснув Start у особистому чаті з лід-ботом: Коли · user_id · ПІБ · username. Один рядок на user_id.
+var TG_START_SHEET = 'Бот_Старт', TG_START_HEADER = ['Коли', 'user_id', 'ПІБ', 'username'];
+function _tgStartLog(from){
+  var id = String(from.id || '').trim(); if (!id) return false;
+  var ss = getCRMSpreadsheet(), sh = ss.getSheetByName(TG_START_SHEET);
+  if (!sh){ sh = ss.insertSheet(TG_START_SHEET); sh.getRange(1, 1, 1, TG_START_HEADER.length).setValues([TG_START_HEADER]); sh.setFrozenRows(1);
+    sh.getRange(1, 2, sh.getMaxRows(), 1).setNumberFormat('@'); }
+  var name = [from.first_name, from.last_name].filter(Boolean).join(' ').trim(), un = String(from.username || '').trim();
+  var row = [formatDate(new Date()), id, name, un ? '@' + un : ''], v = sh.getDataRange().getValues();
+  for (var r = 1; r < v.length; r++) if (String(v[r][1]).replace(/\.0$/, '').trim() === id){ sh.getRange(r + 1, 1, 1, 4).setValues([row]); return true; }
+  sh.getRange(sh.getLastRow() + 1, 1, 1, 4).setValues([row]);
+  return true;
+}
+// v7.632: @username → user_id з «Бот_Старт» ('' — не знайдено). Кеш на виконання.
+var _TG_START_MAP = null;
+function _tgStartIdByUsername(u){
+  u = String(u || '').replace(/^@/, '').trim().toLowerCase(); if (!u) return '';
+  if (_TG_START_MAP === null){ _TG_START_MAP = {};
+    try { var sh = getCRMSpreadsheet().getSheetByName(TG_START_SHEET);
+      if (sh) sh.getDataRange().getDisplayValues().slice(1).forEach(function(r){ var k = String(r[3] || '').replace(/^@/, '').trim().toLowerCase(); if (k) _TG_START_MAP[k] = String(r[1] || '').trim(); }); } catch(_e){} }
+  return _TG_START_MAP[u] || '';
+}
 function _tgSend(chatId, text, extra){
   var p = {chat_id:chatId, text:String(text), parse_mode:'HTML', disable_web_page_preview:true};
   if(extra) for(var k in extra) p[k]=extra[k];
@@ -7219,6 +7242,13 @@ function _tgWebhookCore(e){
       PropertiesService.getScriptProperties().setProperty('LEADS_CHAT_ID', String(msg.migrate_to_chat_id));
       _tgErr('migrate', 'LEADS_CHAT_ID '+allow+' → '+msg.migrate_to_chat_id);
       return {ok:true, migrated:String(msg.migrate_to_chat_id)};
+    }
+    // v7.632: «Start» в особистому чаті з ботом — записуємо в «Бот_Старт» (user_id, ім'я, @username) і відповідаємо; інше в особистому — ігноруємо
+    if (msg && msg.chat && msg.chat.type === 'private'){
+      if (/^\/start\b/i.test(String(msg.text || ''))){ try { _tgStartLog(msg.from || {}); } catch(_sl){ _tgErr('botStart', _sl); }
+        try { _tgSend(chatId, 'Готово, ви підключені до звітів m.kids'); } catch(_sr){}
+        return {ok:true, kind:'start', user:String((msg.from || {}).id || '')}; }
+      return {ok:true, ignored:'private'};
     }
     if (allow && chatId && chatId !== allow){
       return {ok:true, ignored:'chat', chat:chatId};   // не наша група
@@ -10010,7 +10040,7 @@ function _tgEscRecipients(readOnly){
     if (!sh){ sh = ss.insertSheet(TG_ESC_SHEET); sh.getRange(1, 1, 1, TG_ESC_HEADER.length).setValues([TG_ESC_HEADER]); sh.setFrozenRows(1);
       var st = _tgStarDirector(); if (st && st.user_id) sh.getRange(2, 1, 1, 4).setValues([[st.name || '', st.username || '', String(st.user_id), 'так']]); }
     var v = sh.getDataRange().getDisplayValues();
-    for (var r = 1; r < v.length; r++){ var id = String(v[r][2] || '').trim(), on = String(v[r][3] || 'так').trim().toLowerCase();
+    for (var r = 1; r < v.length; r++){ var id = String(v[r][2] || '').trim() || _tgStartIdByUsername(v[r][1]), on = String(v[r][3] || 'так').trim().toLowerCase();   // v7.632: без user_id — за @username з «Бот_Старт»
       if (id && !/^(ні|no|0|false|-)$/.test(on)) out.push({name:String(v[r][0] || '').trim(), username:String(v[r][1] || '').replace(/^@/, '').trim(), user_id:id}); }
   } catch(e){ _tgErr('escalation', e); }
   if (!out.length){ var s0 = null; try { s0 = _tgStarDirector(); } catch(_s){} if (s0 && s0.user_id) out.push({name:s0.name, username:s0.username, user_id:s0.user_id}); }
@@ -10513,7 +10543,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.631', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.632', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
