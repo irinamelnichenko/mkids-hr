@@ -1674,8 +1674,8 @@ if (/\nvar LEADS_HISTORY_IN_STATS/.test(src)){
 // ── v7.616: бот лідів за аудитом ──
 if (src.indexOf('\nfunction _slaActions(') >= 0){
   const H = /\nvar LEADS_BOT_HEADER = \[([\s\S]*?)\];/.exec(src)[1];
-  const consts = 'var LEADS_BOT_HEADER = [' + H + ']; var LB = {}; LEADS_BOT_HEADER.forEach(function(h,i){ LB[h]=i; }); var TG_M15 = 15, TG_M30 = 30, TG_CALLH = 2, TG_TEST = false;';
-  const L = new Function(consts + '\n' + ['_leadMs', '_fmtTime', '_htmlEsc', '_leadDateParts', '_leadDateFull', '_leadDM', '_leadDateTimeMs', '_exc2hOk', '_leadWaits', '_leadsWaitingCount', '_slaSkip', '_slaActions'].map(fn).join('\n') +
+  const consts = 'var LEADS_BOT_HEADER = [' + H + ']; var LB = {}; LEADS_BOT_HEADER.forEach(function(h,i){ LB[h]=i; }); var TG_M15 = 15, TG_M30 = 30, TG_CALLH = 2, TG_TEST = false; function _leadObj(){ return {}; } function _leadCardText(){ return "CARD"; }' + (/\nvar TG_QUIET_FROM[^\n]*/.exec(src) || [''])[0];
+  const L = new Function(consts + '\n' + ['_leadMs', '_fmtTime', '_htmlEsc', '_leadDateParts', '_leadDateFull', '_leadDM', '_leadDateTimeMs', '_exc2hOk', '_leadWaits', '_leadsWaitingCount', '_slaSkip', '_slaActions'].concat(src.indexOf('\nfunction _slaBaseMs(') >= 0 ? ['_tgQuietAt', '_slaBaseMs'] : []).map(fn).join('\n') +
     '\n' + /\nvar EXC2H_GRACE_MS[^\n]*/.exec(src)[0] + '\n' + /\nvar LEADS_WAITING_PROP[^\n]*/.exec(src)[0] + ';return {LB, LEADS_BOT_HEADER, _leadDateFull, _leadDM, _leadDateTimeMs, _exc2hOk, _leadsWaitingCount, _slaSkip, _slaActions, _leadMs};')();
   const dec = new Date(2026, 11, 30, 12, 0).getTime(), nov = new Date(2026, 10, 29, 12, 0).getTime();
   check('ліди: дата з роком', 'нова дата — дд.мм.рррр; «05.01» у грудні — наступний рік; дата до 7 днів тому — цей рік; рік у тексті береться як є',
@@ -1700,10 +1700,12 @@ if (src.indexOf('\nfunction _slaActions(') >= 0){
      col: (() => { const r = nw.slice(); L._slaActions(r, at('28.11.2026 10:16'), '28.11.2026 10:16', who)[0].patch.forEach((f) => f(r)); return [r[L.LB.r1_sent_at], r[L.LB.first_reaction_at]]; })()},
     {m14: [], m15: ['r1+'], m31: ['r2+'], reacted: [], col: ['28.11.2026 10:16', '']});
   const na = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '0', reminders: '{}'});
-  check('ліди: «не відповів»', '+2 год — спроба 1/3; 3 спроби + 2 год — «не вдалось»; одразу після — нічого (без дублю)',
-    {h1: keys(na, '28.11.2026 09:30'), h2: keys(na, '28.11.2026 10:01'), fin: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 14:00', call_attempts: '3'}), '28.11.2026 16:05'),
-     after: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 10:01', call_attempts: '1'}), '28.11.2026 10:06')},
-    {h1: [], h2: ['call1+'], fin: ['unreachable+'], after: []});
+  const na1 = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"28.11.2026 10:01"}'});
+  check('ліди: «не відповів» (v7.619)', '+2 год після натиску — «час набрати ще раз» (спроба 2/3); 30 хв без дії — ескалація керівнику, статус не змінюється; повтор — без дублю',
+    {h1: keys(na, '28.11.2026 09:30'), h2: keys(na, '28.11.2026 10:01'), wait: keys(na1, '28.11.2026 10:20'), esc: keys(na1, '28.11.2026 10:31'),
+     escDm: !!L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].dm, noAuto: L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who).every((a) => !a.mirror),
+     done: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"x","naEsc1":"y"}'}), '28.11.2026 12:00')},
+    {h1: [], h2: ['na1+'], wait: [], esc: ['naEsc1+'], escDm: true, noAuto: true, done: []});
   const W = [L.LEADS_BOT_HEADER, nw, row({lead_id: 'a', status: 'signed'}), row({lead_id: 'b', status: 'excursion', excursion_date: '27.11.2026', reminders: '{"exEve":1,"ex2h":1,"exAfter":1}'}), na];
   check('ліди: лічильник, що чекають', 'новий без реакції і «не відповів» — чекають; договір і відпрацьована екскурсія — ні; 0 — tgSlaCheck не читає таблицю (але раз на годину — повний прохід)',
     {n: L._leadsWaitingCount(W), skip0: L._slaSkip('0', Date.now() - 600000, Date.now()), hourly: L._slaSkip('0', Date.now() - 3700000, Date.now()), unknown: L._slaSkip(null, Date.now(), Date.now())},
@@ -1792,6 +1794,26 @@ if (src.indexOf('\nfunction _plNewRowPlan(') >= 0){
   check('Польща: запис нового рядка', 'лише грудень; Pruszków / Konstancin / Primrose — план до підтвердження CFO; вставка → номери в журналах зсуваються; порожній рядок — без вставки',
     {dec: /нові рядки — лише з грудня 2026/.test(ap), ok: /_plNewRowOk\(P\.loc\)/.test(ap) && /loc === 'LUBLIN'/.test(fn('_plNewRowOk')), shift: /_plShiftRows\(P\.loc, P\.tab, P\.at\)/.test(ap), empty: /P\.insert === false/.test(ap),
      check: /формула статті «' \+ P\.cat \+ '» змінилась/.test(ap)}, {dec: true, ok: true, shift: true, empty: true, check: true});
+}
+
+// ── v7.619: бот лідів — ескалація, тихі години, «Не відповів», ім'я / вік ──
+if (src.indexOf('\nfunction _slaBaseMs(') >= 0){
+  const Q = new Function(/\nvar TG_QUIET_FROM[^\n]*/.exec(src)[0] + '\n' + ['_leadMs', '_tgQuietAt', '_slaBaseMs', '_leadAgeText', '_leadNotName'].map(fn).join('\n') + '\n' + /\nvar LEAD_NOT_NAME[^\n]*/.exec(src)[0] + ';return {_leadMs, _tgQuietAt, _slaBaseMs, _leadAgeText, _leadNotName};')();
+  const ms = (s) => Q._leadMs(s);
+  check('ліди: тихі години 21:00–8:00', 'уночі тиша; лід о 23:10 — SLA з 8:00 наступного дня; о 6:30 — з 8:00 того ж дня; удень — з часу створення',
+    {q2059: Q._tgQuietAt(ms('29.11.2026 20:59')), q2100: Q._tgQuietAt(ms('29.11.2026 21:00')), q0759: Q._tgQuietAt(ms('30.11.2026 07:59')), q0800: Q._tgQuietAt(ms('30.11.2026 08:00')),
+     night: Q._slaBaseMs('29.11.2026 23:10') === ms('30.11.2026 08:00'), morning: Q._slaBaseMs('30.11.2026 06:30') === ms('30.11.2026 08:00'), day: Q._slaBaseMs('30.11.2026 14:05') === ms('30.11.2026 14:05')},
+    {q2059: false, q2100: true, q0759: true, q0800: false, night: true, morning: true, day: true});
+  check('ліди: вік на картці', '«3.1 роки» → «3 роки 1 міс»; «4 роки» — як є; «1.5 р» → «1 рік 5 міс»; «5 років»; «10 міс» — як є',
+    {a: Q._leadAgeText('3.1 роки'), b: Q._leadAgeText('4 роки'), c: Q._leadAgeText('1.5 р'), d: Q._leadAgeText('5 років'), e: Q._leadAgeText('10 міс'), f: Q._leadAgeText('2,0 роки')},
+    {a: '3 роки 1 міс', b: '4 роки', c: '1 рік 5 міс', d: '5 років', e: '10 міс', f: '2 роки'});
+  check('ліди: ім\'я дитини', '«Зателефонувати», «сад» — не ім\'я; «олена» — ім\'я',
+    {zat: Q._leadNotName('Зателефонувати'), sad: Q._leadNotName('сад'), olena: Q._leadNotName('олена'), ivan: Q._leadNotName('Іван')}, {zat: true, sad: true, olena: false, ivan: false});
+  const up = fn('_tgUpdateLead'), sla = fn('_tgSlaCheck__impl'), act = fn('_slaActions');
+  check('ліди: «не вдалось» лише після 3 натисків', 'натиск «Не відповів» +1 спроба; 3-й — «не вдалось додзвонитись»; tgSlaCheck статус не змінює; уночі tgSlaCheck мовчить; ескалація — особисто і завжди',
+    {press: /_att>=3\)\{ row\[LB\.status\]='unreachable'/.test(up), noAuto: !/'unreachable'/.test(act), quiet: /_tgQuietAt\(nowRef\)\) return/.test(sla), dm: /_tgEscalate\(a\.dm\)/.test(sla),
+     always: !/missing\)\s*\{[^}]*r2/.test(act) && /mins >= TG_M30 && !rem\.r2/.test(act), sheet: /'Ескалація'/.test(src), oneMsg: /texts\.join/.test(sla)},
+    {press: true, noAuto: true, quiet: true, dm: true, always: true, sheet: true, oneMsg: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

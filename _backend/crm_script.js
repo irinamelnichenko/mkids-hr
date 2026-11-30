@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.618
+// m.kids CRM — Google Apps Script v7.619
+// v7.619: бот лідів — «Не відповів»: спроба = натиск людини, «не вдалось додзвонитись» лише після 3-го натиску; 30 хв без дії після «час набрати ще раз» і SLA 30 хв — ескалація особисто керівнику (аркуш «Ескалація», за замовч. CFO), у групі «ескалація передана керівнику», завжди; тихі години 21:00–8:00 (нічні нагадування о 8:00 одним повідомленням, SLA нічних лідів з 8:00); ім'я дитини з малої / не дієслово, вік «3 роки 1 міс»
 // v7.618: Польща OPEX — прив'язки рядків лише за назвою (PL_REDIRECT / PL_FIXED / пам'ять рішень), новий контрагент з грудня → новий рядок у кінці діапазону статті схожих платежів з розширенням формули (Lublin одразу, інші — план до підтвердження CFO), номери в журналах зсуваються
 // v7.617: бот лідів — текст у групі: відповідь на картку і ≥ 9 цифр мають пріоритет над очікуваним введенням (Тест4 більше не губиться), очікування 3 хв; швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
 // v7.616: бот лідів за аудитом — дати екскурсій/передзвонів з роком (старі «дд.мм»: −7 днів → наступний рік), «за 2 год» лише коли ≥ 2 год, tgSlaCheck під замком з перечитуванням рядка і лише полями нагадувань, лічильник LEADS_WAITING (0 — без читання таблиці), r1_sent_at/r2_sent_at, макс. час тригерів і час doPost вебхуків, tgWebhookInfo, «Передати мені» не закриває SLA, примітки ≤ 1/год, знімки дашборда рідше, тижневий звіт власнику — дія installOwnerReportTrigger + запасний шлях у tgDailyDigest
@@ -7118,6 +7119,19 @@ function _leadResidual(t){
   return meaningful.length ? s : '';
 }
 
+// v7.619: не ім'я — дієслова на -ти/-тися/-ть («Зателефонувати», «передзвонити») і службові слова
+var LEAD_NOT_NAME = {'сад':1, 'садок':1, 'садочок':1, 'школа':1, 'група':1, 'мама':1, 'тато':1, 'ясла':1, 'екскурсія':1, 'дзвінок':1};
+function _leadNotName(w){ var x = String(w || '').toLowerCase(); return !!LEAD_NOT_NAME[x] || /(ти|тися|тись|ть)$/.test(x); }
+// v7.619: вік для картки: «3.1 роки» / «3,1 р» → «3 роки 1 міс»; «4 роки» → як є; «10 міс» → як є
+function _leadAgeText(v){
+  var s = String(v == null ? '' : v).trim(); if (!s) return '';
+  if (/міс/i.test(s)) return s;
+  var m = /^(\d{1,2})(?:[.,](\d{1,2}))?\s*(?:рок|роч|рік|р\b|р\.|год|г\b|г\.)?/i.exec(s); if (!m) return s;
+  var y = +m[1], mo = m[2] != null ? +m[2] : 0;
+  var yw = (y % 10 === 1 && y % 100 !== 11) ? 'рік' : (y % 10 >= 2 && y % 10 <= 4 && (y % 100 < 12 || y % 100 > 14)) ? 'роки' : 'років';
+  if (m[2] != null && mo >= 1 && mo <= 11) return y + ' ' + yw + ' ' + mo + ' міс';
+  return y + ' ' + yw;
+}
 function _parseLead(text){
   var t = String(text||'').replace(/^\/(newlead|lead)\b\s*/i,'').trim();
   var res = {phone:'', loc:'', source:'', parent:'', child:'', age:'', comment:'', campaign:''};
@@ -7138,11 +7152,14 @@ function _parseLead(text){
     if(cs.hit){ res.source=LEAD_SOURCES[i][1]; t=cs.t; break; }
   }
   var am = t.match(/(\d{1,2}([.,]\d)?)\s*(рок[а-яіїєґ]*|роч[а-яіїєґ]*|рік[а-яіїєґ]*|\bр\.?|год[а-яіїєґ]*|\bг\.?|міс[а-яіїєґ]*)/i);
-  if(am){ res.age=am[0].replace(/\s+/g,' ').trim(); t=t.replace(am[0],' '); }
+  if(am){ res.age=_leadAgeText(am[0].replace(/\s+/g,' ').trim()); t=t.replace(am[0],' '); }   // v7.619: «3.1 роки» → «3 роки 1 міс»
   else { var an=t.match(/\b([1-7])\b/); if(an){ res.age=an[1]; t=t.replace(an[0],' '); } }
   t = t.replace(/[,;]+/g,' ').replace(/\s+/g,' ').trim();
-  var nm2 = t.match(/[А-ЯІЇЄA-Z][а-яіїєa-z'’ʼ\-]{1,}/);
-  if(nm2){ res.child=nm2[0]; t=t.replace(nm2[0],' '); }
+  // v7.619: ім'я — перше слово з великої літери, що не дієслово («Зателефонувати» — не ім'я); якщо таких немає, а лишилось РІВНО одне
+  //   слово з малої (напр. «олена»), — це ім'я, з великої. Інакше «—» (не вгадуємо).
+  var _ws = t.split(' ').filter(Boolean), _nm = _ws.filter(function(x){ return /^[А-ЯІЇЄA-Z][а-яіїєa-z'’ʼ\-]{1,}$/.test(x) && !_leadNotName(x); })[0];
+  if(!_nm){ var _lw = _ws.filter(function(x){ return /^[а-яіїєґ'’ʼ\-]{3,}$/.test(x) && !_leadNotName(x); }); if(_lw.length === 1 && _ws.filter(function(x){ return !_leadNotName(x); }).length === 1) _nm = _lw[0]; }
+  if(_nm){ res.child=_nm.charAt(0).toUpperCase()+_nm.slice(1); t=(' '+t+' ').replace(' '+_nm+' ',' ').trim(); }
   res.comment = _leadResidual(t);   // v7.155: «з гугла» більше не лишає коментар «з»
   return res;
 }
@@ -7157,7 +7174,7 @@ var LEAD_REFUSE = [ ['move','переїзд','переїзд / за кордон
   ['other','інше','інше'] ];
 function _leadCardText(ld){
   var lines = ['🆕 <b>Лід</b>'+(ld.loc?' · '+_htmlEsc(ld.loc):'')];
-  if(ld.child || ld.age) lines.push('👶 '+_htmlEsc(ld.child||'—')+(ld.age?', '+_htmlEsc(ld.age):''));
+  if(ld.child || ld.age) lines.push('👶 '+_htmlEsc(ld.child||'—')+(ld.age?', '+_htmlEsc(_leadAgeText(ld.age)):''));   // v7.619: вік «3 роки 1 міс»
   if(ld.parent) lines.push('👤 '+_htmlEsc(ld.parent));
   if(ld.phone) lines.push('📞 '+_htmlEsc(ld.phone));
   if(ld.source) lines.push('🔗 '+_htmlEsc(ld.source));
@@ -7598,14 +7615,21 @@ function _tgUpdateLead(id, act, who){
     // ЗАХИСТ ВІД ПОДВІЙНОГО НАТИСКАННЯ: та сама дія → той самий статус → нічого не робимо.
     var TARGET={take:'in_progress',call_ok:'called',call_no:'no_answer',exc:'excursion',sign:'signed'};
     var tgt = (isRef||isExd||isExt||isCbd||isCbt) ? null : TARGET[act];
-    if(tgt && String(row[LB.status])===tgt && !(act==='take' && !row[LB.assignee])){
+    // v7.619: «Не відповів» — кожен натиск = окрема спроба дзвінка (повтор у межах 2 хв — випадковий подвійний натиск, ігноруємо)
+    if(act==='call_no' && String(row[LB.status])==='no_answer'){ var _lna=_leadMs(row[LB.last_noanswer_at]), _nw=_leadMs(now);
+      if(_lna!=null && _nw!=null && _nw-_lna < 2*60000) return {ld:_leadObj(row), toast:'', changed:false, mode:'done'}; }
+    else if(tgt && String(row[LB.status])===tgt && !(act==='take' && !row[LB.assignee])){
       return {ld:_leadObj(row), toast:'', changed:false, mode:'done'};
     }
     if((reactive[act]||isRef||isExd||isExt||isCbd||isCbt) && !row[LB.first_reaction_at]){ row[LB.first_reaction_at]=now;
       var mins=_leadMinutes(row[LB.created_at], now); if(mins!=null) row[LB.sla_ok]=(mins<=15)?'YES':'NO'; }
     if(act==='take'){ row[LB.status]='in_progress'; row[LB.assignee]=who; toast='Взяли в роботу'; addlog('take'); }
     else if(act==='call_ok'){ row[LB.status]='called'; if(!row[LB.assignee])row[LB.assignee]=who; toast='Додзвонились'; addlog('call_ok'); }
-    else if(act==='call_no'){ row[LB.status]='no_answer'; if(!row[LB.assignee])row[LB.assignee]=who; row[LB.call_attempts]=0; row[LB.last_noanswer_at]=now; toast='Не відповів'; addlog('call_no'); }
+    else if(act==='call_no'){   // v7.619: спроба = натиск людини; 3-й натиск — «не вдалось додзвонитись», автоматично статус ніколи не змінюється
+      var _att=(String(row[LB.status])==='no_answer' ? Number(row[LB.call_attempts]||0) : 0)+1;
+      if(!row[LB.assignee])row[LB.assignee]=who; row[LB.call_attempts]=_att; row[LB.last_noanswer_at]=now; addlog('call_no:'+_att+'/3');
+      if(_att>=3){ row[LB.status]='unreachable'; addlog('unreachable'); toast='3 спроби — не вдалось додзвонитись'; }
+      else { row[LB.status]='no_answer'; toast='Не відповів (спроба '+_att+'/3)'; } }
     else if(isExd){ var xd=_leadDateFull(act.slice(4)); row[LB.excursion_date]=xd; row[LB.status]='excursion'; if(!row[LB.assignee])row[LB.assignee]=who;
       if(_leadClearCallback(row)) addlog('cb_cleared:exc');
       _leadArmExc(row);                                   // нова дата → нагадування переозброїти
@@ -9435,7 +9459,7 @@ function _tgWhoFor(loc){
   var d=null; try{ d=_tgDirectorExact(loc); }catch(_e){}
   var tag=_tgMention(d);
   var L=String(loc||'').trim() || '—';
-  if(tag) return {tag:tag, missing:false, loc:L, warn:''};
+  if(tag) return {tag:tag, missing:false, loc:L, warn:'', name:(d && (d.name || (d.username ? '@' + d.username : ''))) || tag};   // v7.619: ім'я для ескалації
   var star=null; try{ star=_tgStarDirector(); }catch(_e2){}
   return {tag:_tgMention(star), missing:true, loc:L,
           warn:'⚠️ <b>'+_htmlEsc(L)+'</b> — директорку не призначено в ТГ_Директори'};
@@ -9650,7 +9674,7 @@ var LEADS_WAITING_PROP = 'LEADS_WAITING', LEADS_SLA_FULL_PROP = 'LEADS_SLA_FULL'
 function _leadWaits(row){
   var st = String(row[LB.status] || '').trim(), rem = {}; try { rem = JSON.parse(row[LB.reminders] || '{}') || {}; } catch(_){}
   if (st === 'new') return !String(row[LB.first_reaction_at] || '').trim() && !(rem.r1 && rem.r2);
-  if (st === 'no_answer') return true;
+  if (st === 'no_answer'){ var att = Math.max(1, Number(row[LB.call_attempts] || 0)); return !(rem['na' + att] && rem['naEsc' + att]); }   // v7.619: чекає, поки не пройшли нагадування й ескалація цієї спроби
   if (st === 'excursion') return !!String(row[LB.excursion_date] || '').trim() && !(rem.exEve && rem.ex2h && rem.exAfter);
   if (st === 'callback_later') return !!String(row[LB.callback_date] || '').trim() && !rem.cb;
   return false;
@@ -9664,6 +9688,34 @@ function _leadsWaitingRecount(){
 function _slaSkip(waiting, lastFull, nowMs){ return String(waiting) === '0' && (nowMs - (Number(lastFull) || 0)) < LEADS_SLA_FULL_MS; }
 
 // Що зараз треба зробити з рядком (без запису): [{key, text, patch(row, now)}]. Викликається двічі: на знімку і на свіжому рядку під замком.
+// v7.619: ТИХІ ГОДИНИ бота лідів 21:00–8:00 (Europe/Kiev): нагадувань у групі немає; що випало на ніч — о 8:00 одним повідомленням на лід.
+//   SLA для ліда, що прийшов уночі, — з 8:00. Картку нового ліда бот створює завжди (це відповідь на повідомлення людини).
+var TG_QUIET_FROM = 21, TG_QUIET_TO = 8;
+function _tgQuietAt(ms){ var h = new Date(ms).getHours(); return h >= TG_QUIET_FROM || h < TG_QUIET_TO; }   // _leadMs — київський час у поясі скрипта
+function _slaBaseMs(created){
+  var c = _leadMs(created); if (c == null) return null;
+  if (!_tgQuietAt(c)) return c;
+  var d = new Date(c); if (d.getHours() >= TG_QUIET_FROM) d.setDate(d.getDate() + 1); d.setHours(TG_QUIET_TO, 0, 0, 0); return d.getTime();
+}
+// v7.619: отримувачі ескалації — аркуш «Ескалація» (ПІБ · username · user_id · активний); немає / порожній — за замовчуванням CFO (рядок «*» з ТГ_Директори)
+var TG_ESC_SHEET = 'Ескалація', TG_ESC_HEADER = ['ПІБ', 'username', 'user_id', 'активний'];
+function _tgEscRecipients(){
+  var out = [];
+  try {
+    var ss = getCRMSpreadsheet(), sh = ss.getSheetByName(TG_ESC_SHEET);
+    if (!sh){ sh = ss.insertSheet(TG_ESC_SHEET); sh.getRange(1, 1, 1, TG_ESC_HEADER.length).setValues([TG_ESC_HEADER]); sh.setFrozenRows(1);
+      var st = _tgStarDirector(); if (st && st.user_id) sh.getRange(2, 1, 1, 4).setValues([[st.name || '', st.username || '', String(st.user_id), 'так']]); }
+    var v = sh.getDataRange().getDisplayValues();
+    for (var r = 1; r < v.length; r++){ var id = String(v[r][2] || '').trim(), on = String(v[r][3] || 'так').trim().toLowerCase();
+      if (id && !/^(ні|no|0|false|-)$/.test(on)) out.push({name:String(v[r][0] || '').trim(), username:String(v[r][1] || '').replace(/^@/, '').trim(), user_id:id}); }
+  } catch(e){ _tgErr('escalation', e); }
+  if (!out.length){ var s0 = null; try { s0 = _tgStarDirector(); } catch(_s){} if (s0 && s0.user_id) out.push({name:s0.name, username:s0.username, user_id:s0.user_id}); }
+  return out;
+}
+function _tgEscalate(text){
+  var sent = 0; _tgEscRecipients().forEach(function(x){ var r = _tgSend(x.user_id, text); if (r && r.ok) sent++; else _tgErr('escalation-dm', (x.name || x.user_id) + ': ' + String((r && r.description) || 'не надіслано')); });
+  return sent;
+}
 function _slaActions(row, nowRef, now, who){
   var out = [], HR = 3600000, st = String(row[LB.status] || '');
   var due = function(t){ return t != null && nowRef >= t && (nowRef - t) <= 12 * HR; }, past = function(t){ return t != null && nowRef >= t; };
@@ -9671,25 +9723,29 @@ function _slaActions(row, nowRef, now, who){
   var w = who(row[LB['локація']]), men = w.tag, warn = w.warn ? ('\n' + w.warn) : '';
   var setRem = function(k, val){ return function(x){ var r0 = {}; try { r0 = JSON.parse(x[LB.reminders] || '{}') || {}; } catch(_){} r0[k] = val; x[LB.reminders] = JSON.stringify(r0); }; };
   var setCol = function(col, val){ return function(x){ if (LB[col] != null) x[LB[col]] = val; }; };
+  var esc = function(kind, mins, why){   // v7.619: ескалація — ОСОБИСТО керівнику (аркуш «Ескалація»), у групу — коротко; завжди, навіть якщо відповідальна = отримувач
+    return {group:'‼️ <b>ескалація передана керівнику</b>' + warn,
+            dm:'‼️ <b>Ескалація по ліду</b> — ' + why + '\n⏱ без реакції: <b>' + mins + ' хв</b>\n👤 Відповідальна: ' + (w.missing ? '—' : (w.name || men || '—')) +
+               (w.missing ? '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку' : '') + '\n\n' + _leadCardText(_leadObj(row))};
+  };
   if (st === 'new' && !row[LB.first_reaction_at]){
-    var cMs = _leadMs(row[LB.created_at]); if (cMs == null) return out;
+    var cMs = _slaBaseMs(row[LB.created_at]); if (cMs == null) return out;   // v7.619: лід уночі — відлік з 8:00
     var mins = Math.round((nowRef - cMs) / 60000); if (mins < 0) return out;
-    if (w.missing){
-      if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:(men ? men + ', ' : '') + '<b>лід без реакції і без відповідальної</b>' + warn,
-        patch:[setRem('r1', now), setRem('r2', now), setCol('r1_sent_at', now)]});
-    }
-    else if (mins >= TG_M30 && !rem.r2) out.push({key:'r2', text:'‼️ ' + men + ' <b>лід без реакції — ескалація!</b>', patch:[setRem('r2', now), setRem('r1', rem.r1 || now), setCol('r2_sent_at', now)]});
-    else if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:'⏰ ' + men + ', <b>лід без реакції</b>', patch:[setRem('r1', now), setCol('r1_sent_at', now)]});
+    if (mins >= TG_M30 && !rem.r2){ var e2 = esc('sla', mins, 'немає першої реакції');
+      out.push({key:'r2', text:e2.group, dm:e2.dm, patch:[setRem('r2', now), setRem('r1', rem.r1 || now), setCol('r2_sent_at', now)]}); }
+    else if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:(w.missing ? (men ? men + ', ' : '') + '<b>лід без реакції і без відповідальної</b>' : '⏰ ' + men + ', <b>лід без реакції</b>') + warn,
+      patch:[setRem('r1', now), setCol('r1_sent_at', now)]});
   }
   else if (st === 'no_answer'){
+    // v7.619: «час набрати ще раз» — через TG_CALLH після КОЖНОГО натиску «Не відповів» (спроба = натиск людини, не нагадування бота);
+    //   немає жодної дії 30 хв після нагадування → ескалація; статус сам НЕ змінюється (лише 3-й натиск дає «не вдалось додзвонитись»)
     var lastMs = _leadMs(row[LB.last_noanswer_at] || row[LB.updated_at]); if (lastMs == null) return out;
-    var att = Number(row[LB.call_attempts] || 0);
-    if ((nowRef - lastMs) / 3600000 >= TG_CALLH){
-      if (att >= 3) out.push({key:'unreachable', text:'📵 ' + men + ' 3 спроби без відповіді — статус «не вдалось додзвонитись».' + warn,
-        patch:[function(x){ x[LB.status] = 'unreachable'; var a = []; try { a = JSON.parse(x[LB.log] || '[]'); } catch(_){} a.push({ts:now, who:'system', act:'unreachable'}); x[LB.log] = JSON.stringify(a); }], mirror:true});
-      else out.push({key:'call' + (att + 1), text:'🔁 ' + men + ', час набрати ще раз (спроба ' + (att + 1) + '/3)' + warn,
-        patch:[setCol('call_attempts', att + 1), setCol('last_noanswer_at', now)], mirror:true});
-    }
+    var att = Math.max(1, Number(row[LB.call_attempts] || 0)), nk = 'na' + att, ek = 'naEsc' + att;
+    if (!rem[nk] && (nowRef - lastMs) / 3600000 >= TG_CALLH)
+      out.push({key:nk, text:'🔁 ' + men + ', час набрати ще раз (спроба ' + Math.min(att + 1, 3) + '/3)' + warn, patch:[setRem(nk, now)]});
+    else if (rem[nk] && !rem[ek]){ var rMs = _leadMs(rem[nk]);
+      if (rMs != null && nowRef - rMs >= TG_M30 * 60000){ var eN = esc('na', Math.round((nowRef - rMs) / 60000), 'після «час набрати ще раз» немає дії (спроба ' + att + '/3)');
+        out.push({key:ek, text:eN.group, dm:eN.dm, patch:[setRem(ek, now)]}); } }
   }
   else if (st === 'excursion' && row[LB.excursion_date]){
     var tt = _fmtTime(row[LB.excursion_time]) || '10:00';
@@ -9710,9 +9766,10 @@ function _tgSlaCheck__impl(){
   try{
     var P = PropertiesService.getScriptProperties(), nowMs0 = Date.now();
     if (_slaSkip(P.getProperty(LEADS_WAITING_PROP), P.getProperty(LEADS_SLA_FULL_PROP), nowMs0)) return {ok:true, skipped:'немає лідів, що чекають'};   // v7.616: без читання таблиці
+    var now = formatDate(new Date()), nowRef = _leadMs(now); if (nowRef == null) return {ok:false, error:'now'};
+    if (_tgQuietAt(nowRef)) return {ok:true, skipped:'тихі години 21:00–8:00'};   // v7.619: уночі нічого; о 8:00 — одним повідомленням на лід
     P.setProperty(LEADS_SLA_FULL_PROP, String(nowMs0));
     var sh = _leadsBotSheet(), v = sh.getDataRange().getValues(), chat = _leadsChatId();
-    var now = formatDate(new Date()), nowRef = _leadMs(now); if (nowRef == null) return {ok:false, error:'now'};
     var whoC = {}, who = function(loc){ var k = String(loc || ''); return whoC[k] || (whoC[k] = _tgWhoFor(loc)); };
     var lock = LockService.getUserLock(), sent = 0;
     for (var r = 1; r < v.length; r++){
@@ -9724,7 +9781,10 @@ function _tgSlaCheck__impl(){
         if (String(fresh[LB.lead_id]) !== String(v[r][LB.lead_id])) continue;
         var acts = _slaActions(fresh, nowRef, now, who); if (!acts.length) continue;
         var mirror = false;
-        acts.forEach(function(a){ if (a.text){ _tgSend(chat, a.text, {reply_to_message_id:fresh[LB.tg_message_id]}); sent++; } a.patch.forEach(function(f){ f(fresh); }); if (a.mirror) mirror = true; });
+        // v7.619: усе, що назбиралось для ліда (напр. за ніч), — одним повідомленням у групі; ескалація — ще й особисто керівнику
+        var texts = acts.map(function(a){ return a.text; }).filter(Boolean);
+        if (texts.length){ _tgSend(chat, texts.join('\n\n'), {reply_to_message_id:fresh[LB.tg_message_id]}); sent++; }
+        acts.forEach(function(a){ if (a.dm) _tgEscalate(a.dm); a.patch.forEach(function(f){ f(fresh); }); if (a.mirror) mirror = true; });
         fresh[LB.updated_at] = now;
         sh.getRange(r + 1, 1, 1, fresh.length).setValues([fresh]);
         v[r] = fresh;
@@ -10115,7 +10175,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.618', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.619', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
