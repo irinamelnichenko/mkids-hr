@@ -1799,7 +1799,7 @@ function invPrecheckRender(){
   var bl = r.blocked || [], status, mName = (INV_MONTHS[(r.payMonth + 10) % 12] || '').toLowerCase();
   if (!items.length) status = '✅ Боржників і розбіжностей немає — рахунки = бюджет місяця в Payment.';
   else if (c && c.valid) status = '✅ Переглянуто фінансистом: ' + escapeHtml(c.by) + ', ' + escapeHtml(c.at) + '.';
-  else status = 'ℹ️ Розсилати можна: залишок минулого місяця враховано в сумі; до сплати 0 — рахунок не йде; бюджет 0 — директорці в групу «Банк».';   // v7.635: без підтверджень фінансиста
+  else status = 'ℹ️ Розсилати можна: залишок минулого місяця враховано в сумі; до сплати 0 — рахунок не йде.';   // v7.635: без підтверджень фінансиста; v7.636 — без «бюджет 0»
   var btn = '';   // v7.635: підтвердження фінансиста прибрано
   var ver = items.filter(function(it){ return it.block && it.block.length; });
   var verBox = ver.length ? '<div class="inv-chk-sub" style="margin:8px 0;padding:10px 12px;border:1px solid #f5c2c0;background:#fdecea;border-radius:10px;color:#922">' +

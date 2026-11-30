@@ -433,20 +433,14 @@ if (src.indexOf('\nfunction _tgStartLog(') >= 0){
     {report: true, test: true, draft: true});
 }
 
-// v7.635: закрита локація; залишок < 10 ₴ — 0; «бюджет 0» — не для сплачених наперед (імена вигадані)
-if (src.indexOf('\nfunction _invBudget0(') >= 0){
-  const Z = new Function([varLine('CLOSED_LOCS')].concat(['_locClosed','_invR2','_invBudget0'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc']).map(fn)).join('\n') +
-    '\nreturn {_locClosed, _invBudget0, _invCarryCalc};')();
-  const k = {monthlyFee: 25500, studyBudget: 0, prepaid: {over: 0, maxN: 25500}};
-  check('рахунки v7.635: закрита локація, бюджет 0, дрібний залишок', 'Борщагівка закрита; бюджет 0 без передоплати — повідомлення; річна передоплата (бюджет місяця 207 460) або переплата — ні; розірваний / «лише допи» / без ціни — ні; залишок 1 ₴ — 0',
-    {closed: [Z._locClosed('Борщагівка'), Z._locClosed('Позняки')], plain: Z._invBudget0(k), yearly: Z._invBudget0(Object.assign({}, k, {prepaid: {over: 0, maxN: 207460}})),
-     over: Z._invBudget0(Object.assign({}, k, {prepaid: {over: 49875, maxN: 0}})), term: Z._invBudget0(Object.assign({}, k, {terminated: true})), dop: Z._invBudget0(Object.assign({}, k, {dopOnly: true})),
-     nofee: Z._invBudget0(Object.assign({}, k, {monthlyFee: 0})), has: Z._invBudget0(Object.assign({}, k, {studyBudget: 25500})), tiny: Z._invCarryCalc({bs: 4000, fs: 3999, be: 0, fe: 0}, false, {debtDue: true})},
-    {closed: [true, false], plain: true, yearly: false, over: false, term: false, dop: false, nofee: false, has: false, tiny: {n: 0, d: 0}});
-  const g = fn('_invBulkGuard');
-  check('рахунки v7.635: без підтверджень CFO', 'перевірка не тримає рахунки на підтвердження і не пише CFO; бюджет 0 — директорці в групу «Банк»',
-    {noReview: !/PRECHECK_REVIEW|_invReviewNotify|_invPrecheckMarkPending\(pc/.test(src.replace(/function _invPrecheckMarkPending[\s\S]*?\n\}/, '')), notify: /_invBudget0Notify\(/.test(g), group: /_bankSend\(loc, _htmlEsc\(n\) \+ ': бюджет '/.test(fn('_invBudget0Notify'))},
-    {noReview: true, notify: true, group: true});
+// v7.636: закрита локація; залишок < 10 ₴ — 0; рахунки без підтверджень CFO і без повідомлень «бюджет 0» (імена вигадані)
+if (src.indexOf('\nvar CLOSED_LOCS') >= 0){
+  const Z = new Function([varLine('CLOSED_LOCS')].concat(['_locClosed','_invR2'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc']).map(fn)).join('\n') +
+    '\nreturn {_locClosed, _invCarryCalc};')();
+  check('рахунки v7.636: закрита локація, дрібний залишок, без підтверджень і «бюджет 0»', 'Борщагівка закрита; залишок 1 ₴ — 0; перевірка не тримає рахунки на підтвердження, не пише CFO і не пише директорці «бюджет 0»',
+    {closed: [Z._locClosed('Борщагівка'), Z._locClosed('Позняки')], tiny: Z._invCarryCalc({bs: 4000, fs: 3999, be: 0, fe: 0}, false, {debtDue: true}),
+     noReview: !/PRECHECK_REVIEW|_invReviewNotify|_invPrecheckMarkPending\(pc/.test(src.replace(/function _invPrecheckMarkPending[\s\S]*?\n\}/, '')), noBudget0: !/_invBudget0|уточніть суму/.test(src)},
+    {closed: [true, false], tiny: {n: 0, d: 0}, noReview: true, noBudget0: true});
 }
 
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
