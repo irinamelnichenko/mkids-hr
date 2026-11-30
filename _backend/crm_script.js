@@ -10508,7 +10508,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.628', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.629', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -33865,10 +33865,61 @@ function _prevYM(y, m){ y = Number(y); m = Number(m); return m > 1 ? {y:y, m:m -
 //   прибрано. Рахунок на місяць = «Бюджет» цього місяця з Payment (навч і доп окремо). Борг / переплата, вступний, «потрібно звірити» —
 //   ті самі функції, що й боржники груп «Банк» (еталон Осокорків 18.11): _bankKidsFromRows → _bankDebtorsCalc / _bankEntryCalc /
 //   _bankSuspectDebts, відкладені CFO (bankDebtHold) — _bankHoldFilter.
+// v7.629 (рахунки грудня, 30.11): залишок минулих місяців — у рахунок місяця M. kid — з _bankKidsFromRows(rows, M−1): bs/fs/be/fe — місяць M−1,
+//   overN/overD — Σ(факт − бюджет) місяців до M−1. Борг / переплата місяця M−1 (бюджет − факт) переноситься повністю: батьки сплатили грудень
+//   у листопаді (Вербицький, Мовчан …) — грудень уже оплачено; не сплатили листопад — борг. З раніших місяців — лише непогашена переплата
+//   (Капітонов): старі борги не тягнемо. CFO закрила місяць (бюджет := факт, різниця — у наступний) — залишку немає, нічого не подвоюється.
+function _invCarryCalc(kid, held){
+  if (!kid || held) return {n:0, d:0};
+  var n = (Number(kid.bs) || 0) - (Number(kid.fs) || 0) - Math.max(0, Number(kid.overN) || 0);
+  var d = (Number(kid.be) || 0) - (Number(kid.fe) || 0) - Math.max(0, Number(kid.overD) || 0);
+  return {n:_invR2(n), d:_invR2(d)};
+}
+// v7.629: рядки рахунку за навчання. fee — договір у картці (0 — немає), disc [{name, amount}] — знижки місяця, budget — «Бюджет навч» місяця,
+//   carry — залишок минулих місяців (+ борг / − переплата). «Борг» — ЛИШЕ справжній борг минулого місяця (carry). Бюджет вищий за договір у картці
+//   (ціну підняли, картку не оновили: Кругла 14 400 → 18 000, Пуща Нікішин 15 500 → 20 500) — це ціна, а не «Борг попереднього періоду»
+//   (так було до v7.629 — батьки щомісяця бачили «борг»). Бюджет нижчий за договір без знижки в реєстрі — «Коригування суми за <місяць>».
+//   До сплати = бюджет + залишок, не менше 0; переплата більша за бюджет — рядок «Переплата» дорівнює бюджету (решта лишається переплатою).
+function _invStudyLines(fee, disc, budget, carry, prevMonth, monthName){
+  fee = Number(fee) || 0; budget = _invR2(budget); carry = _invR2(carry); disc = disc || [];
+  var dSum = 0; disc.forEach(function(d){ dSum += Number(d.amount) || 0; });
+  var lines = [], price = _invR2(budget + dSum);
+  var addDisc = function(){ disc.forEach(function(d){ lines.push({name:d.name, qty:1, price:-d.amount, sum:-d.amount}); }); };
+  if (fee > 0 && price <= fee + 0.5){
+    lines.push({name:'Оплата за навчання', qty:1, price:fee, sum:fee}); addDisc();
+    var ch = _invR2(budget - (fee - dSum));
+    if (ch <= -0.5) lines.push({name:'Коригування суми за ' + monthName + ' (Payment)', qty:1, price:ch, sum:ch});
+  } else {
+    var base = disc.length ? price : budget;
+    lines.push({name:'Оплата за навчання', qty:1, price:base, sum:base}); if (disc.length) addDisc();
+  }
+  var due = Math.max(0, _invR2(budget + carry)), left = 0;
+  if (carry >= 0.5) lines.push({name:'Борг за ' + prevMonth, qty:1, price:carry, sum:carry});
+  else if (carry <= -0.5){
+    var cr = Math.max(carry, -budget); left = _invR2(-carry + cr);
+    if (cr <= -0.5) lines.push({name:'Переплата попередніх місяців', qty:1, price:cr, sum:cr});
+  }
+  return {lines:lines, due:due, overpayLeft:left, needsContract:!(fee > 0)};
+}
+// v7.629: перевірка перед розсилкою — рахунок не йде, доки CFO не підтвердить (список «на підтвердження»): борг / переплата минулих місяців,
+//   яких немає в бюджеті місяця; бюджет навчання 0 / порожній; сума навчання змінилась > 30% до минулого місяця без знижки; розірваний договір.
+function _invReviewReasons(c){
+  var r = [], m = function(x){ return _fmtUahSrv(Math.abs(Number(x) || 0)); };
+  if (c.terminated) r.push('розірваний договір');
+  var cs = Number(c.carryStudy) || 0, ce = Number(c.carryExtras) || 0;
+  if (Math.abs(cs) >= 1) r.push((cs > 0 ? 'борг' : 'переплата') + ' за навчання з минулих місяців ' + m(cs) + ' грн — у бюджеті місяця немає');
+  if (Math.abs(ce) >= 1) r.push((ce > 0 ? 'борг' : 'переплата') + ' за допи з минулих місяців ' + m(ce) + ' грн — у бюджеті місяця немає');
+  var b = Number(c.studyBudget) || 0, pb = Number(c.prevStudyBudget) || 0;
+  if (!c.terminated && !c.prepayCovered && !c.dopOnly && !c.free && (Number(c.monthlyFee) || 0) > 0 && !(b > 0)) r.push('бюджет навчання 0 / порожній');
+  if (pb > 0 && b > 0 && Math.abs(b - pb) / pb > 0.3 && !((Number(c.studyDiscSum) || 0) > 0))
+    r.push('сума навчання ' + m(pb) + ' → ' + m(b) + ' грн (зміна понад 30% без знижки)');
+  return r;
+}
 function _invBankView(loc, rows, M, Y, cards, todayISO, hold, entryAdj){
   var KF = _bankKidsFromRows(rows || [], M), kids = Object.keys(KF.by).map(function(k){ return KF.by[k]; });
-  var key = function(n){ return _dopAnKid(n); }, out = {debt:{}, entry:{}, suspect:{}, hold:{}};
+  var key = function(n){ return _dopAnKid(n); }, out = {debt:{}, entry:{}, suspect:{}, hold:{}, carry:{}, prevBud:{}};
   (hold || []).forEach(function(n){ out.hold[key(n)] = 1; });
+  kids.forEach(function(k){ var kk = key(k.name); out.carry[kk] = _invCarryCalc(k, out.hold[kk]); out.prevBud[kk] = Number(k.bs) || 0; });   // v7.629
   _bankHoldFilter(_bankDebtorsCalc(kids, {}), hold).forEach(function(d){ out.debt[key(d.name)] = {navch:d.navch, dop:d.dop, total:d.total}; });
   _bankHoldFilter(_bankEntryCalc(cards || [], KF.facts, Y, todayISO, entryAdj || {}), hold).forEach(function(e){ out.entry[key(e.name)] = {fee:e.fee, paid:e.paid, debt:_invR2(e.fee - e.paid), contract:e.contract}; });
   _bankHoldFilter(_bankSuspectDebts(kids), hold).forEach(function(x){ out.suspect[key(x.name)] = x.items; });
@@ -33881,12 +33932,23 @@ function _invVerifyDiff(children, live){
   (children || []).forEach(function(c){
     if (c.held) return;
     var L = live[_dopAnKid(c.payName || c.name)] || {bs:0, be:0}, msg = [];   // v7.607: рядок Payment може писатись інакше
-    var expS = c.prepayCovered ? 0 : _invR2(L.bs), gotS = _invR2(c.paymentSum), expE = _invR2(L.be), gotE = _invR2(c.extrasOnlySum != null ? c.extrasOnlySum : c.extrasSum);
+    var expS = c.prepayCovered ? 0 : _invR2(L.bs), gotS = c.prepayCovered ? 0 : _invR2(c.studyBudget != null ? c.studyBudget : c.paymentSum), expE = _invR2(L.be), gotE = _invR2(c.extrasOnlySum != null ? c.extrasOnlySum : c.extrasSum);   // v7.629: бюджет (до сплати = бюджет + залишок)
     if (Math.abs(gotS - expS) >= 0.5) msg.push('навчання: рахунок ' + gotS + ' ≠ Payment ' + expS);
     if (Math.abs(gotE - expE) >= 0.5) msg.push('допи: рахунок ' + gotE + ' ≠ Payment ' + expE);
     if (msg.length) out[c.name] = msg.join('; ');
   });
   return out;
+}
+// v7.629: залишок минулих місяців для однієї дитини (PDF / Viber) — з «Оплати-Рік», як у getInvoiceListData.
+function _invCarryFor(loc, childName, clientId, payMonth, payYear){
+  if (!(Number(payMonth) > 1)) return {n:0, d:0};   // січень: минулий рік — інший файл
+  var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY); if (!sh) return {n:0, d:0};
+  var rows = sh.getDataRange().getValues().slice(1).filter(function(r){ return String(r[0]).trim() === loc; });
+  var KF = _bankKidsFromRows(rows, Number(payMonth) - 1), k = KF.by[_dopAnKid(childName)];
+  if (!k){ try { var lk = _kidLinkMap([{name:childName, id:clientId || ''}], Object.keys(KF.by).map(function(x){ return KF.by[x].name; }));
+    Object.keys(lk).forEach(function(n){ if (lk[n].card === childName) k = KF.by[_dopAnKid(n)]; }); } catch(_lk){} }
+  var held = _bankHold(loc).some(function(n){ return _dopAnKid(n) === _dopAnKid(childName); });
+  return _invCarryCalc(k, held);
 }
 function _invEntryDueFor(loc, childName, client){
   if (!(Number(client.entryFee) > 0) || !client.contractISO) return 0;
@@ -34034,14 +34096,15 @@ function _invPrecheckItems(children){
   var items = [];
   (children || []).forEach(function(c){
     var bl = _invPrecheckBlock(c), d = c.debt || {}, dn = d.navch ? _invR2(d.navch.debt) : 0, dd = d.dop ? _invR2(d.dop.debt) : 0;
-    var en = c.entryDue || null, sp = (c.suspect && c.suspect.length) ? c.suspect : null;
-    if (!bl.length && !dn && !dd && !en && !sp) return;
+    var en = c.entryDue || null, sp = (c.suspect && c.suspect.length) ? c.suspect : null, rv = _invReviewReasons(c);   // v7.629
+    if (!bl.length && !dn && !dd && !en && !sp && !rv.length) return;
     var it = {name:c.name, group:c.group || '',
               study:{budget:_invR2(c.studyBudget), due:_invR2(c.paymentSum), debt:dn},
-              extras:{budget:_invR2(c.extrasPayment), marks:_invR2(c.extrasBreakdownSum), due:_invR2(c.extrasOnlySum != null ? c.extrasOnlySum : c.extrasSum), debt:dd},
+              extras:{budget:_invR2(c.extrasPayment), marks:_invR2(c.extrasBreakdownSum), due:_invR2(c.extrasDue != null ? c.extrasDue : (c.extrasOnlySum != null ? c.extrasOnlySum : c.extrasSum)), debt:dd},
               entry:en ? {fee:_invR2(en.fee), paid:_invR2(en.paid), debt:_invR2(en.debt)} : null,
               suspect:sp ? sp.map(function(x){ return {kind:x.kind, prepaid:_invR2(x.prepaid), debt:_invR2(x.debt)}; }) : null};
     if (bl.length) it.block = bl;
+    if (rv.length) it.review = rv;   // v7.629: на підтвердження CFO — рахунок не йде, доки список не підтверджено
     if (c.payName) it.payName = c.payName;   // v7.607
     items.push(it);
   });
@@ -34050,7 +34113,7 @@ function _invPrecheckItems(children){
 }
 function _invPrecheckHash(items){
   var src = JSON.stringify(items.map(function(it){
-    return [it.name, [it.study.budget, it.study.due, it.study.debt], [it.extras.budget, it.extras.due, it.extras.debt], it.entry && it.entry.debt, (it.block || []).join('|')];
+    return [it.name, [it.study.budget, it.study.due, it.study.debt], [it.extras.budget, it.extras.due, it.extras.debt], it.entry && it.entry.debt, (it.block || []).join('|'), (it.review || []).join('|')];
   }));
   var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, src, Utilities.Charset.UTF_8);
   return d.map(function(b){ return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').slice(0, 16);
@@ -34114,14 +34177,31 @@ function _invBulkGuard(params){
   if (!st){
     try { refreshYearlyLoc(p.loc, {force:true}); } catch(_yr){}   // v7.605/7.606: перед масовою розсилкою — свіже зведення з Payment (без тротлінгу)
     var pc = getInvoicePrecheck(p); if (!pc.ok) return pc;
-    var why = {}; (pc.items || []).forEach(function(it){ if (it.block && it.block.length) why[it.name] = it.block.join('; '); });
-    st = {hash:pc.hash, blocked:pc.blocked || [], why:why};
+    var why = {}, review = {}, ok = !!(pc.confirmed && pc.confirmed.valid);
+    (pc.items || []).forEach(function(it){ if (it.block && it.block.length) why[it.name] = it.block.join('; '); else if (!ok && it.review && it.review.length) review[it.name] = it.review.join('; '); });   // v7.629
+    st = {hash:pc.hash, blocked:pc.blocked || [], why:why, review:review};
     if (pc.needsReview && pc.warnCount > 0){ try { _invPrecheckMarkPending(pc, (params && params.actorName) || ''); } catch(_m){ Logger.log('[invoice] на перевірку CFO: %s', _m && _m.message); } }
+    if (Object.keys(review).length){ try { _invReviewNotify(pc, review); } catch(_rn){ Logger.log('[invoice] CFO на підтвердження: %s', _rn && _rn.message); } }
     try { CacheService.getScriptCache().put(ck, JSON.stringify(st), 1800); } catch(_p){}
   }
   if (child && (st.blocked || []).indexOf(child) >= 0)
     return {ok:false, code:'PRECHECK_CHILD', blocked:true, error:'⛔ ' + child + ': рахунок не надіслано — ' + ((st.why || {})[child] || 'сума явно помилкова') + '. Виправте Payment і надішліть окремо.'};
+  if (child && st.review && st.review[child])   // v7.629: підозра — лише після підтвердження CFO
+    return {ok:false, code:'PRECHECK_REVIEW', blocked:true, review:true, error:'⏸ ' + child + ': рахунок чекає підтвердження фінансиста — ' + st.review[child]};
   return null;
+}
+// v7.629: список «на підтвердження» — CFO особисто, раз на той самий список (локація + місяць + хеш).
+function _invReviewNotify(pc, review){
+  var key = 'invrev_' + _invChkCacheKey(pc.key + '|' + pc.hash), pr = PropertiesService.getScriptProperties();
+  if (pr.getProperty(key)) return false;
+  var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (!to) return false;
+  var names = Object.keys(review).sort(function(a, b){ return a.localeCompare(b, 'uk'); });
+  var lines = names.map(function(n){ return '• ' + _htmlEsc(n) + ' — ' + _htmlEsc(review[n]); });
+  var texts = _bankChunks('⏸ <b>Рахунки на підтвердження — ' + _htmlEsc(pc.loc) + ', ' + _htmlEsc(String(MONTHS_CAL[pc.payMonth - 1] || '').toLowerCase()) + ' ' + pc.payYear + '</b>\n<i>' + names.length +
+    ' — не надіслано; решта пішла</i>', lines, '<i>Перевірте й підтвердіть у «Рахунках» → «📥 На перевірку фінансисту» (після підтвердження директор надішле ці рахунки).</i>'), sent = 0;
+  texts.forEach(function(t, i){ if (i) Utilities.sleep(1100); var s = _invSend(to, t); if (s && s.ok) sent++; });
+  if (sent) pr.setProperty(key, String(Date.now()));
+  return sent > 0;
 }
 // Рядок «на перевірку CFO» — один раз на той самий список (ключ + хеш)
 function _invPrecheckMarkPending(pc, who){
@@ -34184,7 +34264,7 @@ function getInvoiceListData(params){
       var st = String(c['Статус'] || '').trim();
       // Fix A: graduated теж кандидат — у циклі нижче лишаємо лише тих, хто має
       // додаткові за extMonth (extrasBreakdownSum > 0). "Голі" випускники відсіються.
-      return st === 'active' || st === 'adaptation' || st === 'graduated';
+      return st === 'active' || st === 'adaptation' || st === 'graduated' || st === 'terminated';   // v7.629: розірваний — лише рахунок за допи (останній), на підтвердження CFO
     });
 
     // v6.57: дедуп дубль-карток (той самий ПІБ у цій loc) → 1 дитина = 1 рядок рахунку.
@@ -34299,6 +34379,8 @@ function getInvoiceListData(params){
       // Fix A: graduated (випускник) показуємо ЛИШЕ якщо є додаткові за extMonth;
       // "голі" випускники без занять — не показуємо (рахунок тільки на гуртки).
       if (String(c['Статус'] || '').trim() === 'graduated' && extrasBreakdownSum <= 0) return;
+      var _term = String(c['Статус'] || '').trim() === 'terminated', _kk0 = _dopAnKid(name), _cy = (payMonth > 1 && _bv.carry && _bv.carry[_kk0]) ? _bv.carry[_kk0] : {n:0, d:0};   // v7.629
+      if (_term && !(extrasSum > 0 || extrasBreakdownSum > 0 || paymentSum > 0 || Math.abs(_cy.d) >= 1)) return;   // розірваний без сум — не показуємо
       // фільтр НЕ змінено: показуємо matched у Платежах АБО з реальними відмічаннями
       if (!inPayments && extrasBreakdownSum <= 0 && !(_ml && _ml.marks > 0)) return;
 
@@ -34316,7 +34398,9 @@ function getInvoiceListData(params){
                                   feeHist:_promoJSON(c['Зміни суми (JSON)'], []), regFrom:_promoYM(c[CARD_COL_REGFROM])}, loc, payYear, payMonth, _stCache);
       var studyBudget = paymentSum;
       var _covL = _coverFor(payYear + '-' + ('0' + payMonth).slice(-2), String(c['ID'] || ''), name, loc);   // v7.415
-      if (_covL) paymentSum = 0;   // навчання за місяць покрито передоплатою — рахунок за навчання не формуємо
+      var _cN = _covL ? 0 : _cy.n, _cD = _cy.d;   // v7.629: залишок минулих місяців (навч / допи)
+      paymentSum = _covL ? 0 : Math.max(0, _invR2(paymentSum + _cN));   // навчання покрито передоплатою — рахунку немає; інакше бюджет + залишок
+      var extrasDue = Math.max(0, _invR2(extrasSum + _cD));
       var _kk = _dopAnKid(name);
       children.push({
         id: String(c['ID'] || ''),
@@ -34334,7 +34418,12 @@ function getInvoiceListData(params){
         held: !!_bv.hold[_kk],                        // v7.606: bankDebtHold — не в боржниках і не в «Потрібно звірити»
         studyNet: _stC.net,                           // v7.530: договір − знижки місяця (null — договору немає)
         budgetError: budgetErrByName[name] || [],     // v7.604: клітинки бюджету з помилкою (#ERROR! тощо)
-        extrasSum: extrasSum + (_ml ? _ml.sum : 0),   // v7.357: до сплати ФОП додаткових = додаткові + харчування
+        extrasSum: extrasDue + (_ml ? _ml.sum : 0),   // v7.357: до сплати ФОП додаткових = додаткові + харчування; v7.629 + залишок допів
+        extrasDue: extrasDue,                         // v7.629: «Бюджет доп» + залишок минулих місяців (не менше 0)
+        carryStudy: _cN, carryExtras: _cD,            // v7.629: + борг / − переплата минулих місяців
+        prevStudyBudget: (_bv.prevBud || {})[_kk] || 0,
+        studyDiscSum: _stC.discSum || 0,
+        terminated: _term, dopOnly: _isDopOnly(c[CARD_COL_DOPONLY]), free: _isDopOnly(c[CARD_COL_FREE]),
         extrasBreakdown: breakdownArr,
         extrasBreakdownSum: extrasBreakdownSum,
         extrasOnlySum: extrasSum,       // v7.357: лише додаткові (extrasSum нижче = додаткові + харчування)
@@ -34389,6 +34478,9 @@ function testGetInvoiceListData(){
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// v7.629 (рахунки грудня 30.11): залишок минулого місяця (борг / переплата: «сплатили грудень у листопаді») і непогашена переплата раніших
+//   місяців — у рахунку окремим рядком, до сплати = бюджет + залишок; «Борг попереднього періоду» більше не ставиться на різницю «бюджет −
+//   договір у картці» (це ціна); розірваний договір — останній рахунок за допи; перевірка перед розсилкою: підозрілі рахунки чекають CFO.
 // v6.11.17 ЕТАП 1C.1 — ГЕНЕРАЦІЯ PDF-РАХУНКІВ (тільки backend, тільки навчання)
 // generateInvoicePDF(opts) → {ok, pdfBase64, pdfFilename, invoiceNumber, sum}
 //   opts: {childName, loc, type:'studies'|'extras', month, year, invoiceDate}
@@ -34455,7 +34547,7 @@ function invoiceViberMessage(opts){
   if (opts.sendStudies) types.push({t:'studies', m:Number(opts.payMonth || opts.month || 0), y:Number(opts.payYear || opts.year || 0)});
   if (opts.sendExtras)  types.push({t:'extras',  m:Number(opts.extMonth || opts.month || 0), y:Number(opts.extYear || opts.year || 0)});
   if (!types.length) return {ok:false, error:'Немає сум'};
-  if (opts.bulk === true || opts.bulk === 'true'){ var _g = _invBulkGuard(opts); if (_g) return _g; }   // v7.530 «Підготувати Viber» — лише після перевірки
+  if (opts.bulk === true || opts.bulk === 'true' || (Number(opts.payMonth) && Number(opts.payYear))){ var _g = _invBulkGuard(opts); if (_g) return _g; }   // v7.530 «Підготувати Viber» — лише після перевірки; v7.629 — і поодинокі (підозра → CFO)
   var messages = [], errs = [], grand = 0;
   for (var i = 0; i < types.length; i++){
     var ty = types[i];
@@ -34470,7 +34562,7 @@ function invoiceViberMessage(opts){
     L.push('*' + _invBrandName(loc) + '*');   // v7.360: Школа Осокорки — «m.Primary Осокорки»
     L.push('');
     L.push(greet);
-    L.push('Надсилаємо рахунок для оплати.');
+    L.push((opts.apology === true || opts.apology === 'true') ? ('Перепрошуємо, надсилаємо виправлений рахунок за ' + String(MONTHS_CAL[(ty.t === 'extras' ? _nextMonth(ty.m, ty.y).month : ty.m) - 1] || '').toLowerCase() + '.') : 'Надсилаємо рахунок для оплати.');   // v7.629
     L.push('');
     L.push(title);
     L.push('');
@@ -34603,7 +34695,7 @@ function generateInvoicePDF(opts){
     var ch = null;
     (inv.children || []).forEach(function(c){ if (String(c.name).trim() === childName) ch = c; });
     if (!ch || (Number(ch.extrasSum) || 0) <= 0){   // v7.606: рахунок за допи = «Бюджет доп» (+ харчування); 0 — не формується
-      return {ok:false, error:'У дитини "' + childName + '" немає додаткових занять за ' + MONTHS_CAL[month - 1] + ' ' + year + '. Рахунок не формується.'};
+      return {ok:false, error:'У дитини "' + childName + '" ' + ((ch && (Number(ch.carryExtras) || 0) < 0) ? 'додаткові за ' + MONTHS_CAL[month - 1] + ' ' + year + ' уже сплачено (переплата).' : 'немає додаткових занять за ' + MONTHS_CAL[month - 1] + ' ' + year + '.') + ' Рахунок не формується.'};
     }
     ch.extrasBreakdown.forEach(function(b){
       // v6.50.1: НЕ дублюємо ПІБ дитини в назві послуги (вона вгорі у "Замовник").
@@ -34611,8 +34703,10 @@ function generateInvoicePDF(opts){
     });
     // v7.606: сума = «Бюджет доп» з Payment; рядки — відмітки, різниця з бюджетом — одним рядком (без підрахунку минулих місяців)
     var _eDiff = _invR2((Number(ch.extrasOnlySum) || 0) - (Number(ch.extrasBreakdownSum) || 0));
-    if (_eDiff > 0)      lines.push({name: LABEL_DEBT, qty: 1, price: _eDiff, sum: _eDiff});
-    else if (_eDiff < 0) lines.push({name: 'Коригування за даними Payment', qty: 1, price: _eDiff, sum: _eDiff});
+    if (_eDiff >= 0.5 || _eDiff <= -0.5) lines.push({name: 'Коригування за даними Payment', qty: 1, price: _eDiff, sum: _eDiff});   // v7.629: різниця бюджет ↔ відмітки — не «борг»
+    var _cE = Number(ch.carryExtras) || 0, _pmE = String(MONTHS_CAL[(billMonth + 10) % 12] || '').toLowerCase();   // v7.629: залишок допів минулих місяців
+    if (_cE >= 0.5) lines.push({name: 'Борг за додаткові (' + _pmE + ')', qty: 1, price: _cE, sum: _cE});
+    else if (_cE <= -0.5){ var _crE = Math.max(_cE, -(Number(ch.extrasOnlySum) || 0)); if (_crE <= -0.5) lines.push({name: 'Переплата за додаткові', qty: 1, price: _crE, sum: _crE}); }
     // v7.357: харчування — окремими рядками в тому самому рахунку (той самий одержувач)
     (ch.mealsBreakdown || []).forEach(function(b){ lines.push({name: 'Харчування: ' + b.name, qty: b.count, price: b.price, sum: b.total}); _hasMeals = true; });
     var madj = Number(ch.mealsAdjustment) || 0; if (madj) _hasMeals = true;
@@ -34642,23 +34736,21 @@ function generateInvoicePDF(opts){
     var _stI = _invStudyCharge({id:client.id, name:childName, fee:_mf, feeHist:client.feeHist || [], regFrom:client.regFrom}, loc, year, month, {});
     var _discL = _stI.disc, _fs = _stI.fs;
     _mf = _stI.fee;
-    var _gap = (_stI.net == null) ? 0 : _invR2(_budI - _stI.net);
-    var _dI = {carry:(_gap > 0 ? _gap : 0), change:(_gap < 0 ? _gap : 0), due:_budI};
-    var _chgName = 'Коригування суми за ' + (MONTHS_CAL[month - 1] || '').toLowerCase() + ' (Payment)';
-    if (_mf > 0 && _fs && _fs.prorated){
-      _fs.segs.forEach(function(sg){ lines.push({name: 'Оплата за навчання ' + _feeSegText(sg) + ' (' + sg.price + ' грн/міс, ' + sg.days + ' з ' + _fs.days + ' роб. дн.)', qty: 1, price: sg.sum, sum: sg.sum}); });
-    } else if (_mf > 0){
-      lines.push({name: 'Оплата за навчання', qty: 1, price: _mf, sum: _mf});
-    } else {
-      lines.push({name: 'Оплата за навчання', qty: 1, price: _budI, sum: _budI});
-      _needsContract = true;
+    // v7.629: «Борг» — лише справжній залишок минулого місяця (_invCarryFor), різниця «бюджет − договір у картці» — ціна, не борг
+    var _cyS = _invCarryFor(loc, childName, client.id, month, year), _pmS = String(MONTHS_CAL[(month + 10) % 12] || '').toLowerCase(), _mnS = (MONTHS_CAL[month - 1] || '').toLowerCase();
+    var _sl = _invStudyLines(_mf, _discL, _budI, _cyS.n, _pmS, _mnS);
+    if (_mf > 0 && _fs && _fs.prorated && _invR2(_budI + _stI.discSum) <= _mf + 0.5){   // пропорційна сума — сегменти замість одного рядка «Оплата за навчання»
+      _sl.lines.shift();
+      var _segL = _fs.segs.map(function(sg){ return {name: 'Оплата за навчання ' + _feeSegText(sg) + ' (' + sg.price + ' грн/міс, ' + sg.days + ' з ' + _fs.days + ' роб. дн.)', qty: 1, price: sg.sum, sum: sg.sum}; });
+      _sl.lines = _segL.concat(_sl.lines);
     }
-    if (_mf > 0){
-      _discL.forEach(function(d){ lines.push({name: d.name, qty: 1, price: -d.amount, sum: -d.amount}); });
-      if (_dI.change) lines.push({name: _chgName, qty: 1, price: _dI.change, sum: _dI.change});
+    _sl.lines.forEach(function(x){ lines.push(x); });
+    _needsContract = _sl.needsContract;
+    if (!(_sl.due > 0) && _budI > 0){
+      var _ed0 = 0; try { _ed0 = _invEntryDueFor(loc, childName, client); } catch(_e0){}
+      if (!(_ed0 > 0)) return {ok:false, prepaid:true, error:'Навчання ' + childName + ' за ' + MONTHS_CAL[month - 1] + ' ' + year + ' уже сплачено (переплата ' + _fmtUahSrv(-_cyS.n) + ' грн) — рахунок не формується.'};
     }
-    if (_mf > 0 && _dI.carry > 0) lines.push({name: LABEL_DEBT, qty: 1, price: _dI.carry, sum: _dI.carry});
-    sum = _dI.due;
+    sum = _sl.due;
     total = sum;
     // v6.11.26: вступний внесок — план у картці = джерело правди. Додаємо рядки, де
     // paid!==true і дата платежу <= останній день поточного місяця (вкл. прострочені).
@@ -34806,7 +34898,7 @@ function sendInvoiceEmail(opts){
   var sendStudies = !!opts.sendStudies;
   var sendExtras  = !!opts.sendExtras;
   if (!sendStudies && !sendExtras) return {ok:false, error:'Не вказано що надсилати (sendStudies/sendExtras)'};
-  if (opts.bulk === true || opts.bulk === 'true'){ var _g = _invBulkGuard(opts); if (_g) return _g; }   // v7.530 масова — лише після перевірки
+  if (opts.bulk === true || opts.bulk === 'true' || (Number(opts.payMonth) && Number(opts.payYear))){ var _g = _invBulkGuard(opts); if (_g) return _g; }   // v7.530 масова — лише після перевірки; v7.629 — і поодинокі
 
   // email підписанта
   var cd = _invoiceClientData(childName, loc, 'studies');
