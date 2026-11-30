@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.621
+// m.kids CRM — Google Apps Script v7.622
+// v7.622: бот лідів — повторне звернення з тим самим номером (лід не закритий) не створює нову картку, а пише «🔁 повторне звернення» в наявну; leadMerge — злиття дубль-ліда; нечіткий пошук локації («оолосієво» → Голосієво); Польща — вибір рядка для витрати: лише рядки контрагентів OPEX з блоку, усі підряд, зі статтею
 // v7.621: бот лідів — лід без локації: на картці «📍 Локацію не вказано» і кнопки локацій (з ТГ_Директори), вибір оновлює картку, рядок і дзеркало; у нагадуваннях/ескалації «локацію не вказано» замість «⚠️ — —»
 // v7.620: вік «,5» = пів року (2,5 → 2 роки 6 міс); tgEscalationTest — тестова ескалація особисто CFO без запису
 // v7.619: бот лідів — «Не відповів»: спроба = натиск людини, «не вдалось додзвонитись» лише після 3-го натиску; 30 хв без дії після «час набрати ще раз» і SLA 30 хв — ескалація особисто керівнику (аркуш «Ескалація», за замовч. CFO), у групі «ескалація передана керівнику», завжди; тихі години 21:00–8:00 (нічні нагадування о 8:00 одним повідомленням, SLA нічних лідів з 8:00); ім'я дитини з малої / не дієслово, вік «3 роки 1 міс»
@@ -7121,6 +7122,16 @@ function _leadResidual(t){
   return meaningful.length ? s : '';
 }
 
+// v7.622: нечіткий пошук локації — слово тексту vs однослівні назви локацій: різниця ≤ 1 літера (5–6 літер) або ≤ 2 (7+), лише однозначно
+function _leadLocFuzzy(text, locs){
+  var words = String(text || '').split(/\s+/).filter(function(w){ return /^[A-Za-zА-Яа-яІЇЄҐіїєґ'’ʼ\-]{5,}$/.test(w); }), hits = [];
+  var one = (locs || []).filter(function(l){ return !/\s/.test(String(l).replace(/\s*\(.*\)\s*$/, '')); });
+  words.forEach(function(w){ var a = _nameFold(w).replace(/[’ʼ]/g, "'");
+    one.forEach(function(l){ var b = _nameFold(String(l).replace(/\s*\(.*\)\s*$/, '')).replace(/[’ʼ]/g, "'"); if (Math.abs(a.length - b.length) > 2) return;
+      var d = _levSalary(a, b), lim = b.length >= 7 ? 2 : 1; if (d > 0 && d <= lim) hits.push({loc:l, word:w, d:d}); }); });
+  var locsHit = {}; hits.forEach(function(h){ locsHit[h.loc] = 1; });
+  return Object.keys(locsHit).length === 1 ? hits.sort(function(x, y){ return x.d - y.d; })[0] : null;
+}
 // v7.619: не ім'я — дієслова на -ти/-тися/-ть («Зателефонувати», «передзвонити») і службові слова
 var LEAD_NOT_NAME = {'сад':1, 'садок':1, 'садочок':1, 'школа':1, 'група':1, 'мама':1, 'тато':1, 'ясла':1, 'екскурсія':1, 'дзвінок':1};
 function _leadNotName(w){ var x = String(w || '').toLowerCase(); return !!LEAD_NOT_NAME[x] || /(ти|тися|тись|ть)$/.test(x); }
@@ -7146,8 +7157,9 @@ function _parseLead(text){
   if(km){ res.campaign = km[2].trim(); t = t.replace(km[0], ' '); }
   var pm = t.match(/(\+?\d[\d\s().\-]{7,}\d)/);
   if(pm){ var ph=_fmtPhone(pm[1]); if(ph.replace(/\D/g,'').length>=9){ res.phone=ph; t=t.replace(pm[1],' '); } }
-  try{ (getLocations().data||[]).forEach(function(l){ var nm=String(l.loc||'').trim();
-    if(nm && !res.loc){ var cl=_cutWholeWord(t, new RegExp(_reEsc(nm),'i')); if(cl.hit){ res.loc=nm; t=cl.t; } } }); }catch(_e){}
+  var _locs=[]; try{ _locs=(getLocations().data||[]).map(function(l){ return String(l.loc||'').trim(); }).filter(Boolean); }catch(_e){}
+  _locs.forEach(function(nm){ if(nm && !res.loc){ var cl=_cutWholeWord(t, new RegExp(_reEsc(nm),'i')); if(cl.hit){ res.loc=nm; t=cl.t; } } });
+  if(!res.loc){ var _fz=_leadLocFuzzy(t, _locs); if(_fz){ res.loc=_fz.loc; t=(' '+t+' ').replace(' '+_fz.word+' ',' ').trim(); } }   // v7.622: «оолосієво» → Голосієво
   // Ціле слово, а не підрядок: «рекомендація» має зникнути повністю,
   // інакше залишок «ендація» падає в коментар (те саме для сайт/гугл/інстаграм/смм).
   for(var i=0;i<LEAD_SOURCES.length;i++){
@@ -7569,8 +7581,34 @@ function _mirrorResync(dryRun){
   Logger.log(out.join('\n'));
 }
 
+// v7.622: ДУБЛЬ ЗА ТЕЛЕФОНОМ — відкритий лід (не договір / відмова / закритий) з тими самими останніми 9 цифрами
+var LEAD_CLOSED_ST = {signed:1, refused:1, closed:1};
+function _leadPhoneKey(p){ var d = String(p || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+function _leadOpenDup(v, phone){
+  var k = _leadPhoneKey(phone); if (!k) return -1;
+  for (var r = v.length - 1; r >= 1; r--){ if (!v[r] || !String(v[r][LB.lead_id] || '').trim()) continue;
+    if (_leadPhoneKey(v[r][LB.phone]) === k && !LEAD_CLOSED_ST[String(v[r][LB.status] || '').trim()]) return r; }
+  return -1;
+}
 function _tgCreateLead(parsed, who){
   var sh = _leadsBotSheet();
+  // v7.622: повторне звернення з тим самим номером — нову картку не створюємо, відповідаємо на наявну, текст — у коментар
+  try {
+    var _dv = sh.getDataRange().getValues(), _dr = _leadOpenDup(_dv, parsed.phone);
+    if (_dr > 0){
+      var drow = _dv[_dr], dnow = formatDate(new Date()), dl = []; try { dl = JSON.parse(drow[LB.log] || '[]'); } catch(_j){}
+      var extra = [parsed.loc, parsed.child, parsed.age, parsed.comment, parsed.campaign ? 'кампанія: ' + parsed.campaign : ''].filter(Boolean).join(' · ');
+      dl.push({ts:dnow, who:who || '', act:'repeat', text:extra.slice(0, 200)}); drow[LB.log] = JSON.stringify(dl);
+      if (extra) drow[LB.comment] = (String(drow[LB.comment] || '').trim() ? String(drow[LB.comment]).trim() + ' · ' : '') + 'повторне ' + dnow.slice(0, 5) + ': ' + extra.slice(0, 150);
+      if (!String(drow[LB['локація']] || '').trim() && parsed.loc) drow[LB['локація']] = parsed.loc;
+      drow[LB.updated_at] = dnow; sh.getRange(_dr + 1, 1, 1, drow.length).setValues([drow]);
+      _mirrorSafe(drow);
+      var dld = _leadObj(drow);
+      _tgSend(drow[LB.tg_chat_id] || _leadsChatId(), '🔁 <b>повторне звернення</b>' + (extra ? ': ' + _htmlEsc(extra) : '') + ' (' + (who || '') + ')', {reply_to_message_id:drow[LB.tg_message_id]});
+      try { _tgApi('editMessageText', {chat_id:dld.chat_id, message_id:dld.tg_message_id, text:_leadCardText(dld), parse_mode:'HTML', reply_markup:LEAD_CLOSED_ST[dld.status] ? {inline_keyboard:[]} : _leadKb(dld.lead_id, null, dld)}); } catch(_e){}
+      return {ok:true, id:drow[LB.lead_id], repeat:true};
+    }
+  } catch(_dd){ _tgErr('lead-dup', _dd); }
   var id = 'ld_'+Utilities.getUuid().replace(/-/g,'').slice(0,8);
   var now = formatDate(new Date());
   var chat = _leadsChatId();
@@ -9747,6 +9785,31 @@ function _tgEscRecipients(readOnly){
   return out;
 }
 // v7.620: POST {action:'tgEscalationTest', actorId} (CFO) — тестова ескалація особисто отримувачам; нічого не пише в таблиці
+// v7.622: POST {action:'leadMerge', actorId, from, to, dryRun} (CFO) — дубль-лід «from» зливається в «to»: журнал, коментар, примітки, локація (якщо порожня);
+//   рядок «from» видаляється з «Ліди_Бот» і дзеркала, його картка в чаті позначається «🔁 дубль — об'єднано з …» без кнопок.
+function leadMerge(body){
+  var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var from = String(body.from || '').trim(), to = String(body.to || '').trim(), dry = body.dryRun !== false;
+  if (!from || !to || from === to) return {ok:false, error:'потрібні from і to'};
+  var sh = _leadsBotSheet(), vf = _leadRowV(sh, from), vt = _leadRowV(sh, to);
+  var rf = vf.length - 1, rt = vt.length - 1, F = vf[rf], T = vt[rt];
+  if (!F || String(F[LB.lead_id]) !== from) return {ok:false, error:'ліда ' + from + ' немає'}; if (!T || String(T[LB.lead_id]) !== to) return {ok:false, error:'ліда ' + to + ' немає'};
+  var now = formatDate(new Date()), lf = [], lt = []; try { lf = JSON.parse(F[LB.log] || '[]'); } catch(_){} try { lt = JSON.parse(T[LB.log] || '[]'); } catch(_){}
+  var info = [String(F[LB.comment] || '').trim(), F[LB.excursion_date] ? 'екскурсія ' + _leadDateFull(F[LB.excursion_date]) + (F[LB.excursion_time] ? ' о ' + _fmtTime(F[LB.excursion_time]) : '') : '', String(F[LB.notes] || '').trim()].filter(Boolean).join(' · ');
+  var plan = {to:to, from:from, addComment:'з дубля ' + from + ' (' + String(F[LB.created_at]) + '): ' + info, addLoc:!String(T[LB['локація']] || '').trim() && String(F[LB['локація']] || '').trim() ? String(F[LB['локація']]) : '', fromStatus:String(F[LB.status]), toStatus:String(T[LB.status])};
+  if (dry) return {ok:true, dryRun:true, plan:plan};
+  lt = lt.concat(lf.map(function(x){ var y = Object.assign({}, x); y.from = from; return y; })).concat([{ts:now, who:_promoWho(a), act:'merge:' + from}]);
+  T[LB.log] = JSON.stringify(lt); T[LB.comment] = (String(T[LB.comment] || '').trim() ? String(T[LB.comment]).trim() + ' · ' : '') + plan.addComment.slice(0, 300);
+  if (plan.addLoc) T[LB['локація']] = plan.addLoc; T[LB.updated_at] = now;
+  sh.getRange(rt + 1, 1, 1, T.length).setValues([T]);
+  try { _mirrorDropFrom(_mirrorTabName(F[LB['локація']]), from); } catch(_m){}
+  _mirrorSafe(T);
+  try { _tgApi('editMessageText', {chat_id:F[LB.tg_chat_id], message_id:F[LB.tg_message_id], text:'🔁 <b>дубль</b> — об\'єднано з карткою ліда ' + _htmlEsc(to) + ' (той самий номер)', parse_mode:'HTML', reply_markup:{inline_keyboard:[]}}); } catch(_e1){}
+  try { var tl = _leadObj(T); _tgApi('editMessageText', {chat_id:tl.chat_id, message_id:tl.tg_message_id, text:_leadCardText(tl), parse_mode:'HTML', reply_markup:LEAD_CLOSED_ST[tl.status] ? {inline_keyboard:[]} : _leadKb(to, null, tl)}); } catch(_e2){}
+  sh.deleteRow(rf + 1);
+  try { _leadsWaitingRecount(); } catch(_w){}
+  return {ok:true, dryRun:false, plan:plan};
+}
 function tgEscalationTest(body){
   var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var list = []; try { list = _tgEscRecipients(true); } catch(e){ list = []; }
@@ -10218,7 +10281,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.621', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.622', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10559,6 +10622,7 @@ function doPost(e) {
     else if (body.action === 'applyClassPromotions')      result = applyClassPromotions(body);  // v7.420 застосувати з 1 вересня (офіс; dryRun:true — перегляд)
     else if (body.action === 'pilot2027Payment')          result = pilot2027Payment(body);      // v7.419 пілот Payment 2027 (CFO; нові вкладки, старі не чіпає)
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
+    else if (body.action === 'leadMerge')                 result = leadMerge(body);   // v7.622 злиття дубль-ліда (CFO, dryRun за замовч.)
     else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
     else if (body.action === 'auditExportsSetup')         result = auditExportsSetup(body);     // v7.610 тригери 05:00 / 09:00 (CFO)
@@ -48734,6 +48798,12 @@ function _plLayout(f, loc, mon){
       if (/Płatność mobilna/i.test(a) && !L.mobileRow) L.mobileRow = r.r;
       L.opex.push({r:r.r, a:a}); });
     L.opexTotal = start; L.cats = _plCatsOf(O.t.rows, start, L.col.opex ? _plColL(L.col.opex) : '', mon);
+    var _bs = 0; (L.cats || []).forEach(function(c){ c.ranges.forEach(function(g){ if (g[0] > start && (!_bs || g[0] < _bs)) _bs = g[0]; }); c.singles.forEach(function(x){ if (x > start && (!_bs || x < _bs)) _bs = x; }); });
+    L.opexBlockFrom = _bs;   // v7.622: перший рядок контрагентів (найменший рядок у формулах статей нижче TOTAL)
+    var _byR = {}, _mx = 0; O.t.rows.forEach(function(r){ _byR[r.r] = r; if (r.r > _mx) _mx = r.r; });
+    L.opexBlock = [];   // усі рядки підряд від початку блоку до останнього рядка вкладки (порожні — з позначкою)
+    if (_bs) for (var _q = _bs; _q <= _mx; _q++){ var _rr = _byR[_q] || {}, _nm = String(_rr.a || '').trim();
+      L.opexBlock.push({r:_q, a:_nm || '(порожній рядок)', cat:(_plCatsOfRow(L, _q).map(function(c){ return c.name.replace(/\s*\(формула\)/i, ''); }).join(' + ') || 'без статті')}); }
     L.opexEmpty = {}; L.opexLast = 0; O.t.rows.forEach(function(r){ if (String(r.a || '').trim() || r[mon + '_actual'] || r[mon + 'F_actual']) L.opexLast = Math.max(L.opexLast, r.r); else if (r.r > start) L.opexEmpty[r.r] = 1; }); }   // v7.618: порожні рядки блоку (і все нижче останнього заповненого)
   return L;
 }
@@ -48946,6 +49016,7 @@ function _plRowLabel(L, kind, row){ var a = (L[kind] || []).filter(function(x){ 
   if (row === L.mkidsRow) return 'MKIDS'; if (row === L.dotRow) return 'dotacja'; if (row === L.zusSalaryRow) return 'ZUS/PIT'; return ''; }
 // Рядки файлу для випадаючого списку: {payment:[{r, a}], salary:[…], opex:[…]}
 function _plRowOptions(L){ var o = {}; ['payment', 'salary', 'opex'].forEach(function(k){ o[k] = (L[k] || []).map(function(x){ return {r:x.r, a:x.a}; }); });
+  o.opexBlock = (L.opexBlock || []).map(function(x){ return {r:x.r, a:x.a, cat:x.cat}; });   // v7.622: для витрати — лише рядки контрагентів OPEX, усі підряд, зі статтею
   if (L.mkidsRow) o.opex.push({r:L.mkidsRow, a:'MKIDS'}); return o; }
 // Клітинки до запису: групування нових і вже внесених (з журналу операцій) частин по клітинці
 // items — з _plBuild (status ok), ledgerParts — [{cellKey, val, note}] → {cellKey: {parts:[{val, note}], group}}

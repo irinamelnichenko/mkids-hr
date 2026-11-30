@@ -1832,6 +1832,27 @@ if (src.indexOf('\nfunction _leadLocRows(') >= 0){
     {card: true, warn: true, esc: true, pick: true, nav: true});
 }
 
+// ── v7.622: дублі лідів, нечітка локація, список рядків OPEX ──
+if (src.indexOf('\nfunction _leadLocFuzzy(') >= 0){
+  const H = /\nvar LEADS_BOT_HEADER = \[([\s\S]*?)\];/.exec(src)[1];
+  const D = new Function(varLine('_APOSTROPHES') + '\nvar LEADS_BOT_HEADER = [' + H + ']; var LB = {}; LEADS_BOT_HEADER.forEach(function(h,i){ LB[h]=i; });\n' + /\nvar LEAD_CLOSED_ST[^\n]*/.exec(src)[0] + '\n' +
+    ['_nameFold', '_levSalary', '_leadLocFuzzy', '_leadPhoneKey', '_leadOpenDup'].map(fn).join('\n') + ';return {LB, LEADS_BOT_HEADER, _leadLocFuzzy, _leadOpenDup};')();
+  const locs = ['Осокорки', 'Позняки', 'Тичини', "Кар'єрна", 'Голосієво', 'Школа Осокорки', 'Нац.Гвардії (Благо)', 'Бігова', 'Бровари'];
+  check('ліди: локація з опечаткою', '«оолосієво» → Голосієво; «Позняак» → Позняки; звичайне слово / двозначність — нічого',
+    {g: (D._leadLocFuzzy('оолосієво олена', locs) || {}).loc, p: (D._leadLocFuzzy('Позняак 3 роки', locs) || {}).loc, none: D._leadLocFuzzy('олена сад', locs), short: D._leadLocFuzzy('Бігов', ['Бігова', 'Бігове'])},
+    {g: 'Голосієво', p: 'Позняки', none: null, short: null});
+  const row = (o) => { const a = D.LEADS_BOT_HEADER.map(() => ''); Object.keys(o).forEach((k) => { a[D.LB[k]] = o[k]; }); return a; };
+  const V = [D.LEADS_BOT_HEADER, row({lead_id: 'a', phone: '+380630010114', status: 'signed'}), row({lead_id: 'b', phone: '+380630010114', status: 'callback_later'}), row({lead_id: 'c', phone: '+380671112233', status: 'refused'})];
+  check('ліди: дубль за телефоном', 'відкритий лід з тим самим номером (будь-який формат) — повторне звернення; договір / відмова — новий лід',
+    {open: D._leadOpenDup(V, '0630010114'), closed: D._leadOpenDup(V, '+38 067 111 22 33'), none: D._leadOpenDup(V, '0501234567')}, {open: 2, closed: -1, none: -1});
+  check('ліди: повторне звернення і злиття', 'нова картка не створюється — reply «🔁 повторне звернення», текст у коментар; leadMerge: журнал і коментар у ціль, дубль — з таблиці й дзеркала, картка дубля без кнопок',
+    {repeat: /🔁 <b>повторне звернення<\/b>/.test(fn('_tgCreateLead')) && /_leadOpenDup\(/.test(fn('_tgCreateLead')), merge: /sh\.deleteRow\(rf \+ 1\)/.test(fn('leadMerge')) && /_mirrorDropFrom\(/.test(fn('leadMerge')) && /dryRun !== false/.test(fn('leadMerge'))},
+    {repeat: true, merge: true});
+  const rec = fs.readFileSync(path.join(__dirname, '..', '..', 'pl_reconcile.js'), 'utf8');
+  check('Польща: вибір рядка для витрати', 'для витрати — лише рядки контрагентів OPEX (усі підряд, зі статтею); бекенд віддає opexBlock',
+    {front: /Number\(it\.amount\) < 0 && o\.opexBlock/.test(rec), back: /o\.opexBlock = /.test(fn('_plRowOptions')), allRows: /for \(var _q = _bs; _q <= _mx; _q\+\+\)/.test(fn('_plLayout'))}, {front: true, back: true, allRows: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

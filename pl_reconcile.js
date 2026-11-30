@@ -126,6 +126,12 @@
     var o = PL.options[it.acc + '|' + it.mon]; if (!o) return '';
     var cur = it.cells[0] ? it.cells[0].kind + '|' + it.cells[0].row : '';
     var h = '<select data-k="' + esc(it.key) + '" class="plPick" style="max-width:260px;padding:4px;border:1px solid #cbd5e1;border-radius:6px"><option value="">' + (it.status === 'decide' ? '— обери рядок —' : 'інший рядок…') + '</option>';
+    // v7.622: витрата — лише рядки контрагентів вкладки OPEX цієї локації (з блоку, усі підряд), з назвою статті
+    if (Number(it.amount) < 0 && o.opexBlock && o.opexBlock.length){
+      h += '<optgroup label="OPEX — контрагенти (рядок · назва — стаття)">' + o.opexBlock.map(function(x){ var v = 'opex|' + x.r;
+        return '<option value="' + v + '"' + (v === cur && it.status !== 'decide' ? ' selected' : '') + '>' + x.r + ' · ' + esc(String(x.a).slice(0, 42)) + ' — ' + esc(String(x.cat || '').slice(0, 30)) + '</option>'; }).join('') + '</optgroup>';
+      return h + '</select>';
+    }
     Object.keys(KIND).forEach(function(k){ h += '<optgroup label="' + KIND[k] + '">' + (o[k] || []).map(function(x){ var v = k + '|' + x.r;
       return '<option value="' + v + '"' + (v === cur && it.status !== 'decide' ? ' selected' : '') + '>' + x.r + ' · ' + esc(String(x.a).slice(0, 50)) + '</option>'; }).join('') + '</optgroup>'; });
     return h + '</select>';
@@ -165,7 +171,7 @@
   function pick(key, v){
     var it = PL.items.filter(function(x){ return x.key === key; })[0]; if (!it) return;
     if (!v){ delete PL.overrides[key]; delete PL.remember[it.acc + '|' + it.partyKey]; preview(); return; }
-    var q = v.split('|'), o = PL.options[it.acc + '|' + it.mon] || {}, nm = ((o[q[0]] || []).filter(function(x){ return String(x.r) === q[1]; })[0] || {}).a || '';
+    var q = v.split('|'), o = PL.options[it.acc + '|' + it.mon] || {}, nm = ((o[q[0]] || []).concat(q[0] === 'opex' ? (o.opexBlock || []) : []).filter(function(x){ return String(x.r) === q[1]; })[0] || {}).a || '';   // v7.622: + рядки блоку контрагентів
     PL.overrides[key] = {kind: q[0], row: Number(q[1])};
     if (it.partyKey) PL.remember[it.acc + '|' + it.partyKey] = {loc: it.acc, party: it.partyKey, kind: q[0], row: Number(q[1]), name: nm};
     preview();
