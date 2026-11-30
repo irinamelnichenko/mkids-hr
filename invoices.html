@@ -1799,10 +1799,8 @@ function invPrecheckRender(){
   var bl = r.blocked || [], status, mName = (INV_MONTHS[(r.payMonth + 10) % 12] || '').toLowerCase();
   if (!items.length) status = '✅ Боржників і розбіжностей немає — рахунки = бюджет місяця в Payment.';
   else if (c && c.valid) status = '✅ Переглянуто фінансистом: ' + escapeHtml(c.by) + ', ' + escapeHtml(c.at) + '.';
-  else status = (items.some(function(it){ return it.review && it.review.length; })
-      ? '⏸ Рахунки з позначкою «чекає підтвердження» не надсилаються, доки фінансист не підтвердить список; решта йде як зазвичай'   // v7.629
-      : '⚠️ Розсилати можна; список нижче піде фінансисту (CFO) на перевірку') + (c ? ' (суми змінились після перегляду ' + escapeHtml(c.at) + ')' : '') + '.';
-  var btn = (items.length && !(c && c.valid) && _invIsCfo()) ? '<button class="btn btn-primary" id="invChkConfirm" onclick="invPrecheckConfirm()">✓ Переглянуто (' + items.length + ')</button>' : '';
+  else status = 'ℹ️ Розсилати можна: залишок минулого місяця враховано в сумі; до сплати 0 — рахунок не йде; бюджет 0 — директорці в групу «Банк».';   // v7.635: без підтверджень фінансиста
+  var btn = '';   // v7.635: підтвердження фінансиста прибрано
   var ver = items.filter(function(it){ return it.block && it.block.length; });
   var verBox = ver.length ? '<div class="inv-chk-sub" style="margin:8px 0;padding:10px 12px;border:1px solid #f5c2c0;background:#fdecea;border-radius:10px;color:#922">' +
       '<b>🔍 Потрібно звірити (' + ver.length + ')</b> — рахунок цим дітям не піде, доки цифри не зійдуться з Payment:' +
@@ -1817,8 +1815,7 @@ function invPrecheckRender(){
     var s = it.study, e = it.extras, out = '', nm = '<b>' + escapeHtml(it.name) + '</b><div class="mon">' + escapeHtml(it.group || '') + (it.payName ? ' · у Payment: ' + escapeHtml(it.payName) : '') + '</div>';
     var en = it.entry ? fmtUah(it.entry.debt) + ' ₴ <span class="mon">(' + fmtUah(it.entry.paid) + ' / ' + fmtUah(it.entry.fee) + ')</span>' : '—';
     var sp = it.suspect ? it.suspect.map(function(x){ return '🔍 ' + escapeHtml(x.kind) + ': сплачено наперед ' + fmtUah(x.prepaid) + ', а бюджет не обнулено'; }).join('<br>') : '';
-    var rvw = (it.review && it.review.length && !(c && c.valid)) ? '<span style="color:#b45309;font-weight:700">⏸ чекає підтвердження фінансиста</span><br>' + it.review.map(escapeHtml).join('<br>') : '';   // v7.629
-    var st = (it.block && it.block.length) ? '<span style="color:#c0392b;font-weight:700">⛔ не надсилається</span>' : (rvw || sp || '⚠️');
+    var st = (it.block && it.block.length) ? '<span style="color:#c0392b;font-weight:700">⛔ не надсилається</span>' : (sp || 'ℹ️');   // v7.635: без «чекає підтвердження»
     out += '<tr><td>' + nm + '</td><td>навчання</td><td class="n">' + fmtUah(s.budget) + '</td><td class="n"><b>' + fmtUah(s.due) + '</b></td><td>' + dbt(s.debt) + '</td><td>' + en + '</td><td>' + st + '</td></tr>';
     if (e.budget || e.debt || e.due) out += '<tr><td></td><td>допи</td><td class="n">' + fmtUah(e.budget) + '</td><td class="n"><b>' + fmtUah(e.due) + '</b></td><td>' + dbt(e.debt) + '</td><td></td><td></td></tr>';
     return out;
@@ -1869,7 +1866,7 @@ async function invPrecheckGate(){
     invPrecheckRender();
     try { $('invChk').scrollIntoView({behavior: 'smooth', block: 'start'}); } catch(_s){}
   }
-  if (warn && r.needsReview) showToast('⚠️ ' + warn + ' дітей з боргом / переплатою / коригуванням — список піде фінансисту на перевірку', 'info', 6000);
+  // v7.635: підтвердження фінансиста прибрано — без підказки «піде фінансисту»
   if (bl.length) showToast('⛔ Без рахунку в розсилці — 🔍 потрібно звірити: ' + bl.join(', '), 'err', 8000);
   return {skip: bl, warn: warn, review: !!r.needsReview};
 }
@@ -1913,7 +1910,7 @@ async function invBulkSend(){
   if (!confirm('Надіслати рахунки ' + targets.length + ' батькам?' +
       (noEmailCnt ? ('\n(' + noEmailCnt + ' без email — пропустимо)') : '') +
       (gate.skip.length ? ('\n⛔ Без рахунку (🔍 потрібно звірити): ' + gate.skip.join(', ')) : '') +
-      ((gate.warn && gate.review) ? ('\n⚠️ ' + gate.warn + ' дітей з боргом / переплатою / коригуванням — список піде фінансисту на перевірку') : ''))) return;
+      '')) return;   // v7.635
 
   var bulkBtn = $('invBulkBtn');
   if (bulkBtn) bulkBtn.disabled = true;

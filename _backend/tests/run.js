@@ -43,7 +43,7 @@ const env = {
     computeDigest: (_a, s) => Array.from(crypto.createHash('md5').update(String(s), 'utf8').digest()).map((b) => (b > 127 ? b - 256 : b))},
 };
 const code = [varLine('MONTHS_CAL'), varLine('PROMO_FORMULA_RE'),
-  ...['_invR2','_prevYM','_invCellErr','_invPrecheckBlock','_invPrecheckItems','_invPrecheckHash','_vacCellPlan'].concat(src.indexOf('\nfunction _invReviewReasons(') >= 0 ? ['_invReviewReasons','_fmtUahSrv'] : [])
+  ...['_invR2','_prevYM','_invCellErr','_invPrecheckBlock','_invPrecheckItems','_invPrecheckHash','_vacCellPlan']
      .concat(src.indexOf('\nfunction _dopSubPlan(') >= 0 ? ['_dopSubPlan'] : []).map(fn)
      .concat(src.indexOf('\nfunction _predGroupAllowed(') >= 0
        ? [varLine('PRED_GROUP_TYPES'), varBlock('_GT_TRANSLIT'), varLine('_GT_BABY')]
@@ -375,8 +375,8 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
 
 // v7.629: рахунки — залишок минулого місяця, «борг» лише справжній, перевірка перед розсилкою (імена вигадані)
 if (src.indexOf('\nfunction _invCarryCalc(') >= 0){
-  const W = new Function(['_invR2','_fmtUahSrv'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc','_invStudyLines','_invReviewReasons']).map(fn).join('\n') +
-    '\nreturn {_invCarryCalc, _invStudyLines, _invReviewReasons, _invFormulaAddends: (typeof _invFormulaAddends === "function" ? _invFormulaAddends : null)};')();
+  const W = new Function(['_invR2','_fmtUahSrv'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc','_invStudyLines']).map(fn).join('\n') +
+    '\nreturn {_invCarryCalc, _invStudyLines, _invFormulaAddends: (typeof _invFormulaAddends === "function" ? _invFormulaAddends : null)};')();
   if (W._invFormulaAddends){
     const kid = {bs: 21500, fs: 0, be: 370, fe: 0, overN: 0, overD: 0};
     check('рахунки v7.630: без задвоєння', 'борг уже доданком у формулі бюджету — не додаємо; переплата «=18750-18750» — не додаємо; місяць закрито (бюджет = факт) — 0; строк оплати не минув — борг не додаємо, переплату — так',
@@ -405,16 +405,6 @@ if (src.indexOf('\nfunction _invCarryCalc(') >= 0){
     {price: ['Оплата за навчання 18000', '= 18000'], prepaid: ['Оплата за навчання 18750', 'Переплата попередніх місяців -18750', '= 0'],
      debt: ['Оплата за навчання 21500', 'Борг за листопад 21500', '= 43000'], corr: ['Оплата за навчання 18000', 'Коригування суми за грудень (Payment) -4500', '= 13500'],
      disc: ['Оплата за навчання 21500', 'Знижка: брат/сестра -648', '= 20852'], part: [0, 7000], noDebtLabel: true});
-  const base = {studyBudget: 20000, prevStudyBudget: 20000, monthlyFee: 20000, carryStudy: 0, carryExtras: 0};
-  const rv = (x) => W._invReviewReasons(Object.assign({}, base, x));
-  check('рахунки v7.629: на підтвердження CFO', 'борг / переплата, яких немає в бюджеті; бюджет 0; зміна > 30% без знижки; розірваний договір; звичайний — ні',
-    {ok: rv({}), carry: rv({carryStudy: -18750, carryExtras: 400}), zero: rv({studyBudget: 0}), covered: rv({studyBudget: 0, prepayCovered: 'покрито'}),
-     jump: rv({studyBudget: 11900, prevStudyBudget: 23800}), jumpDisc: rv({studyBudget: 11900, prevStudyBudget: 23800, studyDiscSum: 11900}), term: rv({terminated: true, studyBudget: 0})},
-    {ok: [], carry: ['переплата за навчання з минулих місяців 18 750 грн — у бюджеті місяця немає', 'борг за допи з минулих місяців 400 грн — у бюджеті місяця немає'],
-     zero: ['бюджет навчання 0 / порожній'], covered: [], jump: ['сума навчання 23 800 → 11 900 грн (зміна понад 30% без знижки)'], jumpDisc: [], term: ['розірваний договір']});
-  const it = F._invPrecheckItems([{name: 'Дитина Б', group: 'G', studyBudget: 20000, paymentSum: 1250, prevStudyBudget: 20000, monthlyFee: 20000, carryStudy: -18750, carryExtras: 0, extrasPayment: 0, extrasBreakdownSum: 0, extrasOnlySum: 0}]);
-  check('рахунки v7.629: список перевірки', 'дитина з переплатою минулого місяця — у списку з причиною; до сплати = бюджет + залишок',
-    {n: it.length, review: it[0] && it[0].review, due: it[0] && it[0].study.due}, {n: 1, review: ['переплата за навчання з минулих місяців 18 750 грн — у бюджеті місяця немає'], due: 1250});
 }
 
 // v7.631: ліди — @username автора не в коментар і не в телефон; формат телефону з «00»
@@ -443,16 +433,20 @@ if (src.indexOf('\nfunction _tgStartLog(') >= 0){
     {report: true, test: true, draft: true});
 }
 
-// v7.634: закрита локація; зміна > 30% — не підозра при поверненні до звичайної ціни; залишок < 10 ₴ — не рахуємо (імена вигадані)
-if (src.indexOf('\nvar CLOSED_LOCS') >= 0){
-  const Z = new Function([varLine('CLOSED_LOCS')].concat(['_locClosed','_invR2','_fmtUahSrv','_invReviewReasons'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc']).map(fn)).join('\n') +
-    '\nreturn {_locClosed, _invReviewReasons, _invCarryCalc};')();
-  const base = {studyBudget: 25500, prevStudyBudget: 19125, monthlyFee: 25500, studyNet: 25500, carryStudy: 0, carryExtras: 0};
-  check('рахунки v7.634: закрита локація і правила перевірки', 'Борщагівка — закрита; 19 125 → 25 500 = повернення до ціни — не підозра; 28 590 → 17 000 при ціні 17 000 — теж; 14 720 → 7 190 — підозра; залишок 1 ₴ — 0',
-    {closed: [Z._locClosed('Борщагівка'), Z._locClosed('Позняки')], back: Z._invReviewReasons(base), back2: Z._invReviewReasons(Object.assign({}, base, {studyBudget: 17000, prevStudyBudget: 28590, monthlyFee: 17000, studyNet: 17000})),
-     drop: Z._invReviewReasons(Object.assign({}, base, {studyBudget: 7190, prevStudyBudget: 14720, monthlyFee: 17000, studyNet: 17000})).length,
-     tiny: Z._invCarryCalc({bs: 4000, fs: 3999, be: 0, fe: 0}, false, {debtDue: true})},
-    {closed: [true, false], back: [], back2: [], drop: 1, tiny: {n: 0, d: 0}});
+// v7.635: закрита локація; залишок < 10 ₴ — 0; «бюджет 0» — не для сплачених наперед (імена вигадані)
+if (src.indexOf('\nfunction _invBudget0(') >= 0){
+  const Z = new Function([varLine('CLOSED_LOCS')].concat(['_locClosed','_invR2','_invBudget0'].concat(src.indexOf('\nfunction _invFormulaAddends(') >= 0 ? ['_invFormulaAddends'] : []).concat(['_invCarryCalc']).map(fn)).join('\n') +
+    '\nreturn {_locClosed, _invBudget0, _invCarryCalc};')();
+  const k = {monthlyFee: 25500, studyBudget: 0, prepaid: {over: 0, maxN: 25500}};
+  check('рахунки v7.635: закрита локація, бюджет 0, дрібний залишок', 'Борщагівка закрита; бюджет 0 без передоплати — повідомлення; річна передоплата (бюджет місяця 207 460) або переплата — ні; розірваний / «лише допи» / без ціни — ні; залишок 1 ₴ — 0',
+    {closed: [Z._locClosed('Борщагівка'), Z._locClosed('Позняки')], plain: Z._invBudget0(k), yearly: Z._invBudget0(Object.assign({}, k, {prepaid: {over: 0, maxN: 207460}})),
+     over: Z._invBudget0(Object.assign({}, k, {prepaid: {over: 49875, maxN: 0}})), term: Z._invBudget0(Object.assign({}, k, {terminated: true})), dop: Z._invBudget0(Object.assign({}, k, {dopOnly: true})),
+     nofee: Z._invBudget0(Object.assign({}, k, {monthlyFee: 0})), has: Z._invBudget0(Object.assign({}, k, {studyBudget: 25500})), tiny: Z._invCarryCalc({bs: 4000, fs: 3999, be: 0, fe: 0}, false, {debtDue: true})},
+    {closed: [true, false], plain: true, yearly: false, over: false, term: false, dop: false, nofee: false, has: false, tiny: {n: 0, d: 0}});
+  const g = fn('_invBulkGuard');
+  check('рахунки v7.635: без підтверджень CFO', 'перевірка не тримає рахунки на підтвердження і не пише CFO; бюджет 0 — директорці в групу «Банк»',
+    {noReview: !/PRECHECK_REVIEW|_invReviewNotify|_invPrecheckMarkPending\(pc/.test(src.replace(/function _invPrecheckMarkPending[\s\S]*?\n\}/, '')), notify: /_invBudget0Notify\(/.test(g), group: /_bankSend\(loc, _htmlEsc\(n\) \+ ': бюджет '/.test(fn('_invBudget0Notify'))},
+    {noReview: true, notify: true, group: true});
 }
 
 // v7.547: тестовий режим групи «Банк» і зведення відгуків
