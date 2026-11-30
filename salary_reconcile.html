@@ -41,6 +41,8 @@
 })();
 </script>
 <script defer src="pdf.min.js"></script>
+<script defer src="xlsx.full.min.js"></script>   <!-- v7.626 «⬇️ Excel» (SheetJS з репозиторію) -->
+<script defer src="xlsx_export.js?v=7.626"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{--green:#27ae60;--green2:#2ecc71;--blue:#2980b9;--red:#c0392b;--orange:#e67e22;--dark:#1a2332;--dark2:#2c3e50;
@@ -433,6 +435,7 @@ td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <div id="parsedTbl"></div>
   <div class="row" style="margin-top:12px">
     <button class="btn" id="btnPreview" onclick="doPreview()">🔍 Звірити зі співробітниками</button>
+    <button class="btn gray" onclick="srExcel()">⬇️ Excel</button>
   </div>
 </div>
 
@@ -443,6 +446,7 @@ td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   <div class="row" style="margin-top:12px">
     <button class="btn green" id="btnApply" onclick="doApply()">✅ Застосувати (записати у Факт)</button>
     <button class="btn gray" onclick="location.reload()">Скасувати</button>
+    <button class="btn gray" onclick="srExcel()">⬇️ Excel</button>
   </div>
   <div class="hint">Факт += округлена сума (вгору). Готівку не чіпає. Повторний PDF з тим самим № відомості не подвоїть.</div>
 </div>
@@ -1127,6 +1131,68 @@ function renderApplyResult(j, isFollow){
   $('result').innerHTML = html;
   $('result').scrollIntoView({behavior:'smooth'});
   toast(need.length ? ('Записано, але '+need.length+' без Salary-рядка') : 'Готово');
+}
+
+// ── v7.626 «⬇️ Excel»: те, що на екрані (результат звірки, а до нього — розпізнане з PDF) ──
+// Кожен рядок таблиці — рядок Excel. Кілька локацій (або «усі») — аркуш на локацію + «Разом».
+var SR_MN = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+function srStatusText(r){
+  var mp = r.mapped ? ' · запамʼятано' : '';
+  if (r.status==='ipn-match') return 'по ІПН' + mp;
+  if (r.status==='name-match') return (r.via==='surname' ? 'по прізвищу' : 'по ПІБ') + mp;
+  if (r.status==='ambiguous') return 'тезки';
+  if (r.status==='no-salary-row') return (r.via==='similar' && r.emp ? 'схоже ('+Math.round((r.score||0)*100)+'%) · ' : '') + 'нема Salary-рядка';
+  if (r.status==='similar') return r.emp ? 'схоже ('+Math.round((r.score||0)*100)+'%)' : 'схожі: '+(r.candidates||[]).length+' — обрати';
+  return 'не знайдено';
+}
+function srPicked(cls, i){
+  var el = document.querySelector('select.'+cls+'[data-i="'+i+'"]');
+  return (el && el.value && el.selectedIndex >= 0) ? el.options[el.selectedIndex].text.replace(/^🔍\s*/, '').replace(/\s*\(\d+%\)$/, '') : '';
+}
+function srExcel(){
+  if (typeof XLSX === 'undefined' || !window.MkXlsx){ toast('❌ Бібліотека Excel ще вантажиться — спробуй за секунду'); return; }
+  if (!PARSED.length){ toast('Нема що вивантажувати — спершу завантаж PDF'); return; }
+  var loc = $('locSel').value || '';
+  var month = Number(($('cashMonth')||{}).value) || (new Date().getMonth()+1), year = new Date().getFullYear();
+  var showPrev = PREVIEW && PREVIEW.rows && !$('previewCard').classList.contains('hidden');
+  var header, money, rows = [];
+  if (showPrev){
+    header = ['№','ПІБ (файл)','ІПН','Локація','Статус','Співробітник','Посада','Salary-рядок','Сума (файл)','Сума вгору','Збір ІПН','Коментар'];
+    money = [8, 9];
+    PREVIEW.rows.forEach(function(r, i){
+      var p = PARSED[i] || {}, amt = Number(p.amount != null ? p.amount : r.amount) || 0;
+      var emp = r.emp ? ((r.emp.last||'')+' '+(r.emp.first||'')).trim() : '';
+      var pick = srPicked('empSel', i), sal = r.salaryRow ? r.salaryRow.raw : srPicked('salSel', i);
+      if (pick && r.status==='similar') emp = pick + ' (обрано)';
+      else if (!emp && pick) emp = pick + ' (обрано)';
+      var zb = []; if (r.ipnWillAdd) zb.push('+ІПН'); if (r.ipnInCard) zb.push('ІПН вже є');
+      rows.push({loc: r.loc || loc, cells: [i+1, r.name || p.name || '', p.ipn || r.ipn || '', r.loc || loc, srStatusText(r), emp,
+        r.emp ? (r.emp.pos||'') : '', sal || '', amt, Math.ceil(amt), zb.join(', '), r.note || '']});
+    });
+  } else {
+    header = ['№','ПІБ','ІПН','Локація','Сума (файл)','Сума вгору'];
+    money = [4, 5];
+    PARSED.forEach(function(p, i){ var amt = Number(p.amount)||0; rows.push({loc: p.loc || loc, cells: [i+1, p.name, p.ipn, p.loc || loc, amt, Math.ceil(amt)]}); });
+  }
+  var iAmt = money[0], iUp = money[1], byLoc = {}, order = [];
+  rows.forEach(function(r){ var k = r.loc || '—'; if (!byLoc[k]){ byLoc[k] = []; order.push(k); } byLoc[k].push(r.cells); });
+  var sheets;
+  if (loc && order.length === 1){
+    sheets = [{name: loc, header: header, rows: byLoc[order[0]], money: money}];
+  } else {
+    sheets = order.map(function(k){ return {name: k, header: header, rows: byLoc[k].map(function(c, j){ c = c.slice(); c[0] = j+1; return c; }), money: money}; });
+    var tot = [0, 0, 0];
+    var sum = order.map(function(k){
+      var a = 0, u = 0; byLoc[k].forEach(function(c){ a += Number(c[iAmt])||0; u += Number(c[iUp])||0; });
+      tot[0] += byLoc[k].length; tot[1] += a; tot[2] += u;
+      return [k, byLoc[k].length, Math.round(a*100)/100, u];
+    });
+    sum.push(['Разом', tot[0], Math.round(tot[1]*100)/100, tot[2]]);
+    sheets.push({name: 'Разом', header: ['Локація','Рядків','Сума (файл)','Сума вгору'], rows: sum, money: [2, 3]});
+  }
+  var fname = 'Звірка_ЗП_' + MkXlsx.fileSafe(loc || 'усі') + '_' + SR_MN[month-1] + '_' + year + '.xlsx';
+  try { MkXlsx.download(sheets, fname); toast('⬇️ ' + fname); }
+  catch(e){ toast('❌ Excel: ' + (e && e.message || e)); }
 }
 
 // Дозапис рядків need-salary-row: шлемо лише їх з обраним salaryRowNum (+ empRowNum з LAST_ITEMS).
