@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.624
+// m.kids CRM — Google Apps Script v7.625
+// v7.625: payCellHistory — значення клітинки Payment за версіями файлу (хто зберіг версію), лише читання
 // v7.624: знак знижки відсутності — N+1 заморожується лише при першому записі (база не роздувається «ціна + знижка»), «+D» поверх «−D» у формулі показується як ЗНАК; fixDiscountSign у журналі правок захищає від повторного запису
 // v7.623: тижневий звіт власнику — новий формат (підсумок · локації · проблеми · джерела · відмови, відмінки, без тестових лідів), ownerReportDraft; локація з іншим апострофом («Карʼєрна») розпізнається
 // v7.622: бот лідів — повторне звернення з тим самим номером (лід не закритий) не створює нову картку, а пише «🔁 повторне звернення» в наявну; leadMerge — злиття дубль-ліда; нечіткий пошук локації («оолосієво» → Голосієво); Польща — вибір рядка для витрати: лише рядки контрагентів OPEX з блоку, усі підряд, зі статтею
@@ -10358,7 +10359,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.624', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.625', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10481,6 +10482,7 @@ function doGet(e) {
     else if (action === 'dryRunBlankBlocks')          result = dryRunBlankBlocks(e.parameter || {});                    // v7.209 read-only: що змінить «порожній рядок закриває блок»
     else if (action === 'dryRunPayFilters')           result = dryRunPayFilters(e.parameter || {});                     // v7.217 read-only: що відсіють фільтри службових рядків
     else if (action === 'dryRunUndoMoveBlock')        result = dryRunUndoMoveBlock(e.parameter || {});                  // v7.297 read-only: що повернеться з блоку «Вибули» і куди
+    else if (action === 'payCellHistory')             result = payCellHistory(e.parameter || {});                       // v7.625 read-only: значення клітинки Payment за версіями файлу
     else if (action === 'getLocSheetFormulas')        result = getLocSheetFormulas(e.parameter || {});                  // v7.300 read-only: формули вкладки CF/PL файлу локації
     else if (action === 'dryRunNamelessRows')         result = dryRunNamelessRows(e.parameter || {});                   // v7.302 read-only: безіменні рядки з грошима у Payment
     else if (action === 'dryRunNameFold')             result = dryRunNameFold(e.parameter || {});                       // v7.220 read-only: які картки склеїть зведення лапок
@@ -48403,6 +48405,35 @@ function _fxSnapDiff(a, b){
     }
   });
   return d;
+}
+
+// v7.625: ІСТОРІЯ КЛІТИНКИ Payment за версіями файлу (лише читання). GET ?action=payCellHistory&loc=&a1=BD21&from=2026-11-03&to=2026-11-25[&max=40]
+//   Для кожної версії Drive у вікні — значення клітинки (CSV-експорт аркуша цієї версії) і хто зберіг версію; рядки, де значення змінилось.
+//   Увага: «Ira Melnichenko» — і людина, і скрипт (бекенд працює від її облікового запису).
+function payCellHistory(p){
+  p = p || {};
+  var loc = String(p.loc || '').trim(), a1 = String(p.a1 || '').trim().toUpperCase(), from = String(p.from || ''), to = String(p.to || '9999'), max = Math.min(Number(p.max) || 40, 80);
+  var m = /^([A-Z]+)(\d+)$/.exec(a1); if (!loc || !m) return {ok:false, error:'loc і a1 (напр. BD21) обовʼязкові'};
+  try {
+    var reg = _getLocationPaymentRegistry(loc); if (!reg || !reg.sheetId) return {ok:false, error:'локацію не знайдено'};
+    var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0], tok = ScriptApp.getOAuthToken(), revs = [], pt = '';
+    do {
+      var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + ss.getId() + '/revisions?pageSize=200&fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName))' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+      if (r.getResponseCode() !== 200) return {ok:false, error:'Drive HTTP ' + r.getResponseCode()};
+      var j = JSON.parse(r.getContentText()); pt = j.nextPageToken || '';
+      (j.revisions || []).forEach(function(x){ var t = String(x.modifiedTime || ''); if (t >= from && t <= to) revs.push({id:x.id, time:t, who:(x.lastModifyingUser || {}).displayName || ''}); });
+    } while (pt);
+    revs.sort(function(a, b){ return a.time.localeCompare(b.time); });
+    var col = 0; for (var i = 0; i < m[1].length; i++) col = col * 26 + (m[1].charCodeAt(i) - 64);
+    var row = Number(m[2]), out = [], prev = null, t0 = Date.now();
+    for (var k = 0; k < revs.length && out.length < max; k++){
+      if (Date.now() - t0 > 270000){ out.push({stop:'ліміт часу', at:revs[k].time}); break; }
+      var ex = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=csv&gid=' + sh.getSheetId() + '&range=' + a1 + '&revision=' + encodeURIComponent(revs[k].id), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+      var v = ex.getResponseCode() === 200 ? String((Utilities.parseCsv(ex.getContentText())[0] || [''])[0]) : ('HTTP ' + ex.getResponseCode());
+      out.push({rev:revs[k].id, time:revs[k].time, who:revs[k].who, value:v, changed:(prev !== null && v !== prev)}); prev = v;
+    }
+    return {ok:true, loc:loc, a1:a1, revisions:revs.length, rows:out};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 // v7.580: формули аркуша з версії файлу до моменту before (Drive revisions + експорт xlsx цієї версії).
 // → {sheet, revTime, f:{'AC4':'167228.48-11200'}, a:{4:'ОРЕНДА'}} — f англійською (крапка), a — текст колонки A.
