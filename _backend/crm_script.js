@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.617
+// m.kids CRM — Google Apps Script v7.618
+// v7.618: Польща OPEX — прив'язки рядків лише за назвою (PL_REDIRECT / PL_FIXED / пам'ять рішень), новий контрагент з грудня → новий рядок у кінці діапазону статті схожих платежів з розширенням формули (Lublin одразу, інші — план до підтвердження CFO), номери в журналах зсуваються
 // v7.617: бот лідів — текст у групі: відповідь на картку і ≥ 9 цифр мають пріоритет над очікуваним введенням (Тест4 більше не губиться), очікування 3 хв; швидкодія натиску (answerCallbackQuery першим, без ScriptLock у дедупі апдейтів, шапка/формат «Ліди_Бот» раз на 6 год, директори з CacheService, лише рядок ліда через TextFinder, дзеркало після відповіді); відмова «інше» — свій текст причини; причина відмови на картці; ручне введення дати екскурсії/передзвону знову ставить статус (баг коментаря v7.616)
 // v7.616: бот лідів за аудитом — дати екскурсій/передзвонів з роком (старі «дд.мм»: −7 днів → наступний рік), «за 2 год» лише коли ≥ 2 год, tgSlaCheck під замком з перечитуванням рядка і лише полями нагадувань, лічильник LEADS_WAITING (0 — без читання таблиці), r1_sent_at/r2_sent_at, макс. час тригерів і час doPost вебхуків, tgWebhookInfo, «Передати мені» не закриває SLA, примітки ≤ 1/год, знімки дашборда рідше, тижневий звіт власнику — дія installOwnerReportTrigger + запасний шлях у tgDailyDigest
 // v7.615: статистика й воронка лідів — лише «Ліди_Бот» (без «Ліди_Історія»); імпорт історії з таблиці маркетолога вимкнено, id прибрано; тригер auditExportsNightly (лишився від v7.610) нічого не робить, поки звірку не ввімкнено, auditExportsSetup його прибирає
@@ -10114,7 +10115,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.617', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.618', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -48223,19 +48224,33 @@ var PL_AWZ_PEER = {PRUZSKOW:'KONSTANCIN'};
 var PL_FEDIR_RE = /KORNIIENKO|KORNIENKO|KORNIJENKO/;
 // v7.585 (рішення CFO 25.11, друге): PERSPICIO — окремий журнал; дублі рядків → один рядок; контрагенти без своєї назви в рядку
 var PL_PERSPICIO_RE = /PERSPICIO/;
-var PL_REDIRECT = {   // рядок-дубль → рядок, куди пишемо нові виплати
-  LUBLIN:{salary:{51:5}, payment:{70:48}, opex:{78:34, 76:62}},
-  KONSTANCIN:{salary:{38:30, 49:32}},
-  PRIMROSE:{payment:{73:36, 54:9}, opex:{151:147}},   // 54 «IZABELA THEN» — мама; дитина — 9 «Then Teodor»
-  PRUZSKOW:{payment:{94:13, 75:52, 80:62}}
+// v7.618 (рішення CFO 30.11): прив'язки ЛИШЕ за назвою рядка, не за номером — новий рядок контрагента зсуває номери нижче.
+//   PL_REDIRECT: рядок-дубль (назва from) → рядок, куди пишемо нові виплати (назва to); same — дубль з тією самою назвою → перший такий рядок.
+var PL_REDIRECT = {
+  LUBLIN:{salary:[{same:'KOLADA MAŁGORZATA'}], payment:[{from:'Klara Trzinka', to:'Klara Trzcinka'}],
+          opex:[{from:'SPRZEDAWCA WSPÓLNOTA MIESZKANIOWA', to:'WSPÓLNOTA MIESZKANIOWA'}, {from:'PRYZMAT SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ SPÓŁKAKOMANDYTOWA', to:'PRYZMAT SP Z O.O. SP.K.'}]},
+  KONSTANCIN:{salary:[{same:'SVITŁANA WINIARSKA (Константин)'}]},   // колишнє 49 → 32: рядок 49 без назви — прив'язку прибрано
+  PRIMROSE:{payment:[{same:'MIA GACA-KRĘPSKA'}, {from:'IZABELA THEN', to:'Then Teodor'}], opex:[{from:'WL*GOOGLE', to:'Google One'}]},   // IZABELA THEN — мама; дитина — Then Teodor
+  PRUZSKOW:{payment:[{from:'Kurowski Gabrie', to:'KUROWSKI GABRIEL (знайти)'}, {from:'Vasylchenko Yevheniia', to:'Vasylhenko Yevheniia'}, {from:'MURAT KOSEMEKAN', to:'MURAT KOSE MEKAN'}]}
 };
-var PL_FIXED = [   // контрагент → рядок (назва рядка його не містить або токен закороткий)
-  {loc:'LUBLIN', re:/\bARVAL\b/, kind:'salary', row:50, why:'Arval — FO (кредити Федора)'},
-  {loc:'LUBLIN', re:/^P ?4\b/, kind:'opex', row:40, why:'P4'},
-  {loc:'PRIMROSE', re:/^P ?4\b/, kind:'opex', row:39, why:'P4'},
-  {loc:'PRUZSKOW', re:/\bBIEDRONKA\b/, kind:'opex', row:48, why:'Biedronka'},
-  {loc:'PRUZSKOW', re:/^PEPCO\b/, kind:'opex', row:55, why:'PEPCO (будь-який магазин)'}   // v7.598: рядок 55 «PEPCO 1669 PRUSZKOW 2», блокади 26.11 — Grodzisk / Milanówek
+var PL_FIXED = [   // контрагент → рядок за НАЗВОЮ рядка (rowRe), не за номером
+  {loc:'LUBLIN', re:/\bARVAL\b/, kind:'salary', rowRe:/^FEDIR KORNIIENKO на 11/i, why:'Arval — FO (кредити Федора)'},
+  {loc:'LUBLIN', re:/^P ?4\b/, kind:'opex', rowRe:/^P ?4\b/i, why:'P4'},
+  {loc:'PRIMROSE', re:/^P ?4\b/, kind:'opex', rowRe:/^P ?4\b/i, why:'P4'},
+  {loc:'PRUZSKOW', re:/\bBIEDRONKA\b/, kind:'opex', rowRe:/^BIEDRONKA\b/i, why:'Biedronka'},
+  {loc:'PRUZSKOW', re:/^PEPCO\b/, kind:'opex', rowRe:/^PEPCO\b/i, why:'PEPCO (будь-який магазин)'}   // v7.598: рядок «PEPCO 1669 PRUSZKOW 2»
 ];
+// Мапа дублів шару: {kind:{рядок-дубль: рядок-ціль}} за назвами з PL_REDIRECT
+function _plRedirMap(L){
+  var out = {}, cfg = PL_REDIRECT[L.loc] || {}, f = function(x){ return _plFold(x); };
+  Object.keys(cfg).forEach(function(kind){ var rows = L[kind] || [], m = out[kind] = {};
+    cfg[kind].forEach(function(c){
+      if (c.same){ var hit = rows.filter(function(x){ return f(x.a) === f(c.same); }); hit.slice(1).forEach(function(x){ m[x.r] = hit[0].r; }); return; }
+      var to = rows.filter(function(x){ return f(x.a) === f(c.to); })[0]; if (!to) return;
+      rows.filter(function(x){ return f(x.a) === f(c.from); }).forEach(function(x){ m[x.r] = to.r; }); }); });
+  return out;
+}
+function _plFixedRow(L, fx){ var hit = (L[fx.kind] || []).filter(function(x){ return fx.rowRe.test(String(x.a || '').trim()); })[0]; return hit ? hit.r : 0; }
 // v7.592: відшкодування за чеки працівнику (рішення CFO): людина з Salary, не зарплата, не фірма, не рахунок за послуги з номером «1/09/2026»
 function _plIsReimb(pf, tf, raw){
   if (/WYNAGRO|CZYNSZ|NAJMU|PENSJ|ZALICZK/.test(tf)) return false;
@@ -48246,7 +48261,7 @@ function _plIsReimb(pf, tf, raw){
   if (/^\s*FAKTURA\W*NR\b/i.test(t) && t.indexOf('/') < 0) return true;              // «FAKTURA NR- 45284» — чек, не рахунок підрядника (N/MM/РРРР)
   return (t.match(/[A-ZĄĆĘŁŃÓŚŹŻ]{2,}[^;]{0,20}?\d+ ?,\d{2}\s*[;.]/gi) || []).length >= 2;   // «TEDI 76,00; PEPCO 6,00; …» — перелік покупок
 }
-function _plRedir(L, kind, row){ var m = ((PL_REDIRECT[L.loc] || {})[kind] || {}); return m[row] || row; }
+function _plRedir(L, kind, row){ var m = _plRedirMap(L)[kind] || {}; return m[row] || row; }   // v7.618: за назвами (без кешу — шар копіюють)
 function _plUniqRows(L, kind, hits){ var seen = {}, out = []; hits.forEach(function(x){ var r = _plRedir(L, kind, x.r); if (seen[r]) return; seen[r] = 1;
   out.push(r === x.r ? x : Object.assign({}, (L[kind] || []).filter(function(y){ return y.r === r; })[0] || {r:r, a:x.a, block:x.block, budget:x.budget}, {redir:x.r})); }); return out; }
 function _plPayerName(p){ return String(p || '').replace(/\s+(UL\.|AL\.|UL |\d).*$/i, '').trim(); }   // «MARLENA M JAROSZ-BILSKA BLUSZCZAŃSK A 14/47» → без адреси (наближено)
@@ -48415,7 +48430,7 @@ function _plRoute(op, L){
   var who = _plIsCardOp(type) ? _plMerchant(op.desc) : party;
   if (!_plFold(who)) return {kind:'decide', why:type + ': контрагента немає — ' + String(op.desc || '').slice(0, 120)};
   var wf = _plFold(who), fx0 = PL_FIXED.filter(function(x){ return x.loc === L.loc && x.re.test(wf); })[0];
-  if (fx0) return {kind:fx0.kind, row:fx0.row, why:fx0.why + (refund ? ' (повернення)' : '')};
+  if (fx0){ var fr0 = _plFixedRow(L, fx0); return fr0 ? {kind:fx0.kind, row:fr0, why:fx0.why + (refund ? ' (повернення)' : '')} : {kind:'decide', why:fx0.why + ': рядка з такою назвою у файлі немає'}; }   // v7.618: рядок за назвою
   var wt = _plTokens(who), wj = _plJoined(who);
   var sh = _plUniqRows(L, 'salary', (L.salary || []).filter(function(x){ return _plRowHit(x.a, wt, wj); }));
   // відшкодування працівнику (є в Salary) за чеки / фактури («ZWROT ZA FA», «ZWROT ZA ZAKUPY») — рядок OPEX «ZWROT ZA …», не зарплата
@@ -48613,9 +48628,28 @@ function _plLayout(f, loc, mon){
       if (/KAPITALIZACJA|KREDYT/i.test(a) && !L.loanRow) L.loanRow = r.r;
       if (/KAPITALIZACJA ODSETEK/i.test(a) && !L.interestRow) L.interestRow = r.r;
       if (/Płatność mobilna/i.test(a) && !L.mobileRow) L.mobileRow = r.r;
-      L.opex.push({r:r.r, a:a}); }); }
+      L.opex.push({r:r.r, a:a}); });
+    L.opexTotal = start; L.cats = _plCatsOf(O.t.rows, start, L.col.opex ? _plColL(L.col.opex) : '', mon);
+    L.opexEmpty = {}; L.opexLast = 0; O.t.rows.forEach(function(r){ if (String(r.a || '').trim() || r[mon + '_actual'] || r[mon + 'F_actual']) L.opexLast = Math.max(L.opexLast, r.r); else if (r.r > start) L.opexEmpty[r.r] = 1; }); }   // v7.618: порожні рядки блоку (і все нижче останнього заповненого)
   return L;
 }
+// v7.618: статті OPEX (рядки над TOTAL з формулою місяця) → [{r, name, norm, f, ranges:[[a,b]], singles:[рядок]}]
+function _plCatNorm(s){ return String(s || '').replace(/\(формула\)/ig, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+function _plCatsOf(rows, total, C, mon){
+  if (!C || !total) return [];
+  var out = [];
+  (rows || []).forEach(function(r){
+    if (r.r < 3 || r.r >= total) return;
+    var f = String(r[mon + 'F_actual'] || ''); if (!/^=/.test(f)) return;
+    var ranges = [], singles = [], reR = new RegExp(C + '(\\d+)\\s*:\\s*' + C + '(\\d+)', 'ig'), m;
+    while ((m = reR.exec(f))) ranges.push([+m[1], +m[2]]);
+    var rest = f.replace(reR, ' '), reS = new RegExp('(^|[^A-Z])' + C + '(\\d+)(?!\\d)', 'ig');
+    while ((m = reS.exec(rest))) singles.push(+m[2]);
+    out.push({r:r.r, name:String(r.a || '').trim(), norm:_plCatNorm(r.a), f:f, ranges:ranges, singles:singles});
+  });
+  return out;
+}
+function _plCatsOfRow(L, row){ return (L.cats || []).filter(function(c){ return c.singles.indexOf(row) >= 0 || c.ranges.some(function(g){ return row >= g[0] && row <= g[1]; }); }); }
 // Ключ операції (повторне завантаження тієї ж виписки не дублює)
 function _plOpKey(op){ return [String(op.acc || '').slice(-4), op.date, Math.round(Number(op.amount) * 100), Math.round(Number(op.saldo) * 100), _plTitle(op.desc).replace(/\s+/g, '').slice(0, 40)].join('|'); }
 // Контрагент для пам'яті вибору: магазин для карток, інакше ім'я без адреси
@@ -48675,6 +48709,43 @@ function _plHoldAdj(recs){
 // ═══ /v7.597 (чиста частина) ═══
 // Уся виписка → операції з клітинками. files: {loc: файл}; opt: {ledger:{key:1}, memory:{'loc|party':{kind,row}}, overrides:{key:{kind,row}}}
 // → [{key, op, acc, mon, status:'ok'|'decide'|'skip'|'dup'|'closed', why, journal, loan, cells:[{loc, kind, tab, row, a1, val, note}], cf:[{loc, row, a1, val, note}]}]
+// ═══ v7.618: НОВИЙ КОНТРАГЕНТ → НОВИЙ РЯДОК у кінці діапазону статті (рішення CFO 30.11; з грудня 2026) ═══
+//   Статтю визначають схожі платежі: той самий контрагент в інших локаціях (рядок з його назвою або пам'ять рішень) → стаття цього рядка там.
+//   Немає / кілька різних / у цьому файлі стаття — одна клітинка без діапазону / діапазон зачіпає іншу статтю → «вирішити вручну».
+//   Lublin — одразу; Pruszków, Konstancin, Primrose — спершу план, запис після підтвердження CFO (властивість PL_NEWROW_OK).
+var PL_NEWROW_FROM = '2026-12', PL_NEWROW_OK_PROP = 'PL_NEWROW_OK';
+function _plNewRowOk(loc){ if (loc === 'LUBLIN') return true; try { return !!(JSON.parse(PropertiesService.getScriptProperties().getProperty(PL_NEWROW_OK_PROP) || '{}')[loc]); } catch(e){ return false; } }
+// Стаття за схожими платежами: others — [{L (шар іншої локації), memName}] → {norms:[…], src:[…]}
+function _plGuessCat(who, others){
+  var wt = _plTokens(who), wj = _plJoined(who), norms = {}, src = [];
+  (others || []).forEach(function(o){
+    var L2 = o.L; if (!L2 || !L2.cats) return;
+    var rows = [];
+    if (o.memName) rows = (L2.opex || []).filter(function(x){ return _plFold(x.a) === _plFold(o.memName); });
+    if (!rows.length) rows = (L2.opex || []).filter(function(x){ return x.r > (L2.opexTotal || 0) && _plRowHit(x.a, wt, wj); });
+    if (rows.length !== 1) return;
+    _plCatsOfRow(L2, rows[0].r).forEach(function(c){ norms[c.norm] = c.name; src.push(L2.loc + ': «' + _plRowName(rows[0].a) + '» → ' + c.name); });
+  });
+  return {norms:Object.keys(norms), names:norms, src:src};
+}
+// План нового рядка в шарі L для статті norm → {plan} | {why}
+function _plNewRowPlan(L, norm, label){
+  var cat = (L.cats || []).filter(function(c){ return c.norm === norm; })[0];
+  if (!cat) return {why:'у файлі немає статті «' + norm + '»'};
+  if (!cat.ranges.length) return {why:'стаття «' + cat.name + '» — одна клітинка без діапазону (' + cat.f + ')'};
+  var g = cat.ranges.slice().sort(function(x, y){ return y[1] - x[1]; })[0];
+  // порожній рядок усередині діапазону після останнього заповненого — без вставки й без зміни формули (Lublin «other expenses» 91–100)
+  var isEmpty = function(q){ return !!(L.opexEmpty || {})[q] || q > (L.opexLast || 0); };
+  var lastFilled = g[0] - 1; for (var q = g[0]; q <= g[1]; q++) if (!isEmpty(q)) lastFilled = q;
+  if (lastFilled < g[1] && isEmpty(lastFilled + 1))
+    return {plan:{loc:L.loc, tab:L.tabs.opex, mon:L.mon, at:lastFilled + 1, insert:false, label:String(label || '').trim().slice(0, 120), cat:cat.name, catRow:cat.r, catA1:_plColL(L.col.opex) + cat.r, fBefore:cat.f, fAfter:cat.f}};
+  var at = g[1] + 1;
+  var clash = (L.cats || []).filter(function(c){ return c !== cat && c.ranges.some(function(h){ return h[0] <= g[1] && h[1] >= at; }); });
+  if (clash.length) return {why:'після рядка ' + g[1] + ' діапазон статті «' + clash[0].name + '» — новий рядок потрапив би у дві статті'};
+  var C = _plColL(L.col.opex), fAfter = cat.f.replace(new RegExp('(' + C + g[0] + '\\s*:\\s*' + C + ')' + g[1] + '(?!\\d)', 'i'), '$1' + at);
+  if (fAfter === cat.f) return {why:'не вдалось розширити формулу статті «' + cat.name + '»'};
+  return {plan:{loc:L.loc, tab:L.tabs.opex, mon:L.mon, at:at, insert:true, label:String(label || '').trim().slice(0, 120), cat:cat.name, catRow:cat.r, catA1:C + cat.r, fBefore:cat.f, fAfter:fAfter}};
+}
 function _plBuild(ops, files, opt){
   opt = opt || {}; var led = opt.ledger || {}, mem = opt.memory || {}, ovr = opt.overrides || {}, lays = {}, out = [];
   // v7.597: блокади — відкриті з журналу (opt.holds) і ті, що в цій самій виписці; проведена покупка закриває блокаду
@@ -48682,7 +48753,9 @@ function _plBuild(ops, files, opt){
   var holdsAll = (opt.holds || []).concat(batchH.filter(function(h){ return !led[h.key]; }));
   ops.forEach(function(op){ if (_plIsHold(op)) return; var m = _plHoldMatch(op, holdsAll, usedH); if (m){ usedH[m.hold.key] = 1; op._hm = m; } });
   var postedInBatch = {}; ops.forEach(function(op){ if (op._hm && op._hm.hold.batch) postedInBatch[op._hm.hold.key] = op; });
-  var lay = function(loc, mon){ var k = loc + '|' + mon; if (!(k in lays)){ lays[k] = files[loc] ? _plLayout(files[loc], loc, mon) : null; } return lays[k]; };
+  var lay = function(loc, mon){ var k = loc + '|' + mon; if (!(k in lays)){ if (!files[loc] && opt.load) { try { files[loc] = opt.load(loc); } catch(_lf){} }   // v7.618: інші локації — для статті нового контрагента
+    lays[k] = files[loc] ? _plLayout(files[loc], loc, mon) : null; } return lays[k]; };
+  var newRows = {};   // v7.618: loc|назва → план (той самий контрагент двічі у виписці — один рядок)
   var accLoc = function(op){ return PL_ACC4[String(op.acc || '').slice(-4)] || '?'; };
   // комісія «OPŁATA PRZELEW…» — до переказу, що йде у виписці одразу під нею (та сама дата, той самий рахунок)
   ops.forEach(function(op, i){ op._loc = accLoc(op); if (/^Opłata$/i.test(op.type) && /PRZELEW/i.test(op.desc)){
@@ -48714,8 +48787,28 @@ function _plBuild(ops, files, opt){
     if (op._feeOf){ r = Object.assign({}, r); delete r.split; delete r.loan; delete r.journal; }   // комісія — лише в рядок переказу
     var pk = _plPartyKey(op), o = ovr[it.key], m = mem[op._loc + '|' + pk];
     if (o){ r = {kind:o.kind, row:Number(o.row), why:'вибір вручну'}; it.picked = true; }
-    else if (m && (r.kind === 'decide' || /^контрагента немає|кілька рядків|рядок дитини не знайдено/.test(r.why || ''))){ r = {kind:m.kind, row:Number(m.row), why:'запам\'ятований вибір для «' + pk + '»'}; }
+    else if (m && (r.kind === 'decide' || /^контрагента немає|кілька рядків|рядок дитини не знайдено/.test(r.why || ''))){
+      // v7.618: запам'ятований рядок — за НАЗВОЮ (номер міг зсунутись від нового рядка контрагента); без назви — як раніше, за номером
+      var mr = m.name ? ((L[m.kind] || []).filter(function(x){ return _plFold(x.a) === _plFold(m.name); })[0] || {}).r : Number(m.row);
+      r = mr ? {kind:m.kind, row:mr, why:'запам\'ятований вибір для «' + pk + '»'} : {kind:'decide', why:'запам\'ятований рядок «' + m.name + '» у файлі не знайдено'}; }
+    // v7.618: новий контрагент (видаток) з грудня → новий рядок у статті схожих платежів
+    if (!o && r.kind === 'decide' && /^контрагента немає у файлі/.test(r.why || '') && Number(op.amount) < 0 && String(op.date).slice(0, 7) >= PL_NEWROW_FROM && !op._feeOf){
+      var who0 = _plIsCardOp(op.type) ? _plMerchant(op.desc) : (op.to || pk), nk = op._loc + '|' + _plFold(who0), plan = newRows[nk];
+      if (!plan){
+        var others = Object.keys(PL_FILES_26).filter(function(l){ return l !== op._loc; }).map(function(l){ var mm = mem[l + '|' + pk]; return {L:lay(l, it.mon), memName:mm && mm.kind === 'opex' ? mm.name : ''}; });
+        var gc = _plGuessCat(who0, others);
+        if (gc.norms.length !== 1) r.why += gc.norms.length ? ' · стаття незрозуміла: схожі платежі в різних статтях (' + gc.src.join('; ') + ')' : ' · стаття незрозуміла: схожих платежів в інших локаціях немає';
+        else { var np = _plNewRowPlan(L, gc.norms[0], who0);
+          if (np.why) r.why += ' · ' + np.why;
+          else { plan = np.plan; plan.src = gc.src; newRows[nk] = plan; } }
+      }
+      if (plan){
+        if (!_plNewRowOk(op._loc)){ r.why = 'новий контрагент «' + plan.label + '» → новий рядок ' + plan.at + ' у статті «' + plan.cat + '» (' + plan.src.join('; ') + ') — ПЛАН: запис після підтвердження CFO для ' + op._loc; it.newRowPlan = plan; }
+        else r = {kind:'opex', row:plan.at, newRow:plan, why:'новий контрагент → ' + (plan.insert === false ? 'порожній рядок ' : 'новий рядок ') + plan.at + ' у статті «' + plan.cat + '» (' + plan.src.join('; ') + ')'};
+      }
+    }
     it.why = r.why || ''; it.journal = r.journal || ''; it.loan = r.loan || ''; it.party = pk; it.route = r;
+    if (r.newRow) it.newRow = r.newRow;
     if (r.kind === 'skip'){ it.status = 'skip'; return; }
     if (r.kind === 'decide'){ it.status = 'decide'; return; }
     it.status = led[it.key] ? 'dup' : 'ok';
@@ -49052,7 +49145,7 @@ function _plHoldAdjOf(holds){
   return _plHoldAdj((holds || []).map(function(h){ var cf = h.posted && h.posted.fixed ? Number(h.posted.amount) : Number(h.amount);
     return {loc:h.loc, holdMon:_plMonOf(h.date), cfAmount:cf, postMon:h.posted ? _plMonOf(h.posted.date) : ''}; }));
 }
-function _plMemory(){ var m = {}; _plRows(PL_SH_MEM).forEach(function(r){ var l = String(r[0] || ''), p = String(r[1] || ''); if (l && p) m[l + '|' + p] = {kind:String(r[2]), row:Number(r[3])}; }); return m; }
+function _plMemory(){ var m = {}; _plRows(PL_SH_MEM).forEach(function(r){ var l = String(r[0] || ''), p = String(r[1] || ''); if (l && p) m[l + '|' + p] = {kind:String(r[2]), row:Number(r[3]), name:String(r[4] || '')}; }); return m; }   // v7.618: + назва рядка
 function _plNeed(ops){   // які файли й місяці читати
   var locs = {}, mons = {};
   ops.forEach(function(op){ var l = PL_ACC4[String(op.acc || '').slice(-4)]; if (!l || l === 'OVERHEAD') return; locs[l] = 1; if (PL_AWZ_PEER[l]) locs[PL_AWZ_PEER[l]] = 1; mons[_plMonOf(op.date)] = 1; });
@@ -49076,7 +49169,7 @@ function plPreview(p){
     _plLoadReg();
     var ops = _plCleanOps(p.ops); if (!ops.length) return {ok:false, error:'Бекенд не отримав жодної операції з датою (надіслано ' + ((p.ops || []).length) + '; перша: ' + JSON.stringify((p.ops || [])[0] || {}).slice(0, 160) + ')'};
     var need = _plNeed(ops), files = _plFiles(need.locs, need.mons), led = _plLedger();
-    var items = _plBuild(ops, files, {ledger:led.keys, memory:_plMemory(), overrides:p.overrides || {}, holds:led.open});
+    var items = _plBuild(ops, files, {ledger:led.keys, memory:_plMemory(), overrides:p.overrides || {}, holds:led.open, load:function(l){ return _plReadFile(PL_FILES_26[l], need.mons); }});   // v7.618: load — інші локації для статті нового контрагента
     var opts = {}; need.locs.forEach(function(l){ need.mons.forEach(function(m){ if (files[l]) opts[l + '|' + m] = _plRowOptions(_plLayout(files[l], l, m)); }); });
     return {ok:true, items:items.map(_plItemOut), options:opts, bank:_plBankByMonth(ops), holdIssues:_plHoldIssuesOf(items, led.open, p.periods)};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
@@ -49122,6 +49215,52 @@ function _plWriteCellsMap(C, ss, extra){
   return res;
 }
 // POST {action:'plApply', actorId, ops, overrides:{key:{kind,row}}, remember:[{loc, party, kind, row, name}], only:'LUBLIN', periods:{acc4:{from,to}}}
+// v7.618: вставити нові рядки контрагентів за планами з item.newRow. Повертає [{loc, tab, at, label, cat, before, after}]
+function _plApplyNewRows(items, ss, who, now){
+  var groups = {}, out = [], norm = function(x){ return String(x || '').replace(/\s+/g, '').toUpperCase(); };
+  items.forEach(function(it){ if (!it.newRow) return; var P = it.newRow, k = P.loc + '|' + P.tab + '|' + P.at + '|' + _plFold(P.label);
+    (groups[k] = groups[k] || {plan:P, items:[]}).items.push(it); });
+  Object.keys(groups).map(function(k){ return groups[k]; }).sort(function(a, b){ return b.plan.at - a.plan.at; }).forEach(function(g){
+    var P = g.plan, fail = function(why){ g.items.forEach(function(it){ it.status = 'decide'; it.why = 'новий рядок «' + P.label + '»: ' + why; }); };
+    if (!_plNewRowOk(P.loc)) return fail('план — потрібне підтвердження CFO для ' + P.loc);
+    if (String(P.mon) !== PL_MONS[Number(PL_NEWROW_FROM.slice(5)) - 1]) return fail('нові рядки — лише з грудня 2026');   // файл 2026: лише грудень
+    var sp = ss[P.loc] = ss[P.loc] || SpreadsheetApp.openById(PL_FILES_26[P.loc]), sh = sp.getSheetByName(P.tab); if (!sh) return fail('вкладки ' + P.tab + ' немає');
+    var cf = sh.getRange(P.catA1);
+    if (norm(cf.getFormula()) !== norm(P.fBefore)) return fail('формула статті «' + P.cat + '» змінилась (' + cf.getFormula() + ') — запусти ще раз');
+    if (P.insert === false){   // порожній рядок усередині діапазону статті — лише назва, формула та сама, номери не зсуваються
+      var lc = sh.getRange(P.at, 1); if (String(lc.getValue() || '').trim()) return fail('рядок ' + P.at + ' уже зайнято — запусти ще раз');
+      lc.setValue(P.label); SpreadsheetApp.flush();
+      _plSh(PL_SH_MEM).appendRow([P.loc, g.items[0].party, 'opex', P.at, P.label, who, now]);
+      out.push({loc:P.loc, tab:P.tab, at:P.at, label:P.label, cat:P.cat, catA1:P.catA1, before:P.fBefore, after:P.fAfter, inserted:false, src:P.src || []});
+      return;
+    }
+    sh.insertRowBefore(P.at); sh.getRange(P.at, 1).setValue(P.label);
+    cf = sh.getRange(P.catA1); cf.setFormula(P.fAfter); SpreadsheetApp.flush();
+    if (/^#/.test(String(cf.getDisplayValue() || ''))){ cf.setFormula(P.fBefore); sh.deleteRow(P.at); SpreadsheetApp.flush(); return fail('формула статті дала помилку — відкат'); }
+    // зсув номерів: інші клітинки плану цієї вкладки, журнал операцій, готівка, пам'ять
+    items.forEach(function(it){ var own = g.items.indexOf(it) >= 0;
+      it.cells.forEach(function(c){ if (c.loc === P.loc && c.tab === P.tab && c.row >= P.at && !(own && c.row === P.at)){ c.row++; c.a1 = String(c.a1).replace(/\d+$/, String(c.row)); } }); });
+    _plShiftRows(P.loc, P.tab, P.at);
+    var memSh = _plSh(PL_SH_MEM); memSh.appendRow([P.loc, g.items[0].party, 'opex', P.at, P.label, who, now]);
+    out.push({loc:P.loc, tab:P.tab, at:P.at, label:P.label, cat:P.cat, catA1:P.catA1, before:P.fBefore, after:P.fAfter, inserted:true, src:P.src || []});
+  });
+  return out;
+}
+// Після вставки рядка at у вкладку tab локації loc: номери рядків ≥ at у журналах системи +1 (у самих файлах Google зсуває формули сам)
+function _plShiftRows(loc, tab, at){
+  var ops = _plSh(PL_SH_OPS), n = ops.getLastRow();
+  if (n >= 2){ var rg = ops.getRange(2, 6, n - 1, 1), v = rg.getValues(), ch = false, pre = loc + '|' + tab + '|';
+    v.forEach(function(r){ var a; try { a = JSON.parse(String(r[0] || '[]')); } catch(e){ return; } var c2 = false;
+      a.forEach(function(c){ if (String(c.k || '').indexOf(pre) !== 0) return; var m = /^([A-Z]+)(\d+)$/.exec(String(c.k).slice(pre.length)); if (m && +m[2] >= at){ c.k = pre + m[1] + (+m[2] + 1); c2 = true; } });
+      if (c2){ r[0] = JSON.stringify(a); ch = true; } });
+    if (ch) rg.setValues(v); }
+  var mem = _plSh(PL_SH_MEM), mn = mem.getLastRow();
+  if (mn >= 2){ var mr = mem.getRange(2, 1, mn - 1, 4), mv = mr.getValues(), mc = false;
+    mv.forEach(function(r){ if (String(r[0]) === loc && String(r[2]) === 'opex' && Number(r[3]) >= at){ r[3] = Number(r[3]) + 1; mc = true; } }); if (mc) mr.setValues(mv); }
+  try { var cs = _plSh(PL_SH_CASH), cn = cs.getLastRow();
+    if (cn >= 2){ var cr = cs.getRange(2, 1, cn - 1, 6), cv = cr.getValues(), cc = false;
+      cv.forEach(function(r){ if (String(r[2]) === loc && String(r[4]) === tab && Number(r[5]) >= at){ r[5] = Number(r[5]) + 1; cc = true; } }); if (cc) cr.setValues(cv); } } catch(_c){}
+}
 function plApply(p){
   var a = _plCfo(p); if (!a) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return {ok:false, error:'Зайнято іншим записом — спробуй за хвилину'};
@@ -49135,15 +49274,19 @@ function plApply(p){
       var row = [m.loc, m.party, m.kind, Number(m.row), String(m.name || ''), who, now];
       if (i >= 0) memSh.getRange(i + 2, 1, 1, row.length).setValues([row]); else { memSh.appendRow(row); memRows.push(row); } });
     var ops = _plCleanOps(p.ops), need = _plNeed(ops), files = _plFiles(need.locs, need.mons), led = _plLedger();
-    var items = _plBuild(ops, files, {ledger:led.keys, memory:_plMemory(), overrides:p.overrides || {}, holds:led.open});
+    var items = _plBuild(ops, files, {ledger:led.keys, memory:_plMemory(), overrides:p.overrides || {}, holds:led.open, load:function(l){ return _plReadFile(PL_FILES_26[l], need.mons); }});
     var only = String(p.only || ''), mine = items.filter(function(it){ return it.status === 'ok' && (!only || it.acc === only); });
+    // v7.618: нові рядки контрагентів — вставка (знизу вгору) і розширення формули статті; потім номери рядків у плані, журналі й пам'яті зсуваються
+    var ss = {}, newRows = _plApplyNewRows(mine, ss, who, now);
+    if (newRows.length) led = _plLedger();
+    mine = mine.filter(function(it){ return it.status === 'ok'; });
     // частини клітинок: уже внесене (журнал операцій) + нове; PERSPICIO з MKIDS не вносимо
     var C0 = _plCellParts(mine, []), touched = {}; Object.keys(C0).forEach(function(k){ touched[k] = 1; });
     // v7.597: проведено іншою сумою — доданок блокади виходить із клітинки, замість нього доданок проведеної
     var fixOf = {}, drop = {}; mine.forEach(function(it){ if (!it.holdFix) return; fixOf[it.holdFix.key] = 1;
       it.holdFix.parts.forEach(function(c){ (drop[c.k] = drop[c.k] || []).push({val:Number(c.v), why:'блокада проведена іншою сумою'}); }); });
     var C = _plCellParts(mine, led.parts.filter(function(x){ return touched[x.cellKey] && !fixOf[x.key]; }));
-    var ss = {}, w = _plWriteCellsMap(C, ss, {drop:drop});
+    var w = _plWriteCellsMap(C, ss, {drop:drop});
     var bad = {}; w.unsafe.concat(w.failed).forEach(function(x){ bad[x.k] = x.why || x.err; });
     // журнал операцій: лише операції, всі клітинки яких записані
     var opsSh = _plSh(PL_SH_OPS), done = [], notDone = [];
@@ -49180,7 +49323,7 @@ function plApply(p){
         _plUpsertBank(l, mon, b, now); bank.push({loc:l, mon:mon, open:b.open, close:b.close, byDate:b.byDate, gap:b.gap}); });
     }
     return {ok:true, only:only, ops:mine.length, done:done.length, holdsClosed:posted.length + mine.filter(function(it){ return it.holdFix && done.indexOf(it) >= 0; }).length, dup:items.filter(function(it){ return it.status === 'dup' && (!only || it.acc === only); }).length,
-      cells:w.written.filter(function(x){ return !x.same; }).length, same:w.written.filter(function(x){ return x.same; }).length, unsafe:w.unsafe, failed:w.failed, notDone:notDone, bank:bank};
+      newRows:newRows, cells:w.written.filter(function(x){ return !x.same; }).length, same:w.written.filter(function(x){ return x.same; }).length, unsafe:w.unsafe, failed:w.failed, notDone:notDone, bank:bank};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
   finally { lock.releaseLock(); }
 }

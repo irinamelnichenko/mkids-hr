@@ -897,9 +897,9 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 {
   const vv = (n) => /var [A-Z0-9_]+ *=[\s\S]*?;\n/.exec(src.slice(src.indexOf('var ' + n + ' ')))[0];
   const names = ['_plFold', '_plTokens', '_plLev1', '_plTokHit', '_plRowName', '_plRowNames', '_plRowHit', '_plJoined', '_plMerchant', '_plTitle', '_plRoute', '_plZusPass',
-    '_plRedir', '_plIsReimb', '_plUniqRows', '_plKidFallback', '_plSplit', '_plBankEnds', '_plCfOpenPlan', '_plColNum', '_plPayerName', '_plCfRow', '_plBalFix', '_plParseF', '_plPlanCells', '_plNoteMerge', '_plEvalPlus',
+    '_plRedir', '_plRedirMap', '_plFixedRow', '_plCatsOf', '_plCatNorm', '_plCatsOfRow', '_plGuessCat', '_plNewRowPlan', '_plNewRowOk', '_plIsReimb', '_plUniqRows', '_plKidFallback', '_plSplit', '_plBankEnds', '_plCfOpenPlan', '_plColNum', '_plPayerName', '_plCfRow', '_plBalFix', '_plParseF', '_plPlanCells', '_plNoteMerge', '_plEvalPlus',
     '_plNum', '_plColL', '_plIsRef', '_plTab', '_plMonOf', '_plWritable', '_plLayout', '_plOpKey', '_plPartyKey', '_plDm', '_plNote', '_plBuild', '_plRowLabel', '_plRowOptions', '_plCellParts', '_plJournalRows', '_plCompare', '_plMoney2', '_plIsHold', '_plIsCardOp', '_plDayN', '_plCardOf', '_plMerchKey', '_plExecDate', '_plHoldRec', '_plHoldMatch'];
-  const X = new Function(['PL_ACC4', 'PL_STOP', 'PL_AWZ_PEER', 'PL_FEDIR_RE', 'PL_PERSPICIO_RE', 'PL_REDIRECT', 'PL_FIXED', 'PL_LOC4', 'PL_MONS', 'PL_WRITE_FROM', 'PL_CMP_CF'].map(vv).join('\n') + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')();
+  const X = new Function(['PL_ACC4', 'PL_STOP', 'PL_AWZ_PEER', 'PL_FEDIR_RE', 'PL_PERSPICIO_RE', 'PL_REDIRECT', 'PL_FIXED', 'PL_LOC4', 'PL_MONS', 'PL_WRITE_FROM', 'PL_CMP_CF', 'PL_NEWROW_FROM', 'PL_FILES_26'].map(vv).join('\n') + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')();
   const ck = (id, t, g, e) => check(id, t, {r: g}, {r: e});
   const L = {payment: [{r: 5, a: 'Miroslava Vinichenko', block: 'Misie'}, {r: 23, a: 'Daryna Rakitina', block: 'Tygryski'}, {r: 24, a: 'Myron Rakitin', block: 'Tygryski'}, {r: 19, a: 'Tygryski', block: ''},
       {r: 30, a: 'Szymkowiak Piotr', block: ''}, {r: 160, a: 'MAKOUSKI JAN / MAKOUSKI WLADIMIR', block: 'ZUS'}, {r: 46, a: 'Makouski Jan', block: ''},
@@ -1068,10 +1068,10 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 {
   const vv = (n) => /var [A-Z0-9_]+ *=[\s\S]*?;\n/.exec(src.slice(src.indexOf('var ' + n + ' ')))[0];
   const names = ['_plFold', '_plTokens', '_plLev1', '_plTokHit', '_plRowName', '_plRowNames', '_plRowHit', '_plJoined', '_plMerchant', '_plTitle', '_plRoute', '_plZusPass',
-    '_plRedir', '_plIsReimb', '_plUniqRows', '_plKidFallback', '_plSplit', '_plBankEnds', '_plColNum', '_plPayerName', '_plCfRow', '_plParseF', '_plPlanCells',
+    '_plRedir', '_plRedirMap', '_plFixedRow', '_plCatsOf', '_plCatNorm', '_plCatsOfRow', '_plGuessCat', '_plNewRowPlan', '_plNewRowOk', '_plIsReimb', '_plUniqRows', '_plKidFallback', '_plSplit', '_plBankEnds', '_plColNum', '_plPayerName', '_plCfRow', '_plParseF', '_plPlanCells',
     '_plNum', '_plColL', '_plIsRef', '_plTab', '_plMonOf', '_plWritable', '_plLayout', '_plOpKey', '_plPartyKey', '_plDm', '_plNote', '_plBuild', '_plRowLabel', '_plMoney2', '_plCellParts',
     '_plIsHold', '_plIsCardOp', '_plDayN', '_plCardOf', '_plMerchKey', '_plExecDate', '_plHoldRec', '_plHoldMatch', '_plHoldIssues', '_plHoldAdj', '_plLedgerFrom', '_plHoldAdjOf'];
-  const X = new Function(['PL_ACC4', 'PL_STOP', 'PL_AWZ_PEER', 'PL_FEDIR_RE', 'PL_PERSPICIO_RE', 'PL_REDIRECT', 'PL_FIXED', 'PL_MONS', 'PL_WRITE_FROM'].map(vv).join('\n') + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')();
+  const X = new Function(['PL_ACC4', 'PL_STOP', 'PL_AWZ_PEER', 'PL_FEDIR_RE', 'PL_PERSPICIO_RE', 'PL_REDIRECT', 'PL_FIXED', 'PL_MONS', 'PL_WRITE_FROM', 'PL_NEWROW_FROM', 'PL_FILES_26'].map(vv).join('\n') + names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')();
   const ck = (id, t, g, e) => check(id, t, {r: g}, {r: e});
   const ACC = '69102010970000720208524078';
   const FP = {tabs: {
@@ -1760,6 +1760,38 @@ if (src.indexOf('\nfunction _tgTextRoute(') >= 0){
   check('ліди: очікування — лише від тієї ж людини, 3 хв', 'ключ очікування — user_id того, хто натиснув; час — 180 с',
     {key: /'tgpend_'\+\(msg\.from&&msg\.from\.id\)/.test(wh), ttl: /\nvar TG_PEND_TTL_S = 180;/.test(src), put: /TG_PEND_TTL_S\)/.test(fn('_tgSetPending')), route: /_tgTextRoute\(/.test(wh)},
     {key: true, ttl: true, put: true, route: true});
+}
+
+// ── v7.618: Польща OPEX — прив'язки за назвою, нові рядки контрагентів (синтетичні дані) ──
+if (src.indexOf('\nfunction _plNewRowPlan(') >= 0){
+  const vb = (n) => { const i = src.indexOf('\nvar ' + n + ' '); let d = 0; for (let k = src.indexOf('=', i); k < src.length; k++){ const ch = src[k]; if (ch === '{' || ch === '[') d++; else if (ch === '}' || ch === ']') d--; else if (ch === ';' && d === 0) return src.slice(i, k + 1); } };
+  const NM = ['_plLayout', '_plTab', '_plNum', '_plIsRef', '_plColL', '_plCatsOf', '_plCatNorm', '_plCatsOfRow', '_plRedirMap', '_plRedir', '_plFold', '_plFixedRow', '_plGuessCat', '_plTokens', '_plJoined', '_plRowHit', '_plTokHit', '_plLev1', '_plRowName', '_plRowNames', '_plNewRowPlan'];
+  const P = new Function([vb('PL_STOP'), vb('PL_REDIRECT'), vb('PL_FIXED')].join('\n') + '\n' + NM.map(fn).join('\n') + ';return {' + NM.join(',') + '};')();
+  const mk = (rows) => ({tabs:{'OPEX 26':{months:{dec:{actual:24}}, rows:rows}, 'Salary 26':{months:{dec:{actual:24}}, rows:[{r:3, a:'FEDIR KORNIIENKO на 11 число'}, {r:5, a:'KOLADA MAŁGORZATA'}, {r:51, a:'KOLADA MAŁGORZATA'}]}}});
+  const rows = [{r:3, a:'Rent', decF_actual:'=sum(X32:X33)'}, {r:4, a:'utilities', decF_actual:'=sum(X34:X35)'}, {r:5, a:'Catering', decF_actual:'=X36'},
+    {r:8, a:'other expenses', decF_actual:'=sum(X37:X38)+sum(X40:X45)'}, {r:13, a:'RETURN', decF_actual:'=X39'}, {r:20, a:'TOTAL', decF_actual:'=SUM(X3:X19)'},
+    {r:32, a:'LANDLORD A'}, {r:33, a:'WSPÓLNOTA MIESZKANIOWA'}, {r:34, a:'PGE OBRÓT S.A.'}, {r:35, a:'P 4 sp. z o.o.'}, {r:36, a:'CATERER X'}, {r:37, a:'SHOP Y'}, {r:38, a:'SPRZEDAWCA WSPÓLNOTA MIESZKANIOWA'}, {r:39, a:'RETURN'}, {r:40, a:'SHOP Z'}, {r:41, a:''}];
+  const L = P._plLayout(mk(rows), 'LUBLIN', 'dec');
+  check('Польща: прив\'язки за назвою', 'дубль → рядок за назвою (не за номером); P4 / Arval — рядок за назвою; номерів у PL_REDIRECT / PL_FIXED немає',
+    {redir: P._plRedirMap(L), p4: P._plFixedRow(L, {kind:'opex', rowRe:/^P ?4\b/i}), arval: P._plFixedRow(L, {kind:'salary', rowRe:/^FEDIR KORNIIENKO на 11/i}),
+     noNums: !/row:\s*\d/.test(vb('PL_FIXED')) && !/\{\s*\d+\s*:/.test(vb('PL_REDIRECT'))},
+    {redir: {salary: {51: 5}, payment: {}, opex: {38: 33}}, p4: 35, arval: 3, noNums: true});
+  check('Польща: новий рядок у статті', 'утиліти 34–35 → вставка 36 і формула до 36; other має порожній рядок у діапазоні → без вставки; Catering — одна клітинка → вручну',
+    {util: (({at, insert, fAfter}) => ({at, insert, fAfter}))(P._plNewRowPlan(L, 'utilities', 'NEW').plan), other: (({at, insert}) => ({at, insert}))(P._plNewRowPlan(L, 'other expenses', 'NEW').plan),
+     cat: P._plNewRowPlan(L, 'catering', 'NEW').why},
+    {util: {at: 36, insert: true, fAfter: '=sum(X34:X36)'}, other: {at: 41, insert: false}, cat: 'стаття «Catering» — одна клітинка без діапазону (=X36)'});
+  const L2 = P._plLayout(mk(rows.map((r) => r.r === 8 ? Object.assign({}, r, {decF_actual: '=sum(X33:X38)+sum(X40:X45)'}) : r)), 'LUBLIN', 'dec');
+  check('Польща: новий рядок не в дві статті', 'якщо після діапазону статті йде рядок, який уже рахує інша стаття, — вручну',
+    {why: /дві статті/.test(P._plNewRowPlan(L2, 'rent', 'NEW').why || '')}, {why: true});
+  const O1 = P._plLayout(mk([{r:3, a:'utilities', decF_actual:'=sum(X32:X33)'}, {r:20, a:'TOTAL'}, {r:32, a:'PGE OBRÓT S.A.'}, {r:33, a:'ORANGE POLSKA'}]), 'KONSTANCIN', 'dec');
+  const O2 = P._plLayout(mk([{r:6, a:'service', decF_actual:'=sum(X32:X32)'}, {r:20, a:'TOTAL'}, {r:32, a:'ORANGE POLSKA SA'}]), 'PRIMROSE', 'dec');
+  check('Польща: стаття за схожими платежами', 'PGE — utilities в іншій локації; ORANGE у двох різних статтях → незрозуміло (вручну)',
+    {pge: P._plGuessCat('PGE OBRÓT S.A.', [{L: O1}]).norms, orange: P._plGuessCat('ORANGE POLSKA', [{L: O1}, {L: O2}]).norms.sort()},
+    {pge: ['utilities'], orange: ['service', 'utilities']});
+  const ap = fn('_plApplyNewRows');
+  check('Польща: запис нового рядка', 'лише грудень; Pruszków / Konstancin / Primrose — план до підтвердження CFO; вставка → номери в журналах зсуваються; порожній рядок — без вставки',
+    {dec: /нові рядки — лише з грудня 2026/.test(ap), ok: /_plNewRowOk\(P\.loc\)/.test(ap) && /loc === 'LUBLIN'/.test(fn('_plNewRowOk')), shift: /_plShiftRows\(P\.loc, P\.tab, P\.at\)/.test(ap), empty: /P\.insert === false/.test(ap),
+     check: /формула статті «' \+ P\.cat \+ '» змінилась/.test(ap)}, {dec: true, ok: true, shift: true, empty: true, check: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
