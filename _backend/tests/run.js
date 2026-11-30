@@ -1850,7 +1850,7 @@ if (src.indexOf('\nfunction _leadLocFuzzy(') >= 0){
     {repeat: true, merge: true});
   const rec = fs.readFileSync(path.join(__dirname, '..', '..', 'pl_reconcile.js'), 'utf8');
   check('Польща: вибір рядка для витрати', 'для витрати — лише рядки контрагентів OPEX (усі підряд, зі статтею); бекенд віддає opexBlock',
-    {front: /Number\(it\.amount\) < 0 && o\.opexBlock/.test(rec), back: /o\.opexBlock = /.test(fn('_plRowOptions')), allRows: /for \(var _q = _bs; _q <= _mx; _q\+\+\)/.test(fn('_plLayout'))}, {front: true, back: true, allRows: true});
+    {front: /Number\(it\.amount\) < 0 && o\.opexBlock/.test(rec) && /Salary — працівники/.test(rec) && rec.indexOf('OPEX — контрагенти') < rec.indexOf('Salary — працівники'), back: /o\.opexBlock = /.test(fn('_plRowOptions')), allRows: /for \(var _q = _bs; _q <= _mx; _q\+\+\)/.test(fn('_plLayout'))}, {front: true, back: true, allRows: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
