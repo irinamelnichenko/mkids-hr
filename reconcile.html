@@ -1397,7 +1397,8 @@ var _RC_STAT = {
   auto:  {icon:'🟢', cls:'green',  txt:'авто'},
   multi: {icon:'🟡', cls:'yellow', txt:'вибір'},
   none:  {icon:'🔴', cls:'red',    txt:'не знайдено'},
-  dup:   {icon:'⚪', cls:'gray',   txt:'дубль'}
+  dup:   {icon:'⚪', cls:'gray',   txt:'дубль'},
+  split: {icon:'➗', cls:'yellow', txt:'авто-розбиття'}   // v7.637
 };
 
 function rcMatrix(aoa){
@@ -1890,6 +1891,7 @@ async function rcPreviewAll(){
   $('rcWrap').innerHTML='<div class="inv-loading">⏳ Зіставлення платників з дітьми…</div>';
   // лишаємо лише parse-error плашки, ok-групи й офісні перебудовуємо
   RC.groups=RC.groups.filter(function(g){return !g.ok && !g.office && !g.service && !g.ibanErr && !g.otherLoc;});
+  RC.split={};   // v7.637: розбиття платежів — заново після кожного прев'ю
   // v7.405: ШВИДКО. (1) локації всіх рахунків — ОДНИМ запитом; рахунок поза «Реквізити_Локацій» на прев'ю
   //   не шлемо (сервер однаково відмовляв, але кожна відмова коштувала ~9 с). (2) Прев'ю решти — по 6 паралельно.
   //   (3) Обрано локацію — звіряємо лише її рахунки. Було: 63 рахунки × ~9 с ПО ЧЕРЗІ = ~10 хв на день виписки.
@@ -2008,8 +2010,12 @@ function rcRowsHtml(p, g){
     var isUO=(String(x.payerSurname||'').toLowerCase()==='уо')||/^\s*УО\b/.test(x.payerRaw||'');
     var hasCand=(x.candidates && x.candidates.length && x.candidates[0].row>=0) && !x.noRow;   // v7.593: дитина без рядка → вибір рядка
     var canManual=!isUO && !hasCand && x.status!=='auto' && x.status!=='multi' && x.status!=='dup' && (p.roster && p.roster.length);   // v7.376: дубль не пишемо
-    var writable=x.status!=='dup' && ((x.status==='auto' && x.candidates && x.candidates.length && x.candidates[0].row>=0) || (x.status==='multi') || isUO || canManual);
-    var chkDisabled=(x.status!=='auto' && !isUO);   // УО — увімкнено й позначено за умовч.
+    var spKey=_rcSpKey(g, x.i);
+    if(x.status==='split' && x.autoSplit && !RC.split[spKey])   // v7.637: авто-розбиття — частини вже заповнені, лише підтвердити галочкою
+      RC.split[spKey]={auto:true, parts:x.autoSplit.parts.map(function(pt){ return {row:pt.row, childName:pt.childName, amount:pt.amount, type:defType}; })};
+    var spSt=RC.split[spKey];
+    var writable=x.status!=='dup' && ((x.status==='auto' && x.candidates && x.candidates.length && x.candidates[0].row>=0) || (x.status==='multi') || isUO || canManual || !!spSt);
+    var chkDisabled=spSt ? !_rcSpValid(spSt, x.amount).ok : (x.status!=='auto' && !isUO);   // УО — увімкнено й позначено за умовч.
     var chk = writable
       ? '<input type="checkbox" class="rc-chk" data-g="'+g+'" data-i="'+x.i+'"'+(chkDisabled?' disabled':'')+(isUO?' checked':'')+'>'
       : '';
@@ -2042,7 +2048,9 @@ function rcRowsHtml(p, g){
         + p.roster.map(function(rc){ return '<option value="'+rc.row+'">'+escapeHtml(rc.name)+(rc.group?' ('+escapeHtml(rc.group)+')':'')+'</option>'; }).join('')
         + (_hint.length?'</optgroup>':'') + '</select>';
     } else child='<span style="color:var(--gray)">—</span>';
-    if(writable){
+    if(x.status!=='dup' && (p.roster||[]).length && !spSt)   // v7.637
+      child+='<div style="margin-top:3px"><button class="btn btn-secondary btn-xs" onclick="rcSpOpen('+g+','+x.i+')" title="один платіж на кількох дітей">➗ Розділити</button></div>';
+    if(writable && !spSt){
       child+=' <select class="rc-type" data-g="'+g+'" data-i="'+x.i+'" title="стовпець" style="margin-left:4px;font-size:11px">'
         +'<option value="navch"'+(defType==='navch'?' selected':'')+'>навч.</option>'
         +'<option value="extras"'+(defType==='extras'?' selected':'')+'>доп</option>'
@@ -2057,8 +2065,8 @@ function rcRowsHtml(p, g){
       +'<td data-label="Прізв."><span style="color:var(--gray);font-size:12px">'+escapeHtml(x.payerSurname||'')+'</span></td>'
       +'<td data-label="Статус"><span class="fc-stat '+st.cls+'">'+st.icon+' '+st.txt+'</span></td>'
       +'<td data-label="Дитина">'+child+'</td>'
-      +'<td data-label="Місяць"><select class="rc-imonth" data-g="'+g+'" data-i="'+x.i+'" title="місяць запису надходження (за замовч. — загальний згори)">'+_rcMonthOptions(RC.incomeMonth)+'</select></td>'
-      +'</tr>';
+      +'<td data-label="Місяць"><select class="rc-imonth" data-g="'+g+'" data-i="'+x.i+'" title="місяць запису надходження (за замовч. — загальний згори)">'+_rcMonthOptions(x.autoSplit?x.autoSplit.month:RC.incomeMonth)+'</select></td>'
+      +'</tr>'+(spSt?_rcSpRowHtml(p, g, x):'');
   });
   return h+'</tbody></table></div>';
 }
@@ -2936,11 +2944,11 @@ function rcRenderAll(){
     $('rcApplyBar').style.display='none';
     return;
   }
-  var total={auto:0,multi:0,none:0,dup:0};
+  var total={auto:0,multi:0,none:0,dup:0,split:0};
   var okGroups=RC.groups.filter(function(g){return g.ok;});
   okGroups.forEach(function(g){ g.preview.rows.forEach(function(x){ if(total[x.status]!=null) total[x.status]++; }); });
 
-  $('rcSummary').innerHTML=['auto','multi','none','dup'].filter(function(s){ return s!=='dup' || total.dup; }).map(function(s){
+  $('rcSummary').innerHTML=['auto','split','multi','none','dup'].filter(function(s){ return (s!=='dup' && s!=='split') || total[s]; }).map(function(s){
     return '<span class="fc-stat '+_RC_STAT[s].cls+'">'+_RC_STAT[s].icon+' '+_RC_STAT[s].txt+': '+(total[s]||0)+'</span>';
   }).join('');
 
@@ -3003,6 +3011,126 @@ function rcRenderAll(){
   $('rcApplyBar').style.display = okGroups.length ? '' : 'none';
 }
 
+// ═══ v7.637: розбиття одного платежу на кількох дітей (як «✂ розбити» у витратах).
+//   Частини: дитина зі списку локації + сума + навч./доп/вступ. Сума частин = сумі платежу, інакше «Застосувати» неактивна.
+//   Запис — кожна частина у «Факт» своєї дитини (накопичувально), референс «<реф>/1», «/2» … (дедуп, без задвоєння).
+if(!RC.split) RC.split={};
+function _rcSpKey(g, i){ return g+'|'+i; }
+function _rcSpGP(g){ var ok=RC.groups.filter(function(x){return x.ok;}); return ok[g]?ok[g].preview:null; }
+function _rcSpX(g, i){ var p=_rcSpGP(g); return p?(p.rows||[]).filter(function(x){ return x.i===i; })[0]:null; }
+function _rcCents(v){ return Math.round((Number(v)||0)*100); }
+function _rcSpValid(st, total){
+  var parts=(st&&st.parts)||[], sum=parts.reduce(function(s,x){ return s+_rcCents(x.amount); },0), diff=_rcCents(total)-sum;
+  if(parts.length<2) return {ok:false, diff:diff, msg:'додайте ще дитину (мінімум 2)'};
+  if(parts.some(function(x){ return !(x.row>=0); })) return {ok:false, diff:diff, msg:'оберіть дитину в кожному рядку'};
+  if(parts.some(function(x){ return !(_rcCents(x.amount)>0); })) return {ok:false, diff:diff, msg:'сума кожної частини має бути > 0'};
+  if(diff!==0) return {ok:false, diff:diff, msg:(diff>0?'бракує ':'зайве ')+fmtUah(Math.abs(diff)/100)+' ₴'};
+  return {ok:true, diff:0, msg:'сума частин = сумі платежу'};
+}
+function _rcSpRowHtml(p, g, x){
+  var st=RC.split[_rcSpKey(g, x.i)]; if(!st) return '';
+  var cand=(x.candidates||[]).filter(function(c){ return c.row>=0; });
+  var opts=function(sel){
+    var o='<option value="">— дитина —</option>';
+    if(cand.length) o+='<optgroup label="Платник — батьки">'+cand.map(function(c){ return '<option value="'+c.row+'"'+(Number(sel)===c.row?' selected':'')+'>'+escapeHtml(c.childName)+(c.group?' ('+escapeHtml(c.group)+')':'')+' · р.'+(c.row+1)+'</option>'; }).join('')+'</optgroup><optgroup label="Усі діти локації">';
+    o+=(p.roster||[]).map(function(rc){ return '<option value="'+rc.row+'"'+(!cand.length&&Number(sel)===rc.row?' selected':'')+'>'+escapeHtml(rc.name)+(rc.group?' ('+escapeHtml(rc.group)+')':'')+' · р.'+(rc.row+1)+'</option>'; }).join('');
+    return o+(cand.length?'</optgroup>':'');
+  };
+  var tOpt=function(t){ return '<option value="navch"'+(t==='navch'?' selected':'')+'>навч.</option><option value="extras"'+(t==='extras'?' selected':'')+'>доп</option><option value="vstup"'+(t==='vstup'?' selected':'')+'>вступ</option>'; };
+  var v=_rcSpValid(st, x.amount), id=g+'-'+x.i;
+  var rows=st.parts.map(function(pt, k){
+    return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0">'
+      +'<span style="color:var(--gray);font-size:12px;min-width:22px">'+(k+1)+'.</span>'
+      +'<select onchange="rcSpChild('+g+','+x.i+','+k+',this)" style="max-width:320px">'+opts(pt.row)+'</select>'
+      +'<input type="number" step="0.01" min="0" value="'+(pt.amount||'')+'" oninput="rcSpAmt('+g+','+x.i+','+k+',this.value)" style="width:110px;text-align:right"> ₴'
+      +'<select onchange="rcSpType('+g+','+x.i+','+k+',this.value)" style="font-size:12px">'+tOpt(pt.type)+'</select>'
+      +'<button class="btn btn-secondary btn-xs" onclick="rcSpDel('+g+','+x.i+','+k+')" title="прибрати">✕</button></div>';
+  }).join('');
+  return '<tr id="rcsp-'+id+'"><td></td><td colspan="7"><div style="padding:8px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a">'
+    +'<b>➗ Розбиття платежу '+fmtUah(x.amount)+' ₴</b> <span style="color:var(--gray);font-size:12px">· '+escapeHtml(x.payerRaw||'')+'</span>'
+    +(st.auto?' <span class="fc-stat yellow">➗ авто-розбиття</span> <span style="font-size:12px;color:var(--gray)">'+escapeHtml(x.why||'')+' — поставте галочку, щоб записати</span>':'')
+    +rows
+    +'<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">'
+    +'<button class="btn btn-secondary btn-xs" onclick="rcSpAdd('+g+','+x.i+')">+ дитина</button>'
+    +'<span id="rcspd-'+id+'" style="font-size:12px;color:'+(v.ok?'#15803d':'#b45309')+'">'+escapeHtml(v.msg)+'</span>'
+    +'<button id="rcspa-'+id+'" class="btn btn-xs" onclick="rcSpApply('+g+','+x.i+')"'+(v.ok?'':' disabled')+'>Застосувати</button>'
+    +'<button class="btn btn-secondary btn-xs" onclick="rcSpCancel('+g+','+x.i+')">Скасувати</button>'
+    +'</div><div style="font-size:11px;color:var(--gray);margin-top:4px">Кожна частина — у «Факт» своєї дитини (Факт += частина) за місяць рядка; референс банку з суфіксом /1, /2 — повторно не задвоїться.</div>'
+    +'</div></td></tr>';
+}
+function _rcSpRefresh(g, i, full){
+  var x=_rcSpX(g, i), p=_rcSpGP(g); if(!x||!p) return;
+  var st=RC.split[_rcSpKey(g, i)], id=g+'-'+i, tr=$('rcsp-'+id);
+  if(full){
+    if(!st){ _rcRenderKeep(); return; }
+    if(tr) tr.outerHTML=_rcSpRowHtml(p, g, x); else { _rcRenderKeep(); return; }
+  }
+  if(!st) return;
+  var v=_rcSpValid(st, x.amount), d=$('rcspd-'+id), b=$('rcspa-'+id);
+  if(d){ d.textContent=v.msg; d.style.color=v.ok?'#15803d':'#b45309'; }
+  if(b) b.disabled=!v.ok;
+  var chk=document.querySelector('.rc-chk[data-g="'+g+'"][data-i="'+i+'"]');
+  if(chk){ chk.disabled=!v.ok; if(!v.ok) chk.checked=false; }
+}
+function rcSpOpen(g, i){
+  var x=_rcSpX(g, i), p=_rcSpGP(g); if(!x||!p) return;
+  var t=document.querySelector('.rc-type[data-g="'+g+'"][data-i="'+i+'"]'), type=t?t.value:(p.type==='extras'?'extras':'navch');
+  var c=null; try{ c=rcResolveRow(x, g); }catch(_e){}
+  RC.split[_rcSpKey(g, i)]={auto:false, parts:[{row:c?c.row:-1, childName:c?c.childName:'', amount:x.amount, type:type}, {row:-1, childName:'', amount:0, type:type}]};
+  _rcRenderKeep();
+}
+function rcSpCancel(g, i){ delete RC.split[_rcSpKey(g, i)]; _rcRenderKeep(); }
+// перемальовування без втрати вибору в інших рядках (галочки, дитина, стовпець, місяць)
+function _rcRenderKeep(){
+  var snap=[];
+  document.querySelectorAll('.rc-chk,.rc-sel,.rc-roster,.rc-target,.rc-type,.rc-imonth').forEach(function(el){
+    snap.push({cls:el.className.split(' ')[0], g:el.getAttribute('data-g'), i:el.getAttribute('data-i'), v:el.value, c:el.checked, d:el.disabled}); });
+  rcRenderAll();
+  snap.forEach(function(o){
+    var el=document.querySelector('.'+o.cls+'[data-g="'+o.g+'"][data-i="'+o.i+'"]'); if(!el) return;
+    if(o.cls==='rc-chk'){ if(!RC.split[_rcSpKey(o.g, o.i)]) el.disabled=o.d; el.checked=o.c && !el.disabled; }
+    else el.value=o.v;
+  });
+}
+function rcSpAdd(g, i){ var st=RC.split[_rcSpKey(g, i)]; if(!st) return; var t=(st.parts[0]||{}).type||'navch'; st.parts.push({row:-1, childName:'', amount:0, type:t}); _rcSpRefresh(g, i, true); }
+function rcSpDel(g, i, k){ var st=RC.split[_rcSpKey(g, i)]; if(!st) return; st.parts.splice(k, 1); if(!st.parts.length){ rcSpCancel(g, i); return; } _rcSpRefresh(g, i, true); }
+function rcSpChild(g, i, k, sel){ var st=RC.split[_rcSpKey(g, i)]; if(!st) return; var v=sel.value;
+  st.parts[k].row=(v===''?-1:Number(v)); st.parts[k].childName=v===''?'':String(sel.options[sel.selectedIndex].text).replace(/\s·\sр\.\d+$/, '').replace(/\s\([^)]*\)$/, ''); _rcSpRefresh(g, i, false); }
+function rcSpAmt(g, i, k, v){ var st=RC.split[_rcSpKey(g, i)]; if(!st) return; st.parts[k].amount=Math.round((Number(String(v).replace(',', '.'))||0)*100)/100; _rcSpRefresh(g, i, false); }
+function rcSpType(g, i, k, v){ var st=RC.split[_rcSpKey(g, i)]; if(!st) return; st.parts[k].type=v; }
+function _rcSpItems(p, g, x){
+  var st=RC.split[_rcSpKey(g, x.i)]; if(!st) return {err:'немає розбиття'};
+  var v=_rcSpValid(st, x.amount); if(!v.ok) return {err:v.msg};
+  var msel=document.querySelector('.rc-imonth[data-g="'+g+'"][data-i="'+x.i+'"]'), mon=msel?(Number(msel.value)||0):0;
+  var base=String(x.ref||''), n=st.parts.length;
+  var id=base||('NOREF|'+x.date+'|'+x.amount+'|'+(x.payerRaw||''));
+  var name=function(pt){ var r=(p.roster||[]).filter(function(rc){ return rc.row===pt.row; })[0]; return pt.childName||(r?r.name:''); };
+  return {items:st.parts.map(function(pt, k){
+    return {childRow:pt.row, childName:name(pt), amount:Math.round(Number(pt.amount)*100)/100, date:x.date, ref:base?base+'/'+(k+1):'', payerRaw:x.payerRaw,
+            type:pt.type, month:mon, split:{id:id, ref:base, total:x.amount, payer:x.payerRaw||'', n:n, k:k+1}};
+  })};
+}
+async function rcSpApply(g, i){
+  if(RC.busy) return;
+  var p=_rcSpGP(g), x=_rcSpX(g, i); if(!p||!x) return;
+  var si=_rcSpItems(p, g, x); if(!si.items){ showToast(si.err, 'error'); return; }
+  if(!confirm('Розбити платіж '+fmtUah(x.amount)+' ₴ ('+(x.payerRaw||'')+') на '+si.items.length+' дітей?\n'
+    +si.items.map(function(it){ return '• '+it.childName+' — '+fmtUah(it.amount)+' ₴'; }).join('\n')+'\nНакопичувально (Факт += частина).')) return;
+  RC.busy=true; var msg='';
+  try{
+    var r=await fetch(CFG.SCRIPT_URL,{method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({action:'reconcileApply', iban:p.iban, by:(S.user&&S.user.role)||'', month:RC.incomeMonth, items:si.items})});
+    var j=await r.json();
+    if(!j.ok) msg='❌ '+(j.error||'помилка');
+    else { var er=(j.details||[]).filter(function(d){ return d.status==='error'; }).map(function(d){ return d.msg; })[0];
+      msg=(j.errors?'❌ ':'✅ ')+'Розбиття: записано '+j.written+', пропущено '+j.skipped+(j.errors?', помилок '+j.errors+(er?' — '+er:''):''); }
+  }catch(e){ msg='❌ '+(e&&e.message||e); }
+  finally{ RC.busy=false; }
+  showToast(msg.replace(/^\S+\s/, ''), /^❌/.test(msg)?'error':'info', 6000);
+  await rcPreviewAll();
+  $('rcWrap').insertAdjacentHTML('afterbegin','<div class="inv-card" style="margin-bottom:12px"><b>Результат запису:</b><br>'+escapeHtml(msg)+'</div>');
+}
+
 // Збір обраних рядків по групах і запис через reconcileApply.
 async function rcApply(){
   if(RC.busy) return;
@@ -3014,6 +3142,10 @@ async function rcApply(){
     p.rows.forEach(function(x){
       var chk=document.querySelector('.rc-chk[data-g="'+gi+'"][data-i="'+x.i+'"]');
       if(!chk||!chk.checked) return;
+      if(RC.split[_rcSpKey(gi, x.i)]){   // v7.637: розбитий платіж — частини на кожну дитину
+        var si=_rcSpItems(p, gi, x); if(!si.items) return;
+        si.items.forEach(function(it){ items.push(it); }); totalSum+=x.amount; return;
+      }
       var cand=rcResolveRow(x, gi); if(!cand) return;
       var tsel=document.querySelector('.rc-type[data-g="'+gi+'"][data-i="'+x.i+'"]');
       var msel=document.querySelector('.rc-imonth[data-g="'+gi+'"][data-i="'+x.i+'"]');
@@ -3024,7 +3156,7 @@ async function rcApply(){
     if(items.length){ batch.push({iban:p.iban, items:items, label:p.loc+' · '+(p.typeLabel||'')}); totalItems+=items.length; }
   });
   if(!totalItems){ showToast('Познач хоча б один рядок','error'); return; }
-  if(!confirm('Записати '+totalItems+' платіж(ів) на суму '+fmtUah(totalSum)+' грн?\nНакопичувально (Факт += сума). Дублі по Референсу пропускаються.')) return;
+  if(!confirm('Записати '+totalItems+' запис(ів) на суму '+fmtUah(totalSum)+' грн?\nНакопичувально (Факт += сума). Дублі по Референсу пропускаються.')) return;
 
   RC.busy=true;
   $('rcApplyBar').style.display='none';

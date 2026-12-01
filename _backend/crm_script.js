@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.637: звірка платежів — розбиття одного надходження на кількох дітей (➗ Розділити / «авто-розбиття», коли сума = залишкам або бюджетам місяця кількох дітей платника): частини з референсом «<реф>/1», «/2», усі або жодної, колонка «Розбиття» у «Звірки_Платежів», дедуп проти цілого платежу
 // v7.625: payCellHistory — значення клітинки Payment за версіями файлу (хто зберіг версію), лише читання
 // v7.624: знак знижки відсутності — N+1 заморожується лише при першому записі (база не роздувається «ціна + знижка»), «+D» поверх «−D» у формулі показується як ЗНАК; fixDiscountSign у журналі правок захищає від повторного запису
 // v7.623: тижневий звіт власнику — новий формат (підсумок · локації · проблеми · джерела · відмови, відмінки, без тестових лідів), ownerReportDraft; локація з іншим апострофом («Карʼєрна») розпізнається
@@ -6752,7 +6753,7 @@ function _recDayData(from, to){
       stmt.push({iban:ib, date:p.date, amount:Math.abs(Number(p.amount) || 0), ref:String(p.ref || ''), payer:_recPayerName(p), purpose:String(p.purpose || '')}); });
   });
   var fromMs = _invDateMs(from), toMs = _invDateMs(to) + 86400000 - 1;
-  var sh = cfg.getSheetByName(RECONCILE_LOG_SHEET), rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, 15).getValues() : [];
+  var sh = cfg.getSheetByName(RECONCILE_LOG_SHEET), rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, RC_SPLIT_COL).getValues() : [];
   rows = rows.filter(function(r){ var ms = r[4] instanceof Date ? r[4].getTime() : _invDateMs(r[4]); return ms >= fromMs && ms <= toMs; });
   // картки: вступний, договір
   var cs = getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS), cv = cs.getDataRange().getValues(), h = cv[0].map(String), cards = {};
@@ -6779,7 +6780,7 @@ function _recDayData(from, to){
         for (var m = 1; m <= 12; m++){ if (cy === new Date().getFullYear() && m < cm) continue; var st0 = _detectMonthColByHeader(P.data, m - 1); if (st0 >= 0) entryPaid += toNum(R[st0 + P.lay.factVstup]); } }
     }
     log.push({iban:String(r[3] || '').replace(/\s+/g, '').toUpperCase(), loc:loc, date:r[4] instanceof Date ? Utilities.formatDate(r[4], 'Europe/Kiev', 'dd.MM.yyyy') : String(r[4] || ''),
-              ref:String(r[5] || '').trim(), child:trim(r[7]), amount:Number(r[11]) || 0, kind:kind, budNavch:budN, budDop:budD, signer:signer,
+              ref:_rcSplitBase(r[5], r[RC_SPLIT_COL - 1]), child:trim(r[7]), amount:Number(r[11]) || 0, kind:kind, budNavch:budN, budDop:budD, signer:signer,   // v7.637: частини розбиття — під референсом платежу
               entryFee:card.fee, entryPaid:entryPaid, contract:card.contract,
               kids:(kidsByLoc[loc] || []).concat(kidsByLoc[_subLocOf(loc) ? _subLocOf(loc).host : ''] || [])});   // v7.543: діти локації — для «не та дитина»
   });
@@ -10538,7 +10539,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.636', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.637', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -22389,8 +22390,9 @@ function getEntryHistory(params){
     var when = _histDate(r[0]); if (!hit(when, r[9])) return;
     var amt = _opexNum(r[11]); if (!amt && !String(r[7] || '').trim()) return;
     out.push({when:_histIso(when), by:String(r[1] || ''), loc:String(r[2] || ''), kind:'income',
-      what:String(r[7] || ''), detail:String(r[6] || ''), amount:amt, month:Number(r[9]) || '',
-      source:'statement', sourceInfo:'виписка ' + _histDay(r[4]) + (r[5] ? ' · ' + r[5] : ''), status:'внесено'});
+      what:String(r[7] || ''), detail:String(r[6] || '') + (String(r[RC_SPLIT_COL - 1] || '').trim() ? ' · ' + String(r[RC_SPLIT_COL - 1]).trim() : ''),   // v7.637 розбиття
+      amount:amt, month:Number(r[9]) || '', split:String(r[RC_SPLIT_COL - 1] || '').trim(),
+      source:'statement', sourceInfo:'виписка ' + _histDay(r[4]) + (r[5] ? ' · ' + _rcSplitBase(r[5], r[RC_SPLIT_COL - 1]) : ''), status:'внесено'});
   });
   // 2) Витрати + ЗП ФОП (→Salary) із виписки
   var cmap = {}; try { cmap = (getOpexContractors().map) || {}; } catch(_c){}
@@ -28720,8 +28722,11 @@ function _rcAppliedByRef(lv){
     var k = (key.indexOf('REF|') === 0) ? key.slice(4) : ref;
     if (!k) continue;
     var at = row[0]; at = (at instanceof Date) ? Utilities.formatDate(at, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(at || '');
-    (out[k] = out[k] || []).push({child:trim(String(row[7] || '')), row:Number(row[8]) || 0, month:Number(row[9]) || 0,
-      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), at:at, by:trim(String(row[1] || ''))});
+    var _e = {child:trim(String(row[7] || '')), row:Number(row[8]) || 0, month:Number(row[9]) || 0,
+      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), at:at, by:trim(String(row[1] || ''))};
+    (out[k] = out[k] || []).push(_e);
+    var _b = _rcSplitBase(k, row[RC_SPLIT_COL - 1]);   // v7.637: частина розбиття — і під базовим референсом
+    if (_b !== k){ _e.split = trim(String(row[RC_SPLIT_COL - 1] || '')); (out[_b] = out[_b] || []).push(_e); }
   }
   return out;
 }
@@ -28785,6 +28790,41 @@ function _rcByRemainder(roster, amount, remOf){
     if (Math.round(rem * 100) === amt) out.push({childName:r.name, row:r.row, group:r.group || '', remainder:rem});
   });
   return out;
+}
+// ═══ v7.637: РОЗБИТТЯ ОДНОГО ПЛАТЕЖУ НА КІЛЬКОХ ДІТЕЙ. Кожна частина — окремий рядок «Звірки_Платежів» з референсом
+//   «<реф>/1», «<реф>/2» … і колонкою «Розбиття» (16): платник, загальна сума, хто скільки. Базовий референс — без суфікса.
+var RC_SPLIT_COL = 16;
+function _rcSplitBase(ref, splitTxt){
+  ref = String(ref == null ? '' : ref).trim();
+  return (String(splitTxt == null ? '' : splitTxt).trim() && /\/\d+$/.test(ref)) ? ref.replace(/\/\d+$/, '') : ref;
+}
+function _rcSplitText(k, n, total, payer, parts){
+  return '➗ ' + k + '/' + n + ' · один платіж ' + _bankMoney(total) + ' ₴' + (payer ? ' від ' + payer : '') + ': ' +
+    (parts || []).map(function(x){ return String(x.child || '').trim() + ' ' + _bankMoney(x.amount); }).join('; ');
+}
+// Підказка «авто-розбиття»: платник — батьки кількох дітей (кандидати з рядком), сума = сумі залишків до сплати
+//   (бюджет − факт) або бюджетів місяця кількох із них. valOf(row, month1, 'remainder'|'budget') → число|null.
+//   Лише ОДИН збіг (місяць × спосіб) — інакше без підказки. → {month, by, parts:[{row, childName, group, amount}]}|null
+function _rcAutoSplit(cands, amount, months, valOf){
+  var amt = Math.round((Number(amount) || 0) * 100); if (amt <= 0) return null;
+  var kids = [], seen = {};
+  (cands || []).forEach(function(c){ if (c && c.row >= 0 && !seen[c.row]){ seen[c.row] = 1; kids.push(c); } });
+  if (kids.length < 2 || kids.length > 8) return null;
+  var ways = ['remainder', 'budget'];
+  for (var wi = 0; wi < ways.length; wi++) for (var mi = 0; mi < (months || []).length; mi++){   // спершу залишки (місяць платежу, наступний), потім бюджети
+    var m = months[mi], by = ways[wi];
+    var vals = kids.map(function(k){ var v = valOf(k.row, m, by); return (v == null || !(Number(v) > 0)) ? null : Math.round(Number(v) * 100); });
+    var hits = [];
+    for (var mask = 1; mask < (1 << kids.length); mask++){
+      var cnt = 0, sum = 0, okm = true;
+      for (var b = 0; b < kids.length; b++) if (mask & (1 << b)){ if (vals[b] == null){ okm = false; break; } cnt++; sum += vals[b]; }
+      if (okm && cnt >= 2 && sum === amt) hits.push(mask);
+    }
+    if (hits.length > 1) return null;   // неоднозначно — людина обирає сама
+    if (hits.length === 1) return {month:m, by:by, parts:kids.filter(function(k, b){ return hits[0] & (1 << b); })
+      .map(function(k){ return {row:k.row, childName:k.childName, group:k.group || '', amount:vals[kids.indexOf(k)] / 100}; })};
+  }
+  return null;
 }
 function _rcNamesakeResolve(cands, roster, cardOnly, text, payerRaw, amount, budgetOf){
   if (!(cands || []).length) return null;
@@ -28882,6 +28922,7 @@ function reconcilePreview(body){
     var _appliedBy = _rcAppliedByRef(lv0);   // v7.566
     for (var lr = 1; lr < lv0.length; lr++){
       var _k = trim(lv0[lr][14]); if (_k) appliedRefs[_k] = true;
+      if (_k.indexOf('REF|') === 0 && trim(lv0[lr][RC_SPLIT_COL - 1])) appliedRefs['REF|' + _rcSplitBase(_k.slice(4), lv0[lr][RC_SPLIT_COL - 1])] = true;   // v7.637
       if (trim(lv0[lr][2]) === loc && String(lv0[lr][3] || '').replace(/\s+/g, '').toUpperCase() === ibanN){
         var dd = trim(lv0[lr][4]); if (dd) processed[dd] = true;
       }
@@ -28933,6 +28974,19 @@ function reconcilePreview(body){
       if (status === 'auto' && uniq.length === 1 && uniq[0].row >= 0 && factCol0 >= 0){
         existing = Number(toNum((data[uniq[0].row] || [])[factCol0])) || 0;
       }
+      // v7.637: платник — батьки кількох дітей, сума = сумі їхніх залишків/бюджетів місяця → пропозиція розбиття
+      var autoSplit = null;
+      if (status === 'multi' && type !== 'vstup' && !_amt){
+        try {
+          autoSplit = _rcAutoSplit(uniq, rec.amount, [jsMonth + 1, jsMonth + 2].filter(function(m){ return m >= 1 && m <= 12; }), function(row, m, by){
+            var ms = _detectMonthColByHeader(data, m - 1); if (ms < 0) return null;
+            var bv = (data[row] || [])[ms + (type === 'extras' ? _LOp.budDop : _LOp.budNavch)]; if (bv === '' || bv == null) return null;
+            var bn = Number(toNum(bv)) || 0;
+            return by === 'budget' ? bn : bn - (Number(toNum((data[row] || [])[_factColForType(ms, type)])) || 0);
+          });
+        } catch(_as){ autoSplit = null; }
+        if (autoSplit){ status = 'split'; nsWhy = 'сума = ' + (autoSplit.by === 'budget' ? 'бюджетам' : 'залишкам до сплати') + ' ' + autoSplit.parts.length + ' дітей за ' + String(MONTHS_CAL[autoSplit.month - 1] || '').toLowerCase(); }
+      }
       if (rec.ref && appliedRefs['REF|' + trim(rec.ref)]) status = 'dup';   // v7.376: уже внесено (напр. з файлу) — apply однаково пропустить
       // v7.566: на кого внесено — усі записи з цим референсом (дитина, рядок, місяць, колонка → навч/вступ/доп)
       var applied = [];
@@ -28948,6 +29002,7 @@ function reconcilePreview(body){
         i: i, date: String(rec.date || ''), amount: Number(rec.amount) || 0, ref: String(rec.ref || ''),
         payerRaw: payer.raw, payerVia: payer.via, payerSurname: sk, matchVia: matchVia,
         month: (jsMonth + 1), status: status, candidates: uniq, existing: existing, why: nsWhy, noRow: noRow, tech: tech, hint: hint,
+        autoSplit: (status === 'split') ? autoSplit : null,
         factCol: factCol0 >= 0 ? _colLetter(factCol0) : ''
       };
     });
@@ -28980,8 +29035,8 @@ function _getReconcileLogSheet(){
   var sh = ss.getSheetByName(RECONCILE_LOG_SHEET);
   if (!sh){
     sh = ss.insertSheet(RECONCILE_LOG_SHEET);
-    sh.getRange(1, 1, 1, 15).setValues([['Коли','Ким','Локація','IBAN','Дата платежу','Референс',
-      'Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу']]);
+    sh.getRange(1, 1, 1, 16).setValues([['Коли','Ким','Локація','IBAN','Дата платежу','Референс',
+      'Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу','Розбиття']]);
     sh.setFrozenRows(1);
   }
   return sh;
@@ -29036,6 +29091,7 @@ function getReconcileLog(body){
         month: Number(r[9]) || 0, amount: _opexNum(r[11]),
         before: _opexNum(r[12]), after: _opexNum(r[13]),
         ref: String(r[5] || '').trim(), by: String(r[1] || '').trim(), when: when,
+        split: String(r[RC_SPLIT_COL - 1] || '').trim(), baseRef: _rcSplitBase(r[5], r[RC_SPLIT_COL - 1]),   // v7.637
         _sk: isNaN(dnum) ? (when ? (new Date(when).getTime() || 0) : 0) : dnum
       });
     }
@@ -29073,34 +29129,56 @@ function reconcileApply(body){
     var logSh = _getReconcileLogSheet();
     var lv = logSh.getDataRange().getValues();
     var applied = {};                              // ключ дедупу -> true (вже застосовано)
-    for (var lr = 1; lr < lv.length; lr++){ var k = trim(lv[lr][14]); if (k) applied[k] = true; }
+    var appliedSplitBase = {};                     // v7.637: базові референси платежів, розбитих на дітей
+    for (var lr = 1; lr < lv.length; lr++){ var k = trim(lv[lr][14]); if (k) applied[k] = true;
+      if (k.indexOf('REF|') === 0 && trim(lv[lr][RC_SPLIT_COL - 1])) appliedSplitBase['REF|' + _rcSplitBase(k.slice(4), lv[lr][RC_SPLIT_COL - 1])] = true; }
 
     var ibanN = iban.replace(/\s+/g, '').toUpperCase();
     var written = 0, skipped = 0, errors = 0, details = [], logAppend = [], overlay = {};
     var _prepayCand = [];   // v7.414 записані платежі «навчання» → перевірка на передоплату (3/6/12 міс)
 
-    items.forEach(function(it){
-      var childRow = Number(it.childRow);          // 0-based у Payment
-      var childName = trim(it.childName);
-      var amount = Number(it.amount) || 0;
-      var ref = trim(it.ref);
-      var dateStr = String(it.date || '');
-      var dupKey = ref ? ('REF|' + ref) : ('CMP|' + ibanN + '|' + dateStr + '|' + childRow + '|' + amount);
-
-      if (applied[dupKey]){ skipped++; details.push({childName:childName, status:'skipped-dup', ref:ref}); return; }
-      if (!(childRow >= 3) || childRow >= data.length){ errors++; details.push({childName:childName, status:'error', msg:'рядок поза межами'}); return; }
-
+    // 1) План кожного запису без запису в таблицю: дубль / закритий місяць / помилка / ок.
+    var plans = items.map(function(it){
+      var P = {it:it, childRow:Number(it.childRow), childName:trim(it.childName), amount:Number(it.amount) || 0, ref:trim(it.ref),
+               dateStr:String(it.date || ''), split:(it.split && typeof it.split === 'object') ? it.split : null};
+      P.dupKey = P.ref ? ('REF|' + P.ref) : ('CMP|' + ibanN + '|' + P.dateStr + '|' + P.childRow + '|' + P.amount);
+      if (P.split){ P.splitId = trim(P.split.id || P.split.ref) || ('S|' + P.dateStr + '|' + P.split.total); P.baseKey = trim(P.split.ref) ? 'REF|' + trim(P.split.ref) : ''; }
+      // v7.637: дубль — той самий ключ; частина розбиття, коли платіж уже внесено цілим; цілий, коли вже розбитий
+      if (applied[P.dupKey] || (P.split && P.baseKey && applied[P.baseKey]) || (!P.split && P.ref && appliedSplitBase[P.dupKey])){ P.st = 'dup'; return P; }
+      if (!(P.childRow >= 3) || P.childRow >= data.length){ P.st = 'error'; P.msg = 'рядок поза межами'; return P; }
       // v7.85: місяць колонки — пріоритет it.month > body.month > дата платежу > поточний.
       var monOv = Number(it.month) || bodyMonth || 0;
-      var jsMonth;
-      if (monOv >= 1 && monOv <= 12){ jsMonth = monOv - 1; }
-      else { var d = _recParseDate(dateStr); jsMonth = d ? d.getMonth() : new Date().getMonth(); }
-      if (_rcClosed[_rcYear + '-' + (jsMonth + 1)]){ skipped++; details.push({childName: childName, ref: ref, status: 'skipped-closed', month: (jsMonth + 1)}); return; }   // v7.91
-      var monthCol0 = _detectMonthColByHeader(data, jsMonth);
-      if (monthCol0 < 0){ errors++; details.push({childName:childName, status:'error', msg:'місяць (' + (jsMonth + 1) + ') не знайдено в шапці — НЕ записано'}); return; }
-      var factCol0 = _factColForType(monthCol0, it.type || type);
-      childRow = _payRedirect(data, childRow, jsMonth + 1, loc, _rcYear);   // v7.433 перехід між групами — рядок місяця
-
+      if (monOv >= 1 && monOv <= 12){ P.jsMonth = monOv - 1; }
+      else { var d = _recParseDate(P.dateStr); P.jsMonth = d ? d.getMonth() : new Date().getMonth(); }
+      if (_rcClosed[_rcYear + '-' + (P.jsMonth + 1)]){ P.st = 'closed'; return P; }   // v7.91
+      var monthCol0 = _detectMonthColByHeader(data, P.jsMonth);
+      if (monthCol0 < 0){ P.st = 'error'; P.msg = 'місяць (' + (P.jsMonth + 1) + ') не знайдено в шапці — НЕ записано'; return P; }
+      P.factCol0 = _factColForType(monthCol0, it.type || type);
+      P.childRow = _payRedirect(data, P.childRow, P.jsMonth + 1, loc, _rcYear);   // v7.433 перехід між групами — рядок місяця
+      P.st = 'ok'; return P;
+    });
+    // 2) v7.637: розбиття — усі частини або жодної: сума частин = сумі платежу, жодної помилки / закритого місяця
+    var sg = {};
+    plans.forEach(function(P){ if (P.split) (sg[P.splitId] = sg[P.splitId] || []).push(P); });
+    Object.keys(sg).forEach(function(id){
+      var L = sg[id], tot = Number(L[0].split.total) || 0, sum = L.reduce(function(x, P){ return x + P.amount; }, 0), bad = '';
+      if (Math.abs(sum - tot) > 0.005) bad = 'сума частин ' + _bankMoney(sum) + ' ≠ платежу ' + _bankMoney(tot);
+      else if (L.some(function(P){ return !(P.amount > 0); })) bad = 'частина з нульовою сумою';
+      else { var e = L.filter(function(P){ return P.st === 'error' || P.st === 'closed'; })[0];
+        if (e) bad = e.st === 'closed' ? 'місяць ' + (e.jsMonth + 1) + ' закрито' : (e.childName + ': ' + e.msg); }
+      if (bad) L.forEach(function(P){ if (P.st !== 'dup'){ P.st = 'error'; P.msg = 'розбиття не записано — ' + bad; } });
+      // текст для журналу: платник, загальна сума, хто скільки
+      var parts = L.map(function(P){ return {child:P.childName, amount:P.amount}; });
+      L.forEach(function(P, i){ P.splitTxt = _rcSplitText(Number(P.split.k) || (i + 1), Number(P.split.n) || L.length, tot, trim(P.split.payer || P.it.payerRaw), parts); });
+    });
+    // 3) Запис
+    plans.forEach(function(P){
+      var it = P.it, childName = P.childName, amount = P.amount, ref = P.ref, dateStr = P.dateStr, dupKey = P.dupKey;
+      if (P.st === 'ok' && applied[dupKey]) P.st = 'dup';   // анти-дубль у межах батчу
+      if (P.st === 'dup'){ skipped++; details.push({childName:childName, status:'skipped-dup', ref:ref}); return; }
+      if (P.st === 'closed'){ skipped++; details.push({childName: childName, ref: ref, status: 'skipped-closed', month: (P.jsMonth + 1)}); return; }
+      if (P.st !== 'ok'){ errors++; details.push({childName:childName, status:'error', msg:P.msg, ref:ref}); return; }
+      var childRow = P.childRow, factCol0 = P.factCol0, jsMonth = P.jsMonth;
       var cell = paySh.getRange(childRow + 1, factCol0 + 1);
       var okey = childRow + ',' + factCol0;
       // якщо формула — беремо її обчислене значення і замінюємо числом (значення + платіж)
@@ -29111,14 +29189,17 @@ function reconcileApply(body){
       applied[dupKey] = true;                      // анти-дубль і в межах батчу
       written++;
       logAppend.push([new Date(), by, loc, iban, dateStr, ref, trim(it.payerRaw), childName,
-                      childRow + 1, (jsMonth + 1), _colLetter(factCol0), amount, prev, nv, dupKey]);
-      details.push({childName:childName, status:'written', prev:prev, now:nv, col:_colLetter(factCol0)});
+                      childRow + 1, (jsMonth + 1), _colLetter(factCol0), amount, prev, nv, dupKey, P.splitTxt || '']);
+      details.push({childName:childName, status:'written', prev:prev, now:nv, col:_colLetter(factCol0), split:P.split ? true : undefined});
       var _t = it.type || type;
       if (_t !== 'extras' && _t !== 'vstup') _prepayCand.push({childName:childName, payName:trim(String((data[childRow] || [])[0] || '')),
         amount:amount, date:dateStr, ref:ref, col:_colLetter(factCol0), ym:_rcYear + '-' + ('0' + (jsMonth + 1)).slice(-2)});
     });
 
-    if (logAppend.length) logSh.getRange(logSh.getLastRow() + 1, 1, logAppend.length, 15).setValues(logAppend);
+    if (logAppend.length){
+      if (logAppend.some(function(r){ return r[15]; }) && !trim((lv[0] || [])[RC_SPLIT_COL - 1])) logSh.getRange(1, RC_SPLIT_COL).setValue('Розбиття');   // v7.637
+      logSh.getRange(logSh.getLastRow() + 1, 1, logAppend.length, 16).setValues(logAppend);
+    }
     var _pg = 0; try { _pg = _prepayGuessAfterApply(loc, _prepayCand); } catch(_pge){}   // v7.414: лише «здогадка» → «Потребують уваги»
     return {ok:true, loc:loc, written:written, skipped:skipped, errors:errors, details:details, prepayGuesses:_pg};
   } catch(e){ return {ok:false, error: e.message || String(e)}; }

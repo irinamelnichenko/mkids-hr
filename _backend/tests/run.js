@@ -765,7 +765,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.566: звірка, «вже внесено» — на кого внесено (Школа 228, К3_транз.рахунок, листопад) ──
 {
   const Ut = {formatDate: (d) => '19.11.2026 08:13'};
-  const Z = new Function('Utilities', 'trim', [fn('_rcAppliedByRef'), fn('_rcColKind')].join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const Z = new Function('Utilities', 'trim', [fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
   const H = ['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу'];
   const L = (ref, child, row, col, amt, key) => [new Date(), 'Мельніченко Ірина (CFO)', 'Школа 228', 'UA72…925', '02.11.2026', ref, 'K3_транз.рахунок платежі BP 3500306', child, row, 11, col, amt, 0, amt, key === undefined ? 'REF|' + ref : key];
   const A = Z._rcAppliedByRef([H,
@@ -2010,6 +2010,61 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
   check('знак: інваріант знижки', 'жодна комбінація не збільшує бюджет знижкою', {bad: worst}, {bad: 0});
   check('знак: «−D+D» у формулі', 'Носовська =24000-2400+2400 → 2400; =24000-2400 / =20650+2513 / =24000-24000+2400 → 0',
     {a: S('=24000-2400+2400', -2400, 2400), b: S('=24000-2400', -2400, 2400), c: S('=20650+2513', -5163, 5163), d: S('=24000-24000+2400', -2400, 2400)}, {a: 2400, b: 0, c: 0, d: 0});
+}
+
+// ── v7.637: розбиття одного надходження на кількох дітей ──
+if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].map(fn)).join('\n') +
+    '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply};')({formatDate: () => '01.12.2026 10:00'});
+  // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
+  const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];
+  const V = {10: {11: {budget: 20000, remainder: 0}, 12: {budget: 20000, remainder: 20000}}, 11: {11: {budget: 18400, remainder: 0}, 12: {budget: 18400, remainder: 18400}}};
+  const val = (row, m, by) => ((V[row] || {})[m] || {})[by];
+  const a = R._rcAutoSplit(C, 38400, [11, 12], val);
+  check('розбиття: авто-підказка', '38 400 = 20 000 + 18 400 (залишки грудня двох дітей платника) → розбиття за грудень',
+    {m: a && a.month, by: a && a.by, parts: a && a.parts.map((p) => p.childName + ' ' + p.amount)}, {m: 12, by: 'remainder', parts: ['Коваль Марта 20000', 'Коваль Ігор 18400']});
+  const amb = R._rcAutoSplit([{childName: 'А', row: 1}, {childName: 'Б', row: 2}, {childName: 'В', row: 3}], 200, [12], () => 100);
+  check('розбиття: без підказки', 'одна дитина / сума не сходиться / кілька варіантів — підказки нема',
+    {one: R._rcAutoSplit([C[0]], 20000, [12], val), off: R._rcAutoSplit(C, 38000, [11, 12], val), amb: amb}, {one: null, off: null, amb: null});
+  check('розбиття: базовий референс', 'частина «/2» з колонкою «Розбиття» → платіж; звичайний «/2» без розбиття — як є',
+    {a: R._rcSplitBase('D3K4QB/2', '➗ 2/2'), b: R._rcSplitBase('ABC/2', ''), t: R._rcSplitText(1, 2, 38400, 'Петренко Олена', [{child: 'Коваль Марта', amount: 20000}, {child: 'Коваль Ігор', amount: 18400}])},
+    {a: 'D3K4QB', b: 'ABC/2', t: '➗ 1/2 · один платіж 38 400 ₴ від Петренко Олена: Коваль Марта 20 000; Коваль Ігор 18 400'});
+  // reconcileApply на макеті: Payment 15 рядків, грудень з колонки 5 (навч 5, вступ 6, доп 7)
+  const mk = () => {
+    const pay = Array.from({length: 15}, () => Array(12).fill(''));
+    pay[10][5] = 1000;   // у Марти вже 1 000 факту грудня
+    const log = [['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу','']];
+    const cell = (r, c) => ({getValue: () => pay[r - 1][c - 1], setValue: (v) => { pay[r - 1][c - 1] = v; }, setValues: () => {}});
+    const paySh = {getDataRange: () => ({getValues: () => pay.map((r) => r.slice())}), getRange: (r, c) => cell(r, c)};
+    const logSh = {getDataRange: () => ({getValues: () => log.map((r) => r.slice())}), getLastRow: () => log.length,
+      getRange: (r, c, n, w) => ({setValue: (v) => { log[r - 1][c - 1] = v; }, setValues: (vals) => { vals.forEach((x) => log.push(x.slice())); }})};
+    const env2 = {LockService: {getScriptLock: () => ({waitLock(){}, releaseLock(){}})}, _entryAuthor: (b) => b, _closedMonthsSet: () => ({}),
+      _resolveAccountByIban: () => ({loc: 'Тест', type: 'navch'}), _getLocationPaymentRegistry: () => ({sheetId: 'X', sheetName: 'Payment'}),
+      SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
+      _recParseDate: () => new Date(2026, 11, 1), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
+      _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0};
+    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
+    return {pay, log, RA};
+  };
+  const parts = (ref, amts, types) => amts.map((x, k) => ({childRow: 10 + k, childName: k ? 'Коваль Ігор' : 'Коваль Марта', amount: x, date: '01.12.2026', ref: ref + '/' + (k + 1), payerRaw: 'Петренко Олена',
+    type: (types || [])[k], month: 12, split: {id: ref, ref: ref, total: 38400, payer: 'Петренко Олена', n: amts.length, k: k + 1}}));
+  const T = mk();
+  const r1 = T.RA({iban: 'UA1', by: 'cfo', items: parts('RF1', [20000, 18400])});
+  const r2 = T.RA({iban: 'UA1', by: 'cfo', items: parts('RF1', [20000, 18400])});
+  const r3 = T.RA({iban: 'UA1', by: 'cfo', items: [{childRow: 10, childName: 'Коваль Марта', amount: 38400, date: '01.12.2026', ref: 'RF1', payerRaw: 'Петренко Олена', month: 12}]});
+  check('розбиття: запис і дедуп', 'Факт += частина кожній дитині; повторне застосування й той самий платіж цілим — пропуск',
+    {w: [r1.written, r2.written, r2.skipped, r3.written, r3.skipped], marta: T.pay[10][5], igor: T.pay[11][5], refs: T.log.slice(1).map((r) => r[5]), txt: T.log[1][15], hdr: T.log[0][15]},
+    {w: [2, 0, 2, 0, 1], marta: 21000, igor: 18400, refs: ['RF1/1', 'RF1/2'], txt: '➗ 1/2 · один платіж 38 400 ₴ від Петренко Олена: Коваль Марта 20 000; Коваль Ігор 18 400', hdr: 'Розбиття'});
+  const U = mk();
+  const u1 = U.RA({iban: 'UA1', by: 'cfo', items: [{childRow: 10, childName: 'Коваль Марта', amount: 38400, date: '01.12.2026', ref: 'RF2', payerRaw: 'П', month: 12}]});
+  const u2 = U.RA({iban: 'UA1', by: 'cfo', items: parts('RF2', [20000, 18400])});
+  const u3 = U.RA({iban: 'UA1', by: 'cfo', items: parts('RF3', [20000, 18000])});
+  const u4 = U.RA({iban: 'UA1', by: 'cfo', items: parts('RF4', [20000, 18400], ['navch', 'extras'])});
+  check('розбиття: цілий → не розбивається вдруге; сума ≠ — нічого', 'внесено цілим — частини пропущено; 38 000 ≠ 38 400 — жодної частини; доп — у колонку доп',
+    {u1: u1.written, u2: [u2.written, u2.skipped], u3: [u3.written, u3.errors], marta: U.pay[10][5], igorDop: U.pay[11][7]},
+    {u1: 1, u2: [0, 2], u3: [0, 2], marta: 1000 + 38400 + 20000, igorDop: 18400});
+  const ap = R._rcAppliedByRef(T.log);
+  check('розбиття: «вже внесено»', 'під референсом платежу — обидві дитини з сумами', {kids: (ap.RF1 || []).map((e) => e.child + ' ' + e.amount)}, {kids: ['Коваль Марта 20000', 'Коваль Ігор 18400']});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
