@@ -2092,6 +2092,49 @@ if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
   check('розбиття: «вже внесено»', 'під референсом платежу — обидві дитини з сумами', {kids: (ap.RF1 || []).map((e) => e.child + ' ' + e.amount)}, {kids: ['Коваль Марта 20000', 'Коваль Ігор 18400']});
 }
 
+// ── v7.639: допи грудня → «доп бюджет» січня у файлі наступного року ──
+if (src.indexOf('\nfunction _exportAttendanceToPaymentsWithNext(') >= 0){
+  const run = (cpm, opts) => {
+    // Payment-файл 2027: шапка 3 рядки, група, дві дитини (вигадані)
+    const W = cpm === 7 ? 2 + 12 * 7 : 2 + 12 * 5;
+    const pay = [Array(W).fill(''), Array(W).fill(''), Array(W).fill(''), ['Пізнайки'].concat(Array(W - 1).fill('')), ['Коваль Марта'].concat(Array(W - 1).fill('')), ['Коваль Ігор'].concat(Array(W - 1).fill(''))];
+    const att = [['h'], ['m1'], ['m2'], ['m3'], ['m4']];
+    const recs = {m1: {loc: 'Тест', date: '2026-12-01', child: 'Коваль Марта', price: 250}, m2: {loc: 'Тест', date: '2026-12-02', child: 'Коваль Марта', price: 250},
+                  m3: {loc: 'Тест', date: '2026-12-01', child: 'Коваль Ігор', price: 400}, m4: {loc: 'Тест', date: '2026-11-20', child: 'Коваль Ігор', price: 999}};
+    const journal = [], writes = [], sh = {getDataRange: () => ({getValues: () => pay, getFormulas: () => pay.map((r) => r.map(() => ''))}),
+      getRange: (r, c) => ({setValue: (v) => { writes.push([r, c, v]); pay[r - 1][c - 1] = v; }})};
+    const env = {
+      PAY_BASE_YEAR: 2026, MONTHS_CAL_UA: ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'],
+      Logger: {log(){}}, trim: (x) => String(x == null ? '' : x).trim(), _nameFoldTight: (x) => String(x).toLowerCase().replace(/\s+/g, ''),
+      _closedGuard: () => null, _getAttendanceSheet: () => ({getDataRange: () => ({getValues: () => att})}), _parseAttendanceRow: (r) => recs[r[0]] || {},
+      _nextMonth: (m, y) => (m === 12 ? {month: 1, year: y + 1} : {month: m + 1, year: y}),
+      _getLocationPaymentRegistry: () => ({sheetId: 'X26', sheetName: 'Payment', colsPerMonth: cpm}),
+      _payFileFor: (loc, y, o) => (opts.noFile ? null : (o && o.allowUpr ? {sh: sh, cpm: cpm} : null)), _payYearRO: () => false, _payRO: () => ({ok: false}),
+      SpreadsheetApp: {openById: () => { throw new Error('файл 2026 не мав відкриватись'); }},
+      isGroupHeaderRow: (r) => String(r[0]) === 'Пізнайки', _dopLinkMarks: () => [], _kidCardsOfLoc: () => [], _closedMonthsSet: () => ({}),
+      _journalMonthsForPayment: () => [], _readJournalForTarget: (loc, k, y, m) => ({byNormName: {}, y: y, m: m}),
+      _commitJournalUpdates: (j, ops) => ops.forEach((o) => journal.push([o.year, o.month, o.name, o.newSum])),
+      _payPickRow: (rows) => rows[0], _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, budDop: 4} : {cpm: 5, budDop: 3}),
+    };
+    const R = new Function(...Object.keys(env), ['_exportAttendanceToPaymentsCore', '_exportAttendanceToPaymentsWithNext'].map(fn).join('\n') +
+      '\nreturn {core:_exportAttendanceToPaymentsCore, withNext:_exportAttendanceToPaymentsWithNext};')(...Object.values(env));
+    const res = R.core({loc: 'Тест', year: 2027, srcYear: 2026, month: 12});
+    return {res, writes, journal};
+  };
+  const a = run(5, {}), b = run(7, {}), c = run(5, {noFile: true});
+  check('допи грудня → січень 2027', 'Марта 2×250, Ігор 400 → «доп бюджет» січня: 5 колонок — E (5), 7 колонок (Школа 228) — F (6); листопадові відмітки не беруться; журнал — рік 2027',
+    {w5: a.writes.map((w) => w.join(':')), w7: b.writes.map((w) => w.join(':')), j: a.journal.map((x) => x.join(':')), months: a.res.months, noFile: !!c.res.skipped},
+    {w5: ['5:5:500', '6:5:400'], w7: ['5:6:500', '6:6:400'], j: ['2027:1:Коваль Марта:500', '2027:1:Коваль Ігор:400'], months: [1], noFile: true});
+  // обгортка: прохід за рік файлу + другий — у наступний рік (лише грудень / повний прохід)
+  const calls = [];
+  const W2 = new Function('_exportAttendanceToPaymentsCore', fn('_exportAttendanceToPaymentsWithNext') + '\nreturn _exportAttendanceToPaymentsWithNext;')((p) => { calls.push([p.year, p.month || 0, p.srcYear || 0]); return {ok: true}; });
+  W2({loc: 'Тест', year: 2026, month: 12}); W2({loc: 'Тест', year: 2026, month: 11}); W2({loc: 'Тест', year: 2026});
+  check('допи: другий прохід у наступний рік', 'грудень і повний прохід → ще й 2027 (srcYear 2026, month 12); листопад — ні',
+    {calls: calls.map((x) => x.join('/'))}, {calls: ['2026/12/0', '2027/12/2026', '2026/11/0', '2026/0/0', '2027/12/2026']});
+  check('2027 розблоковано', 'PAY_READONLY_YEARS порожній; файли 2027 Управління підключені',
+    {ro: /var PAY_READONLY_YEARS = \{\};/.test(src), upr: ['Житомир', 'Манхетен (Благо)', 'Нац.Гвардії (Благо)', 'Хіміків (Благо)'].every((l) => src.indexOf("'" + l + "':") > 0)}, {ro: true, upr: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

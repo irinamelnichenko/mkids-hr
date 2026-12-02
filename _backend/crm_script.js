@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.639: допи грудня → «доп бюджет» січня у файлі 2027 (експорт пише в файл наступного року, свій журнал; Школа 228 — її 7 колонок); 2027 знято з PAY_READONLY_YEARS (рішення CFO); файли 2027 Управління (Житомир, Манхетен, Благозаврик = Нац.Гвардії, Хіміків) — лише для експорту допів
 // v7.638: звірка платежів — авто-розбиття на статті однієї дитини (навч. / доп / харчування — лише статті, які приймає рахунок; харчування — де є його колонки, Школа 228), і дитина × стаття; «харчування» у reconcileApply — колонка «Факт харч»
 // v7.637: звірка платежів — розбиття одного надходження на кількох дітей (➗ Розділити / «авто-розбиття», коли сума = залишкам або бюджетам місяця кількох дітей платника): частини з референсом «<реф>/1», «/2», усі або жодної, колонка «Розбиття» у «Звірки_Платежів», дедуп проти цілого платежу
 // v7.625: payCellHistory — значення клітинки Payment за версіями файлу (хто зберіг версію), лише читання
@@ -10540,7 +10541,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.638', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.639', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12462,7 +12463,12 @@ var PAY_FILES_BY_YEAR = {
     'Кругла':         '1-5j7y6Wyx-0hjoSofWWRaiCJ2mOWP_HIgYZR9JCy9WU',
     'Бігова':         '1aFav6DhwJUrWUhjssYH1JstPJTxfZUoH_GC9SoCYt5I',
     'Школа Осокорки': '1cAOGTgVF2kFmR9QOTEwPrasbJYdDIkWUiJQzofasf7U',   // v7.473: файли CFO (раніше 1fzBOVCi… — стара копія з BKP-вкладками)
-    'Школа 228':      '1kM6BC7gSpS7WMhRcjUJNGqMeAALaK5G9Z9v9WJyWVZU'    // v7.473 (раніше 14nGMKZt…)
+    'Школа 228':      '1kM6BC7gSpS7WMhRcjUJNGqMeAALaK5G9Z9v9WJyWVZU',   // v7.473 (раніше 14nGMKZt…)
+    // v7.639: Управління — лише для експорту допів (грудень → січень); решта дій системи їх і далі не чіпає (_payFileFor без allowUpr)
+    'Житомир':             '1kaZCjKcR5SvSCnr7We1PuXjZceRlakpa_WE_fe5ktCI',
+    'Манхетен (Благо)':    '1ZjxfquOM3tHoYEcqy2zmiNUgxCsvB2m9ZKYfqqiEaNA',
+    'Нац.Гвардії (Благо)': '1kXYLSrjaHXF7tSxSwx45HAfH43rPXKywEy4XjPYCefw',   // Благозаврик_27
+    'Хіміків (Благо)':     '13OaSPgjfOOLoScJHrIXrA2FHg5zhYFRYrfwngILOLEU'
   }
 };
 var PAY_BASE_YEAR = 2026;   // рік файлів реєстру CONFIG
@@ -12471,7 +12477,7 @@ var CLOSED_LOCS = {'Борщагівка': '30.11.2026'};
 function _locClosed(loc){ return Object.prototype.hasOwnProperty.call(CLOSED_LOCS, String(loc || '').trim()); }
 // v7.469 (рішення CFO 21.10.2026): файли цих років — ЛИШЕ ЧИТАННЯ. Жодна дія системи в них не пише (новий договір,
 //   розірвання, перехід, чистка, бюджет, CF, OPEX, назви груп, пілот); прев'ю показують «лише читання». Зняти — прибрати рік звідси.
-var PAY_READONLY_YEARS = {2027: true};
+var PAY_READONLY_YEARS = {};   // v7.639: 2027 розблоковано (рішення CFO 02.12.2026)
 function _payYearRO(y){ return !!PAY_READONLY_YEARS[Number(y)]; }
 function _payRO(y){ return {ok:false, code:'READ_ONLY', error:'Файли ' + y + ' — лише для читання (рішення CFO 21.10.2026)'}; }
 
@@ -12644,10 +12650,12 @@ var PAY_SPLIT_HEADER = ['Локація','Рік','ПІБ','ID картки','З
 function _payAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('PAY_AUTO') === '1'; } catch(e){ return false; } }
 
 // Файл Payment локації за роком: {ss, sh, cpm, LO, year, file, group?} або null. Під-локація (Школа Кар'єрна) — файл хоста.
-function _payFileFor(loc, year){
+function _payFileFor(loc, year, opt){
   if (_locClosed(loc) && Number(year) && Number(year) !== PAY_BASE_YEAR) return null;   // v7.634: закрита — файлу наступного року немає
   var reg = _getLocationPaymentRegistry(loc);
-  if (!reg || !reg.sheetId || /управл/i.test(reg.typ || '')) return null;
+  if (!reg || !reg.sheetId) return null;
+  // Управління — поза діями системи; v7.639: виняток — експорт допів у файл наступного року (opt.allowUpr)
+  if (/управл/i.test(reg.typ || '') && !(opt && opt.allowUpr && Number(year) && Number(year) !== PAY_BASE_YEAR)) return null;
   var cpm = reg.colsPerMonth || 5, y = Number(year) || PAY_BASE_YEAR, id = reg.sheetId, name = reg.sheetName || 'Payment';
   if (y !== PAY_BASE_YEAR){
     var sub = _subLocOf(loc), host = sub ? sub.host : loc, map = PAY_FILES_BY_YEAR[y];
@@ -27926,8 +27934,19 @@ function _dopExpLocked(params, core){
   try { var r = core(params); try { SpreadsheetApp.flush(); } catch(_f){} return r; }
   finally { _DOP_EXP_LOCKED = false; _dopMutexRelease(); }
 }
+// v7.639: відмітки грудня → «доп бюджет» січня у файлі НАСТУПНОГО року (як знижки у v7.610). Той самий замок, свій журнал (рік файлу).
+function _exportAttendanceToPaymentsWithNext(p){
+  var a = _exportAttendanceToPaymentsCore(p);
+  var y = Number(p.year) || new Date().getFullYear(), m = Number(p.month) || 0;
+  if (a && a.ok && !p.srcYear && (!m || m === 12)){
+    var p2 = {}; for (var k in p) p2[k] = p[k];
+    p2.year = y + 1; p2.srcYear = y; p2.month = 12;
+    try { a.nextYear = _exportAttendanceToPaymentsCore(p2); } catch(_ny){ a.nextYear = {ok:false, error:String(_ny && _ny.message || _ny)}; }
+  }
+  return a;
+}
 function exportAttendanceToPayments(params){
-  var r = _dopExpLocked(params, _exportAttendanceToPaymentsCore);
+  var r = _dopExpLocked(params, _exportAttendanceToPaymentsWithNext);
   // v7.605: записали в Payment — одразу оновлюємо «Оплати-Рік» цієї локації (рахунки читають зведення)
   if (r && r.ok && !r.queued && !(params && params.dryRun === true) && (Number(r.cellsWritten) || Number(r.formulaCellsConverted) || 0) > 0){
     try { r.yearly = refreshYearlyLoc(String(params.loc || '').trim(), {force:true}); } catch(_y){ r.yearly = {ok:false, error:String(_y && _y.message || _y)}; }
@@ -27940,6 +27959,7 @@ function _exportAttendanceToPaymentsCore(params){
     if (!loc) return {ok: false, error: 'Параметр loc обовʼязковий'};
     var year = Number(params.year) || new Date().getFullYear();
     var srcMonthOne = Number(params.month) || 0;   // опційно: лише цей source-місяць (сумісність)
+    var srcYear = Number(params.srcYear) || year;  // v7.639: рік source-місяця (грудень 2026 → файл 2027)
     var dryRun = (params.dryRun === true);          // v7.93: прев'ю без запису
     if (srcMonthOne && (srcMonthOne < 1 || srcMonthOne > 12)) return {ok:false, error:'month має бути 1-12'};
     // v7.235 FORCE: клітинка = сума відміток, без дельти. Для випадку «експорт
@@ -27955,7 +27975,7 @@ function _exportAttendanceToPaymentsCore(params){
     if (force && !srcMonthOne) return {ok:false, error:'force вимагає явний month (source-місяць)'};
     if (force && !dryRun && params.confirm !== 'YES_FORCE')
       return {ok:false, error:'force-запис вимагає confirm:"YES_FORCE"'};
-    if (srcMonthOne && !dryRun){ var _cg = _closedGuard({year: year, month: srcMonthOne}); if (_cg) return _cg; }   // v7.291 джерельний місяць
+    if (srcMonthOne && !dryRun){ var _cg = _closedGuard({year: srcYear, month: srcMonthOne}); if (_cg) return _cg; }   // v7.291 джерельний місяць
     Logger.log('[exportAttendanceToPayments] START loc="%s" year=%s srcMonthOne=%s', loc, year, srcMonthOne);
 
     // === 1. Відмітки → бакети (ПІБ × target-місяць). target = _nextMonth(місяць САМОЇ відмітки). ===
@@ -27971,7 +27991,7 @@ function _exportAttendanceToPaymentsCore(params){
       var mday = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(rec.date || ''));
       if (!mday) continue;
       var srcY = Number(mday[1]), srcM = Number(mday[2]);
-      if (srcMonthOne && !(srcY === year && srcM === srcMonthOne)) continue;   // фільтр source-місяця
+      if (srcMonthOne && !(srcY === srcYear && srcM === srcMonthOne)) continue;   // фільтр source-місяця
       var t = _nextMonth(srcM, srcY);              // ← ключове: target від дати ВІДМІТКИ
       if (t.year !== year) continue;               // ціль поза роком файлу (напр. груд→січ) — інший файл
       srcMonthsSeen[srcY + '-' + srcM] = true;
@@ -27983,8 +28003,16 @@ function _exportAttendanceToPaymentsCore(params){
     // === 2. Payment-файл локації + індекс імен ===
     var reg = _getLocationPaymentRegistry(loc);
     if (!reg || !reg.sheetId) return {ok: false, error: 'Локацію "' + loc + '" не знайдено в CONFIG-реєстрі'};
-    var paymentSS = SpreadsheetApp.openById(reg.sheetId);
-    var paySh = paymentSS.getSheetByName(reg.sheetName) || paymentSS.getSheets()[0];
+    var paySh;
+    if (year !== PAY_BASE_YEAR){   // v7.639: файл іншого року (2027) — з PAY_FILES_BY_YEAR; розкладка колонок та сама (Школа 228 — 7)
+      var _fy = _payFileFor(loc, year, {allowUpr:true});
+      if (!_fy) return {ok:true, loc:loc, year:year, skipped:'файлу ' + year + ' для локації немає', months:[], updated:0, totalAmount:0, cellsWritten:0, details:[], notFound:[]};
+      if (_payYearRO(year) && !dryRun) return _payRO(year);
+      paySh = _fy.sh;
+    } else {
+      var paymentSS = SpreadsheetApp.openById(reg.sheetId);
+      paySh = paymentSS.getSheetByName(reg.sheetName) || paymentSS.getSheets()[0];
+    }
     if (!paySh) return {ok: false, error: 'Лист "' + reg.sheetName + '" не знайдено у файлі локації'};
     var data     = paySh.getDataRange().getValues();
     var formulas = paySh.getDataRange().getFormulas();   // один зайвий read замість 12 пер-місячних
@@ -28022,7 +28050,7 @@ function _exportAttendanceToPaymentsCore(params){
     // де відмітки зникли). single (з month): лише _nextMonth(month).
     var monthsToProcess = {};
     if (srcMonthOne){
-      var tOne = _nextMonth(srcMonthOne, year);
+      var tOne = _nextMonth(srcMonthOne, srcYear);
       if (tOne.year === year) monthsToProcess[tOne.month] = true;
     } else {
       Object.keys(monthsTouched).forEach(function(m){ monthsToProcess[Number(m)] = true; });
@@ -28093,7 +28121,7 @@ function _exportAttendanceToPaymentsCore(params){
     return {
       ok: true,
       mode: srcMonthOne ? ('single-source-' + srcMonthOne) : 'full-year',
-      loc: loc, year: year,
+      loc: loc, year: year, srcYear: srcYear,
       dryRun: dryRun, force: force, months: monthList, skippedClosed: skippedClosed,
       updated: updated, totalAmount: totalAmount,
       cellsWritten: cellsWritten, formulaCellsConverted: formulaConverted,
