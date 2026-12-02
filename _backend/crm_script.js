@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.641: payRightFormulasFix — лише ПОРОЖНІ клітинки справа; ручні суми/формули CFO не змінюються ніколи (список manual); перечитування клітинки перед записом; звірка PL = Σ плану рядків дітей
 // v7.640: новий рядок Payment (addPaymentRow, payNewContract) бере формули справа (після BJ: план BQ–CB, з якого тягнеться PL) з найближчого рядка дитини свого блоку; payRightFormulasFix — перевірка/виправлення файлів 2026/2027 за формулою-зразком колонки + звірка PL (рядок 3) з бюджетами
 // v7.639: допи грудня → «доп бюджет» січня у файлі 2027 (експорт пише в файл наступного року, свій журнал; Школа 228 — її 7 колонок); 2027 знято з PAY_READONLY_YEARS (рішення CFO); файли 2027 Управління (Житомир, Манхетен, Благозаврик = Нац.Гвардії, Хіміків) — лише для експорту допів
 // v7.638: звірка платежів — авто-розбиття на статті однієї дитини (навч. / доп / харчування — лише статті, які приймає рахунок; харчування — де є його колонки, Школа 228), і дитина × стаття; «харчування» у reconcileApply — колонка «Факт харч»
@@ -10542,7 +10543,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.640', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.641', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12789,8 +12790,9 @@ function _payRightCanon(rowsF, from0, lc){
   }
   return out;
 }
-// POST {action:'payRightFormulasFix', loc, year, dryRun} (CFO): рядки дітей, де формули справа (після BJ) порожні або не як у сусідів →
-//   формула-зразок; дані до BJ не чіпає; 2026 — колонки плану червня–вересня (заморожені) лише в звіті. Звірка PL: рядок 3 (план) = Σ бюджетів навч.
+// POST {action:'payRightFormulasFix', loc, year, dryRun} (CFO): ПОРОЖНІ клітинки справа (після BJ) у рядках дітей → формула-зразок колонки.
+//   Клітинки зі значенням або іншою формулою НЕ змінюються ніколи (ручні суми CFO для PL) — лише список (manual).
+//   Дані до BJ не чіпає; 2026 — колонки червня–вересня (заморожені) не заповнює. Звірка PL: рядок 3 = Σ клітинок плану по рядках дітей.
 function payRightFormulasFix(body){
   body = body || {};
   if (body.dryRun === false && !_payCfoOnly(body)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -12805,13 +12807,15 @@ function payRightFormulasFix(body){
       if (_isGraduatedHeader(b.title)) return;
       for (var r = b.hdr + 1; r < b.next; r++){ var nm = trim(String((V[r - 1] || [])[0] || '')); if (nm && !isGroupHeaderRow(V[r - 1], 1)) kids.push({row:r, name:nm, f:F[r - 1], v:V[r - 1]}); }
     });
-    var canon = _payRightCanon(kids, from0, lc), fixes = [], frozen = [];
+    var canon = _payRightCanon(kids, from0, lc), fixes = [], frozen = [], manual = [];
     var monthOf = function(c){ for (var r = 0; r < 3; r++){ var t = String((V[r] || [])[c] || '').toLowerCase().trim(); for (var m = 0; m < 12; m++) if (t === String(MONTHS_CAL[m]).toLowerCase()) return m + 1; } return 0; };
     kids.forEach(function(k){
       Object.keys(canon).forEach(function(cs){
         var c = Number(cs), want = canon[c], have = String(k.f[c] || '');
         if (have === want) return;
-        var item = {row:k.row, name:k.name, a1:_colLetter(c) + k.row, before:have || (k.v[c] === '' || k.v[c] == null ? '' : String(k.v[c])), after:want};
+        var empty = !have && (k.v[c] === '' || k.v[c] == null);
+        var item = {row:k.row, name:k.name, a1:_colLetter(c) + k.row, before:have || (empty ? '' : String(k.v[c])), after:want};
+        if (!empty){ manual.push(item); return; }   // v7.640: ручне — ніколи не змінюємо
         var mo = monthOf(c);
         if (year === PAY_BASE_YEAR && mo >= 6 && mo <= 9){ frozen.push(item); return; }
         fixes.push(item);
@@ -12820,22 +12824,25 @@ function payRightFormulasFix(body){
     if (!dryRun && fixes.length){
       var lock = LockService.getScriptLock(); try { lock.waitLock(30000); } catch(_l){ return {ok:false, error:'LOCK_TIMEOUT'}; }
       try {
-        fixes.forEach(function(x){ sh.getRange(x.row, _colIndex1(x.a1.replace(/\d+$/, ''))).setFormulaR1C1(x.after); });
+        fixes.forEach(function(x){   // перечитуємо клітинку перед записом — лише якщо досі порожня
+          var cell = sh.getRange(x.row, _colIndex1(x.a1.replace(/\d+$/, '')));
+          if (!cell.getFormula() && (cell.getValue() === '' || cell.getValue() == null)) cell.setFormulaR1C1(x.after); else x.skipped = true;
+        });
+        fixes = fixes.filter(function(x){ return !x.skipped; });
         SpreadsheetApp.flush();
         _moneyJournalLog(fixes.map(function(x){ return {by:body.by || 'CFO', route:'payRightFormulasFix', loc:loc, name:x.name, year:year, month:'',
           col:x.a1, before:x.before, after:x.after, reason:'формула справа як у сусідніх рядків (план → PL)'}; }));
       } finally { try { lock.releaseLock(); } catch(_r){} }
     }
-    // звірка PL: рядок 3 у колонках плану (місяць у шапці) = Σ «Бюджет навч» місяця по рядках дітей
+    // звірка PL: рядок 3 (з нього PL) у колонках плану = Σ клітинок плану по рядках дітей (разом із ручними сумами)
     var pl = [], V2 = dryRun ? V : sh.getRange(1, 1, lr, lc).getValues();
     for (var c = from0; c < lc; c++){
       var mo = monthOf(c); if (!mo || !canon[c]) continue;
-      var bcol = (mo - 1) * f.cpm + f.LO.budNavch + 1, sum = 0;
-      kids.forEach(function(k){ sum += Number(toNum((V2[k.row - 1] || [])[bcol])) || 0; });
+      var sum = 0; kids.forEach(function(k){ sum += Number(toNum((V2[k.row - 1] || [])[c])) || 0; });
       var r3 = Number(toNum((V2[2] || [])[c])) || 0;
-      pl.push({month:mo, col:_colLetter(c), row3:Math.round(r3), budgets:Math.round(sum), diff:Math.round(r3 - sum)});
+      pl.push({month:mo, col:_colLetter(c), row3:Math.round(r3), plan:Math.round(sum), diff:Math.round(r3 - sum)});
     }
-    return {ok:true, dryRun:dryRun, loc:loc, year:year, file:f.file, kids:kids.length, canonCols:Object.keys(canon).length, fixes:fixes, frozen:frozen, pl:pl};
+    return {ok:true, dryRun:dryRun, loc:loc, year:year, file:f.file, kids:kids.length, canonCols:Object.keys(canon).length, fixes:fixes, frozen:frozen, manual:manual, pl:pl};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 // ── журнал переходів ──
