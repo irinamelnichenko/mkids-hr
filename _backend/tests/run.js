@@ -2135,6 +2135,29 @@ if (src.indexOf('\nfunction _exportAttendanceToPaymentsWithNext(') >= 0){
     {ro: /var PAY_READONLY_YEARS = \{\};/.test(src), upr: ['Житомир', 'Манхетен (Благо)', 'Нац.Гвардії (Благо)', 'Хіміків (Благо)'].every((l) => src.indexOf("'" + l + "':") > 0)}, {ro: true, upr: true});
 }
 
+// ── v7.640: формули справа (план BQ–CB → PL) у новому рядку Payment ──
+if (src.indexOf('\nfunction _payRightPlan(') >= 0){
+  const P = new Function('trim', ['_payRightFrom0', '_payOwnRowR1C1', '_payRightPlan', '_payRightCanon', '_payNeighborChild'].map(fn).join('\n') +
+    '\nreturn {_payRightFrom0, _payOwnRowR1C1, _payRightPlan, _payRightCanon, _payNeighborChild};')((x) => String(x == null ? '' : x).trim());
+  const W = 81, like = Array(W).fill(''); like[10] = '=RC[-5]';   // K = F (до BJ — не беремо)
+  for (let m = 0; m < 12; m++) like[68 + m] = '=RC[' + (-(68 + m) + (5 + m * 5)) + ']';   // BQ… = F, K, … BI свого рядка
+  like[62] = ''; like[80] = '=IMPORTRANGE("x";"A1")';
+  const tgtF = Array(W).fill(''), tgtV = Array(W).fill(''); tgtV[70] = 123;   // одна клітинка вже з даними
+  const plan = P._payRightPlan(like, tgtF, tgtV, P._payRightFrom0(5));
+  check('формули справа: новий рядок', 'план BQ–CB як у сусіда (11 з 12 — одна клітинка з даними лишається), до BJ і IMPORTRANGE — ні; 7 колонок — з 86',
+    {n: plan.length, first: plan[0] && plan[0].c0, has70: plan.some((x) => x.c0 === 70), has10: plan.some((x) => x.c0 === 10), imp: plan.some((x) => x.c0 === 80), f7: P._payRightFrom0(7)},
+    {n: 11, first: 68, has70: false, has10: false, imp: false, f7: 86});
+  check('формули справа: лише свій рядок', 'R[-1]C / R5C — ні; RC[-63] — так',
+    {a: P._payOwnRowR1C1('=RC[-63]'), b: P._payOwnRowR1C1('=R[-1]C[2]'), c: P._payOwnRowR1C1('=R5C3'), d: P._payOwnRowR1C1('=SUM(R[1]C:R[10]C)')}, {a: true, b: false, c: false, d: false});
+  const rows = [1, 2, 3, 4, 5].map((r) => ({row: r, f: Array(W).fill('')}));
+  rows.forEach((r, i) => { if (i < 4) r.f[68] = '=RC[-63]'; });
+  rows[4].f[68] = ''; rows[0].f[69] = '=RC[-59]';
+  const canon = P._payRightCanon(rows, 62, W);
+  check('формули справа: зразок колонки', 'BQ — формула 4 з 5 рядків; BR — лише 1 рядок, зразка нема', {bq: canon[68], br: canon[69] || null}, {bq: '=RC[-63]', br: null});
+  const data = [[], [], [], ['Група'], ['А'], [''], [''], ['Б'], ['Наступна']];
+  check('формули справа: сусід у блоці', 'новий рядок 6 → найближча дитина вище (5); рядок 7 → 8 нижче', {a: P._payNeighborChild(data, 6, {hdr: 4, next: 9}), b: P._payNeighborChild(data, 7, {hdr: 4, next: 9})}, {a: 5, b: 8});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
