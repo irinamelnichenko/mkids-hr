@@ -56,10 +56,8 @@ h1{font-size:18px;margin:4px 0 10px}
 <div class="wrap">
   <div id="login" class="login hidden">
     <h1>m.kids — фінанси</h1>
-    <input id="lg" placeholder="Логін" autocomplete="username">
-    <input id="pw" type="password" placeholder="Пароль" autocomplete="current-password">
-    <button id="go">Увійти</button>
-    <div class="err" id="lerr"></div>
+    <p id="lerr" style="color:var(--ink2)">Увійдіть у систему як CFO або власник.</p>
+    <a href="./" style="display:block;text-align:center;background:var(--acc);color:#fff;padding:10px;border-radius:8px;text-decoration:none">На головну</a>
   </div>
 
   <div id="app" class="hidden">
@@ -67,7 +65,7 @@ h1{font-size:18px;margin:4px 0 10px}
       <h1 style="margin:0">Фінанси мережі</h1>
       <span class="sp"></span>
       <span class="meta" id="built"></span>
-      <button id="out" title="Вийти">Вийти</button>
+      <a href="./" style="padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-decoration:none">← Система</a>
     </div>
     <div class="bar">
       <select id="loc"></select>
@@ -99,7 +97,7 @@ h1{font-size:18px;margin:4px 0 10px}
 (function(){
 'use strict';
 var API = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec';
-var TK = 'mk_fin_token';
+var SK = 'mkids_session';   // v7.653: вхід — сесія системи (index.html), окремого логіну немає
 var MON = ['Січ','Лют','Бер','Кві','Тра','Чер','Лип','Сер','Вер','Жов','Лис','Гру'];
 var MONF = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
 // показники: індекси в масивах знімка pl [rev,exp,fund,opex,ebitda,kids], cf [cfIn,cash]
@@ -119,7 +117,9 @@ var D = null, S = {loc:'', y:0, m:0, per:'m', met:'rev', sort:'rev', dir:-1, hid
 var NOW = new Date(), CY = NOW.getFullYear(), CM = NOW.getMonth();
 
 function $(id){ return document.getElementById(id); }
-function tok(){ try { return localStorage.getItem(TK) || ''; } catch(e){ return ''; } }
+function sess(){ try { return JSON.parse(localStorage.getItem(SK) || 'null') || null; } catch(e){ return null; } }
+function tok(){ var s = sess(); return (s && s.token) || ''; }
+function allowed(){ var s = sess(), u = s && s.user; if (!u) return false; var r = String(u.role || '').toLowerCase().trim(); return !!(u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1)); }
 function fmt(v, m){
   if (v == null || isNaN(v)) return '—';
   if (m && m.pct) return (Math.round(v * 10) / 10).toLocaleString('uk-UA') + '%';
@@ -131,26 +131,13 @@ function fmt(v, m){
 }
 function full(v){ return v == null ? '—' : Math.round(v).toLocaleString('uk-UA') + ' ₴'; }
 
-function showLogin(msg){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lerr').textContent = msg || ''; }
-async function login(){
-  var l = $('lg').value.trim(), p = $('pw').value;
-  if (!l || !p){ $('lerr').textContent = 'Введіть логін і пароль'; return; }
-  $('go').disabled = true; $('lerr').textContent = 'Вхід…';
-  try {
-    var r = await fetch(API, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action:'authenticate', login:l, password:p})});
-    var j = await r.json();
-    if (!j.ok){ $('lerr').textContent = j.message || j.error || 'Помилка входу'; return; }
-    localStorage.setItem(TK, j.token); $('pw').value = '';
-    await load();
-  } catch(e){ $('lerr').textContent = 'Помилка зʼєднання'; }
-  finally { $('go').disabled = false; }
-}
+function showLogin(msg){ $('app').classList.add('hidden'); $('login').classList.remove('hidden'); $('lerr').textContent = msg || 'Увійдіть у систему як CFO або власник.'; }
 async function load(){
-  var t = tok(); if (!t){ showLogin(); return; }
+  var t = tok(); if (!t || !allowed()){ showLogin(); return; }
   try {
     var r = await fetch(API + '?action=getFinDash&token=' + encodeURIComponent(t), {redirect:'follow'});
     var j = await r.json();
-    if (!j.ok){ localStorage.removeItem(TK); showLogin(j.code === 'AUTH' ? 'Немає доступу або сесія завершилась — увійдіть' : (j.error || 'Помилка')); return; }
+    if (!j.ok){ showLogin(j.code === 'AUTH' ? 'Немає доступу або сесія завершилась — увійдіть у систему знову.' : (j.error || 'Помилка')); return; }
     D = prep(j); $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     if (j.who === 'cfo'){ $('adm').classList.remove('hidden'); audit(); }
     if (!D.years.length){ $('tiles').innerHTML = '<div class="note">Знімка ще немає' + (j.who === 'cfo' ? ' — натисніть «Зібрати знімок» внизу сторінки.' : '.') + '</div>'; return; }
@@ -317,8 +304,6 @@ function table(){
 
 // події
 $('reb').onclick = rebuild;
-$('go').onclick = login; $('pw').addEventListener('keydown', function(e){ if (e.key === 'Enter') login(); });
-$('out').onclick = function(){ localStorage.removeItem(TK); D = null; showLogin(); };
 $('loc').onchange = function(){ S.loc = this.value; render(); };
 $('yr').onchange = function(){ S.y = Number(this.value); render(); };
 $('mo').onchange = function(){ S.m = Number(this.value); render(); };
