@@ -2250,6 +2250,38 @@ if (src.indexOf('\nfunction _cfoClosedUpTo(') >= 0){
     {closed: mk(11)([row], 12, 2026).by['Дитина'].overN, open: mk(0)([row], 12, 2026).by['Дитина'].overN}, {closed: 0, open: 10000});
 }
 
+// ── v7.651: фін. дашборд — розбір PL / CF (синтетичні дані) ──
+if (src.indexOf('\nfunction _finParsePL(') >= 0){
+  const FD = new Function(['FIN_MON_EN', 'FIN_MON_UA', 'FIN_MON_RU'].map(varLine).join('\n') + '\n' + varBlock('FIN_PL_RE') + '\n' +
+    ['_finMonthOf', '_finMonthCols', '_finNum', '_finFindRow', '_finParsePL', '_finParseCF'].map(fn).join('\n') + '\nreturn {_finParsePL, _finParseCF, _finMonthOf};')();
+  const MS = ['Jan 25','Feb 25','Mar 25','','Apr 25','May 25','Jun 25','','Jul 25','Aug 25','Sep 25','','Oct 25','Nov 25','Dec 25',''];
+  const row = (lab, f) => ['', lab].concat(MS.map((m, i) => m ? f(i) : 999999));
+  const pl = [[], row('Students', () => '  30 '), [], ['', '', 'План'], ['', 'PL, UAH'].concat(MS),
+    row(' TOTAL GROSS REVENUES', (i) => 100000 + i), row('Оплата за навчання', () => 1), row('TOTAL EXPENCES ', () => 80000), row('Rent', () => 5),
+    row('Labour', () => 40000), row('', () => 0.4), row('Taxes  Labour', () => '  8 000 '), row('EBITDA', () => 20000), row('% Ebitda', () => 0.2),
+    [], row('На 1 дитину', () => 1), row('Labour (основний персонал)', () => 7), row('EBITDA', () => 3)];
+  const P = FD._finParsePL(pl);
+  const cf = [[], [], ['CF UAH', '', ' Факт', ' Бюджет', '', ' Факт'], ['', '', ' Січень', '', '', ' Лютий', '', '', 'Березень', '', '', 'Квітень', '', '', 'Травень', '', '', 'Червень', '', '', 'Липень', '', '', 'Серпень', '', '', 'Вересень', '', '', 'Жовтень', '', '', 'Листопад', '', '', 'Грудень'],
+    ['Надходження грошових коштів', '', 500, 999, 0, 600], ['Грошовий потік накопичувально ', '', 100, 777, 0, 250], ['Залишок ГК на початок', 1000]];
+  const C = FD._finParseCF(cf);
+  check('фін. дашборд: розбір PL і CF', 'місяці без кварталів; ФЗП = Labour + Taxes; OPEX = витрати − ФЗП; перший EBITDA; CF — факт, залишок = початок + накопичувально',
+    {hdr: P.hdr, jan: P.months[0], apr: P.months[3].rev, dec: P.months[11].rev, miss: P.miss, cfJan: C.months[0], cfFeb: C.months[1], m: [FD._finMonthOf('Січень'), FD._finMonthOf('Dec 26'), FD._finMonthOf('Q1'), FD._finMonthOf('План')]},
+    {hdr: 5, jan: {rev: 100000, exp: 80000, fund: 48000, opex: 32000, ebitda: 20000, kids: 30}, apr: 100004, dec: 100014, miss: [], cfJan: {cfIn: 500, cash: 1100}, cfFeb: {cfIn: 600, cash: 1250}, m: [0, 11, -1, -1]});
+}
+
+if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 0){
+  const FD = new Function(['FIN_MON_EN', 'FIN_MON_UA', 'FIN_MON_RU'].map(varLine).join('\n') + '\n' +
+    ['_finMonthOf', '_finMonthCols', '_finNum', '_finFindRow', '_finParseCF'].map(fn).join('\n') + '\nreturn {_finParseCF, _finMonthOf};')();
+  const ru = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+  const h3 = ['', '', 'Факт', 'Факт', 'Факт', 'Факт', ''], h4 = ['', '', ' Сентябрь', ' Октябрь', ' Ноябрь', ' Декабрь', ''];
+  ru.forEach((m) => { h3.push('Бюджет', 'Факт'); h4.push(' ' + m, ''); });
+  const inR = ['Поступление денежных средств', '', 1, 2, 3, 4, ''], cum = ['Денежный поток накопительно', '', 10, 20, 30, 40, ''];
+  ru.forEach((_, i) => { inR.push(999, 100 + i); cum.push(999, 50 + i); });
+  const C = FD._finParseCF([[], [], h3, h4, inR, cum, ['Остаток ДС на начало', 500]]);
+  check('фін. дашборд: CF 2021 (рос.)', 'вересень–грудень 2020 пропускаються; колонка «Факт» поруч із назвою місяця; рос. мітки',
+    {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.651: фінансовий дашборд власника (finance.html, без посилань у системі) — getFinDash / finDashAudit (GET), finDashRebuild (POST, CFO); доступ лише за дійсним токеном CFO (id 1) або власника (founder); знімок PL/CF 2021–2026 на Диску (FIN_SNAP_FILE), поточний рік — раз на добу піггі-беком на dashSnapshotTick; файли лише читаються; Польща й Управління поза дашбордом
 // v7.650: квота — INV_DIRTY лише від заявок групи рахунків (файл / підпис), не від кожного оновлення бота (групи «Банк», особисті, службові); відбиток «inv: бюджети» — вікно від початку доби (не ковзне), перевірка підозрілих 6 год; примітки не частіше 1 разу на 2 год; знімок дашборда — мін. 3 год, «дашборд відкривали» 1,5 год; погодинна статистика тригерів і причини повних тіків
 // v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH): число примітки = борг (без віднімання оплат, слово «борг» не обов'язкове; кілька сум — остання); локація з такими примітками — вступні ЛИШЕ з приміток (картка не рахується)
 // v7.648: закриття місяця CFO по локації (лист CONFIG «Закриття_CFO») — залишок закритого місяця не йде в рахунки й боржників «Банк»; борги вступних з приміток CFO у клітинках «Факт вступ» → блок вступних груп «Банк» і рахунок; cfoCloseReport; прев'ю боржників на дату — CFO особисто
@@ -10695,7 +10696,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.650', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.651', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10862,6 +10863,8 @@ function doGet(e) {
     else if (action === 'getPromoAttention')           result = getPromoAttention(e.parameter || {});      // v7.414 передоплати-здогадки + пропозиції
     else if (action === 'getPlan2027')                result = getPlan2027(e.parameter || {});            // v7.508 план набору 2027 (лише читання, CFO / власник)
     else if (action === 'diagSickOneRow')             result = diagSickOneRow(e.parameter || {});          // v7.520 лікарняний одним рядком — різниця для Payment (лише читання)
+    else if (action === 'getFinDash')                 result = getFinDash(e.parameter || {});             // v7.651 фін. дашборд власника (лише CFO / власник за токеном)
+    else if (action === 'finDashAudit')               result = finDashAudit(e.parameter || {});           // v7.651
     else if (action === 'getTriggerStats')            result = getTriggerStats(e.parameter || {});        // v7.504 час роботи тригерів по днях (квота)
     else if (action === 'getDashboard')               result = getDashboard(e.parameter || {});           // v7.503 дашборд одним запитом зі знімків
     else if (action === 'getDataQuality')             result = getDataQuality(e.parameter || {});         // v7.485 якість даних (лише читання)
@@ -11072,6 +11075,7 @@ function doPost(e) {
     else if (body.action === 'salaryReconcileApply')        result = salaryReconcileApply(body || {});   // v7.26 ЗП apply/dryRun/revert
     else if (body.action === 'reconcileApply')              result = reconcileApply(body || {});   // v6.51.3 ФАЗА 2
     else if (body.action === 'reconcileUndo')               result = reconcileUndo(body || {});    // v7.644 скасувати автовнесення (CFO)
+    else if (body.action === 'finDashRebuild')            result = finDashRebuild(body || {});  // v7.651 знімок фін. дашборда (лише читання файлів)
     else if (body.action === 'cfoCloseMonth')             result = cfoCloseMonth(body || {});   // v7.648
     else if (body.action === 'exportToSalaryExtras')      result = exportToSalaryExtras(body || {});
     else if (body.action === 'recalcSickAbsences')       result = recalcSickAbsences(body || {}); // v7.43 денна шкала
@@ -16089,7 +16093,7 @@ function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTic
   var _t3 = Date.now(); try { _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
-function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); } }
+function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }
 function promoNightly(e){ var _t = Date.now(); try { return _promoNightly__impl(e); } finally { _trigAcc('promoNightly', _t); } }
 function aggregatePayments(e){ var _t = Date.now(); try { return _aggregatePayments__impl(e); } finally { _trigAcc('aggregatePayments', _t); } }
@@ -30817,6 +30821,244 @@ function cfoCloseMonth(p){
   _CFO_CLOSE_MEMO = null;
   return {ok:true, changed:done, open:!!p.open};
 }
+// ═══ v7.651: ФІНАНСОВИЙ ДАШБОРД ВЛАСНИКА (finance.html) — PL і CF локацій 2021–2026, ЛИШЕ ЧИТАННЯ ═══════════
+//   Доступ — ТІЛЬКИ за дійсним токеном CFO (id 1) або власника (роль founder), незалежно від AUTH_ENFORCE;
+//   без токена — відмова (сторінка порожня). Файли лише читаються (getValues), нічого в них не пишеться.
+//   Знімок — JSON-файл на Диску (властивість FIN_SNAP_FILE): минулі роки читаються один раз, поточний — раз на добу
+//   (піггі-бек на dashSnapshotTick, лише коли тік короткий). Відкриття сторінки файли локацій не читає.
+//   Польща й Управління (Житомир / Благо) — поза дашбордом.
+var FIN_YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
+// Файли минулих років (аудит 03.12.2026). 2026 — з реєстру локацій CONFIG.
+var FIN_FILES_HIST = {
+  2021: {"Тичини": "1qQ-vQFSov_0D1rSmWAXRSHZKZYLauqUfvBTTxF6rq9M", "Осокорки": "1BPZGOgvSFZfzVa1boHv-0OwZYMGg7ZzQHkjOEn-2tAY", "Школа 228": "1byk_oBRuzpGS159HMrnmHWp2e_MDWE5sUIUs62yND3Q", "Позняки": "1B_r_Mn5kRM0yd9wsscZaORsnSIZBi3Y4jQy_4wZdcrE", "Кар'єрна": "1JHAbY48pDhyF4ECKbSXLni9H_CTadXxgDvmgQjv_09w", "Голосієво": "124qLKgEf15vk0-rxrZWsbbp3VG2yB3dHIqZmzeaVtLk", "Пуща": "13yZs5gh5ENBxF0ApGUzxC5T_hToLngi4fDpVsap4g-A", "Оранж": "1OBwHgkmENdYfJiD3TPc7h6MIuIQSmfTOqkaJwyY8F_A", "Бровари": "1r8sgoBXNMU1XXuN3MeLDuLuARMLpSC2GzbNGhmGRtR4", "Школа Осокорки": "18tvVXJ_5Lu6EMn4tK7Ac0YDqZ9RIZREa9QkklT8rX7E"},
+  2022: {"Тичини": "1jf8qMKaOd5pBhUApTcGu3ojB7MfuJkSQtZpT9ZYq4iU", "Осокорки": "1CwdlDGe41VroYu7GwaXF51b-k7nwwbOvKv4YMIedw8E", "Школа 228": "1ZP5kNSfuX0xyd3_JG7-Ddw9VnSn3R1A25i12Wwq4UC8", "Позняки": "1SiXJklw66ZrmkVXRO6SR8ijX9wsJcvrR7LoD7-4qftk", "Кар'єрна": "1lJ9BUCvcSSMoJMge7KCQh4ZaRBULMGNyyTzzKI93vc4", "Голосієво": "1RDZUL6Rkh9kNGZ0OwUJUY3hvLpwrw2wOad69ZXHjEkw", "Пуща": "1wzogDA69cjXskcWdXJx4zb-BT2oyoW04t6Grwv4r2h8", "Оранж": "1QItbJ2Sc85kxhDs3_iAbLy2bu9aB5ZxFWkorcz1iV88", "Бровари": "1jPvkOUDeI9I8yrt-noPcrIHp4PPWNv7kc0azf6dXCaQ", "Школа Осокорки": "1NTQfAA7mug4YTj8pI5cgyXdcsdRsWXKLaRvueoqTNTg"},
+  2023: {"Тичини": "1fQGJy6D84MoRMM8SrvAXJK_sdyv4eNTJ1RWMpq7LpuY", "Осокорки": "1ac-AHKb_8bfYMr3X2OH-Q5SxUNpO79y9uaL7VGb5EAs", "Кругла": "1zXog6fu6pNRKz9RqXcqtuKyCz3xhDXsRNbEThT1BlNY", "Школа 228": "13Gj1Tml8iPCIOzeoWyg1fap-0eapH4kgfuhzqEUHUg8", "Позняки": "1SZ242LDezP9R-eHjv7Oel7J9aBYxr0upmdnF3QyiqVo", "Кар'єрна": "1-xksB2KFZ1X4cIY9lnyRVfBqm4l2I_kax2Db2t6WBWY", "Голосієво": "1HqNzZf-Y1uRJbHqHemcopYr1FfhDcOqK1JwU3XRvLhU", "Пуща": "1PRfje4GOaqqTn10qfQ98RIjD4a2iOv88sEOkSPYNwD8", "Оранж": "1P-rVLaK0P1JZ2_W0vmzFvYfzu9zilC7wyyfxY43c1tA", "Борщагівка": "1wDI49FJL45CtVUrX0GeO6p_s254vf61oyjt3cpNI744", "Бровари": "1Ok91fWG4M3q5xa-HK7mcescDi83FWvBnBwI_gk7pJHs", "Школа Осокорки": "1A3BWvjg0zOOYobyYTo_IDEtpccnvO4_WMSfzuqkrAKY"},
+  2024: {"Тичини": "1NeypuzYpmtO-rp4cStyf4BRQyA6KE7AlZHrwfkYmJNM", "Осокорки": "1gqUpCGkLLvdV8XQ_qPDraOzn0SQTg1TCrnXHyofRKvg", "Кругла": "1eLelH1gkx9IYQmrlu-W9qnDxn0tWFi6wjOy11vZ1QGw", "Школа 228": "1ncHrULY77mJX75FqSMcJ1J8C0-v0onCO9N-Fzfd45qs", "Позняки": "1P6AWNbtQ4FOM_2vnjyOxzEwpSJ4g_fJBL8iL-MhgL7g", "Кар'єрна": "1i8azhmXY5s47CzJhd3317mN_MfBUPNCRIOV4tJmK78A", "Голосієво": "1740RzC8I1R1v5IpAIlfZzqV27HU0u1NCZcj1yIRLsiU", "Пуща": "10O5AqIr4e4FV7dvdQNBf5ZubSmrruV16KyOBSCgcGRo", "Оранж": "1EjSsscFmq9I5Hg7KCU4KtF0XvzuGvwxvPJRgnFbuOHU", "Борщагівка": "1MhxTCYz4IA8T3RwqqueD65hvLAw3XgilKZNw6UoH0Ws", "Бровари": "1bpnIpBGXs8qyMDvEjUn7uY-ESx-EwDN_YBm6v7byfxs", "Бігова": "1puq8rseQdWW_nrFckARkOezR0aAYR2oNvRx3ov2VBcg", "Школа Осокорки": "1tT2x2HwM4o0-FoSfGH4LKshkKt8Il9eK8iahWoa4Grk"},
+  2025: {"Тичини": "1XLw5ouxSQUvv7KA7VVd8YhOOfRBRPgkPnUx-tC_Fy-M", "Осокорки": "1YbdX2B7W1vTp-If8pp4lH19BVU1BqnMxhvsz7ObXLjU", "Кругла": "1Hd2doGTEthpLrHsaKc2ET4eylM14QZhz2E5E4WoCPcI", "Школа 228": "198ccTei7_TYaOdzlRAUkLtag8ZpY84eR8wEj17cbzhQ", "Позняки": "1xQ9h5lP1BV-CIrztPzBqM3SH9ifpja5oTEuTqnQMy_k", "Кар'єрна": "1tiPBLwo0DcklhxOfMD7thbADdC6km7FbJDxtGK7eVKk", "Голосієво": "18mPt4uPPU1M5lC8jV-2VS73VOwqKSZGUogdY_aIZZjk", "Пуща": "1gmHqLNc6XRf9vfiwB5qxy7NgPfn3VXtOiYf2qDFCX48", "Оранж": "1p01zGwGjkR1tXNuLdD5MbUAYuLZ17jajgTO3zBb99_I", "Борщагівка": "1nmVktTlZhU7Xday-zBu0T_cMI9bgRkfny3KLbGmsIBw", "Бровари": "19Jh8ubXdKVzYBIKl-GB62B6M2gnPp-A_8prNbX-VyoU", "Бігова": "1MQLbNa_l18iy9EI6e09nP6lDoUr9x9uwZamoDwLAtVQ", "Школа Осокорки": "1ntOFgTEV77XNQTvNEa8dlS3CiVQDpsf88jiMPfnUVjc"}
+};
+var FIN_LOC_EXCLUDE = /управл|житомир|благо|хіміків|манхетен|нац\.?\s*гвард/i;
+var FIN_MON_EN = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+var FIN_MON_UA = ['січ','лют','бер','кві','тра','чер','лип','сер','вер','жов','лис','гру'];
+var FIN_MON_RU = ['янв','фев','мар','апр','ма','июн','июл','авг','сен','окт','ноя','дек'];   // 2021–2022 («Январь 21»; «ма» — май/мая)
+
+function _finAuthOk(){
+  var a = _CURRENT_AUTH;
+  if (!a) return false;                                    // лише дійсний токен (без «пропуску» ЕТАПУ 1)
+  if (a.founder) return true;                              // власник
+  if (Number(a.id) === 1) return true;                     // CFO
+  var extra = String(PropertiesService.getScriptProperties().getProperty('FIN_DASH_IDS') || '');   // за потреби — ще id через кому
+  return extra.split(',').map(function(x){ return Number(x); }).indexOf(Number(a.id)) !== -1;
+}
+var FIN_DENY = {ok:false, code:'AUTH', error:'Немає доступу'};
+
+// Місяць із заголовка: Date, «Jan 26», «January», «Січень», «січ.26» → 0..11, інакше -1
+function _finMonthOf(v){
+  if (v instanceof Date) return v.getMonth();
+  var t = String(v == null ? '' : v).toLowerCase().replace(/[’'`.]/g, ' ').trim();
+  if (!t || t.length > 16) return -1;
+  var m = /^([a-zа-яіїєґ]+)\s*(\d{2}|\d{4})?$/.exec(t); if (!m) return -1;
+  var w = m[1];
+  for (var i = 0; i < 12; i++){
+    if (w.indexOf(FIN_MON_EN[i]) === 0) return i;
+    if (w.indexOf(FIN_MON_UA[i]) === 0) return i;
+    if (w.indexOf(FIN_MON_RU[i]) === 0 && (i !== 4 || /^ма[йя]$/.test(w))) return i;
+  }
+  return -1;
+}
+// Рядок заголовка місяців: перший із ≥ 10 різними місяцями; col[m] = ПЕРША колонка місяця (у CF — «Факт»)
+//   лише колонки ВІД січня (CF 2021 починається з вересня–грудня 2020); у CF, якщо рядком вище «Факт», — колонка «Факт»
+function _finMonthCols(v, maxRow){
+  for (var r = 0; r < Math.min(v.length, maxRow || 12); r++){
+    var col = [], n = 0, jan = -1, prev = r > 0 ? v[r - 1] : [];
+    for (var c = 0; c < v[r].length; c++) if (_finMonthOf(v[r][c]) === 0){ jan = c; break; }
+    if (jan < 0) continue;
+    for (var c2 = jan; c2 < v[r].length; c2++){
+      var m = _finMonthOf(v[r][c2]); if (m < 0 || col[m] != null) continue;
+      var cc = c2;
+      if (!/факт/i.test(String(prev[c2] || ''))){ for (var k = c2 + 1; k < Math.min(c2 + 3, v[r].length); k++){ if (/факт/i.test(String(prev[k] || '')) && _finMonthOf(v[r][k]) < 0){ cc = k; break; } } }
+      col[m] = cc; n++;
+    }
+    if (n >= 10) return {row:r, col:col};
+  }
+  return null;
+}
+function _finNum(x){
+  if (typeof x === 'number') return isFinite(x) ? x : 0;
+  var t = String(x == null ? '' : x).replace(/[\s ]/g, '').replace(/,/g, '.').replace(/[^\d.\-]/g, '');
+  if (t === '' || t === '-' || t === '.') return 0;
+  var n = Number(t); return isFinite(n) ? n : 0;
+}
+// Перший рядок, у якому одна з колонок A..C відповідає регулярному виразу (до рядка stopRow)
+function _finFindRow(v, re, from, stopRow){
+  for (var r = from || 0; r < Math.min(v.length, stopRow || v.length); r++)
+    for (var c = 0; c < 3 && c < v[r].length; c++){ var s = String(v[r][c] == null ? '' : v[r][c]).replace(/\s+/g, ' ').trim(); if (s && re.test(s)) return r; }
+  return -1;
+}
+var FIN_PL_RE = {   // EN-шаблон 2021–2026 (мітки в кол. B); TOTAL EXPENCES/EXPENSES
+  rev:   /^total\s+gross\s+revenues?$|^загальн\S*\s+(дохід|виручка)/i,
+  exp:   /^total\s+expen[cs]es?$|^загальн\S*\s+витрат/i,
+  lab:   /^labou?r$|^labou?r\s*\(/i,
+  tax:   /^taxes?\s+labou?r$/i,
+  ebitda:/^ebitda$/i,
+  kids:  /^students?$|^кількість\s+діт/i
+};
+// PL: {months:[12 × {rev,exp,lab,opex,ebitda,kids}], miss:[...]}
+function _finParsePL(v){
+  var hc = _finMonthCols(v, 12); if (!hc) return {err:'немає рядка з місяцями'};
+  var rows = {}, miss = [];
+  var eb = _finFindRow(v, FIN_PL_RE.ebitda, hc.row + 1);
+  Object.keys(FIN_PL_RE).forEach(function(k){
+    var r = k === 'kids' ? _finFindRow(v, FIN_PL_RE.kids, 0, hc.row + 40)
+          : _finFindRow(v, FIN_PL_RE[k], hc.row + 1, (k === 'ebitda' || eb < 0) ? v.length : eb + 1);
+    if (r < 0) miss.push(k); rows[k] = r;
+  });
+  var out = [];
+  for (var m = 0; m < 12; m++){
+    var c = hc.col[m], g = function(k){ return (rows[k] >= 0 && c != null) ? _finNum(v[rows[k]][c]) : null; };
+    var rev = g('rev'), exp = g('exp'), lab = g('lab'), tax = g('tax'), eb2 = g('ebitda'), kids = g('kids');
+    var fund = (lab == null && tax == null) ? null : (lab || 0) + (tax || 0);
+    out.push({rev:rev, exp:exp, fund:fund, opex:(exp != null && fund != null) ? exp - fund : null,
+              ebitda:eb2 != null ? eb2 : (rev != null && exp != null ? rev - exp : null), kids:kids});
+  }
+  return {months:out, miss:miss, rows:rows, hdr:hc.row + 1};
+}
+// CF: залишок коштів на кінець місяця = залишок на початок року + грошовий потік накопичувально (факт)
+function _finParseCF(v){
+  var hc = _finMonthCols(v, 10); if (!hc) return {err:'немає рядка з місяцями'};
+  var rIn = _finFindRow(v, /^надходження\s+грошових\s+коштів|^поступлени[ея]\s+денежных\s+средств/i, hc.row + 1),
+      rFl = _finFindRow(v, /^грошовий\s+по(т|то)ік\s+за\s+період|^денежный\s+поток\s+за\s+период/i, hc.row + 1),
+      rCum = _finFindRow(v, /^грошовий\s+по(т|то)ік\s+накопичувально|^денежный\s+поток\s+накопительно/i, hc.row + 1),
+      rOp = _finFindRow(v, /^залишок\s+гк\s+на\s+початок|^остаток\s+дс\s+на\s+начало/i, hc.row + 1),
+      rEnd = _finFindRow(v, /^залишок\s+гк\s+на\s+кінець|^остаток\s+дс\s+на\s+конец/i, hc.row + 1);
+  var open = 0;
+  if (rOp >= 0){ for (var c = 1; c < Math.min(v[rOp].length, (hc.col[0] || 2) + 1); c++){ var n = _finNum(v[rOp][c]); if (n){ open = n; break; } } }
+  var out = [], miss = [];
+  if (rIn < 0) miss.push('надходження'); if (rCum < 0 && rEnd < 0 && rFl < 0) miss.push('залишок');
+  var run = open;
+  for (var m = 0; m < 12; m++){
+    var c2 = hc.col[m], inflow = (rIn >= 0 && c2 != null) ? _finNum(v[rIn][c2]) : null, cash = null;
+    if (c2 != null){
+      if (rEnd >= 0) cash = _finNum(v[rEnd][c2]);
+      else if (rCum >= 0) cash = open + _finNum(v[rCum][c2]);
+      else if (rFl >= 0){ run += _finNum(v[rFl][c2]); cash = run; }
+    }
+    out.push({cfIn:inflow, cash:cash});
+  }
+  return {months:out, miss:miss, open:open, hdr:hc.row + 1};
+}
+function _finR(x){ return x == null ? null : Math.round(x); }
+function _finPickTab(ss, re, prefer){
+  var sh = prefer && ss.getSheetByName(prefer); if (sh) return sh;
+  var all = ss.getSheets(); for (var i = 0; i < all.length; i++) if (re.test(all[i].getName().trim())) return all[i];
+  return null;
+}
+function _finLocs2026(){
+  var v = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheets()[0].getDataRange().getValues(), out = {};
+  for (var r = 1; r < v.length; r++){
+    var loc = trim(v[r][2]), typ = trim(v[r][1]), id = trim(v[r][3]);
+    if (!loc || !id || /управл/i.test(typ) || FIN_LOC_EXCLUDE.test(loc)) continue;
+    out[loc] = id;
+  }
+  return out;
+}
+function _finFilesFor(y){
+  if (Number(y) === 2026) return _finLocs2026();
+  var m = FIN_FILES_HIST[y] || {}, out = {};
+  Object.keys(m).forEach(function(l){ if (m[l] && !FIN_LOC_EXCLUDE.test(l)) out[l] = m[l]; });
+  return out;
+}
+// Один рік: {locs:{loc:{pl:[12], cf:[12], file, miss}}, errors:[...], builtAt}
+function _finBuildYear(y, deadline){
+  var files = _finFilesFor(y), res = {year:y, locs:{}, errors:[], builtAt:new Date().toISOString(), partial:false};
+  Object.keys(files).forEach(function(loc){
+    if (deadline && Date.now() > deadline){ res.partial = true; res.errors.push({loc:loc, err:'не встигли (ліміт часу)'}); return; }
+    try {
+      var ss = SpreadsheetApp.openById(files[loc]), L = {file:ss.getName(), id:files[loc], miss:[]};
+      var pl = _finPickTab(ss, /^p\s*&?\s*l$/i, 'PL');
+      if (!pl) L.miss.push('немає вкладки PL');
+      else {
+        var p = _finParsePL(pl.getRange(1, 1, Math.min(pl.getLastRow(), 80), Math.min(pl.getLastColumn(), 60)).getValues());
+        if (p.err) L.miss.push('PL: ' + p.err); else { L.pl = p.months.map(function(o){ return [_finR(o.rev), _finR(o.exp), _finR(o.fund), _finR(o.opex), _finR(o.ebitda), _finR(o.kids)]; }); p.miss.forEach(function(k){ L.miss.push('PL: немає рядка ' + k); }); }
+      }
+      var cf = _finPickTab(ss, /^cf$/i, 'CF');
+      if (!cf) L.miss.push('немає вкладки CF');
+      else {
+        var q = _finParseCF(cf.getRange(1, 1, Math.min(cf.getLastRow(), 140), Math.min(cf.getLastColumn(), 60)).getValues());
+        if (q.err) L.miss.push('CF: ' + q.err); else { L.cf = q.months.map(function(o){ return [_finR(o.cfIn), _finR(o.cash)]; }); q.miss.forEach(function(k){ L.miss.push('CF: немає рядка ' + k); }); }
+      }
+      res.locs[loc] = L;
+    } catch(e){ res.errors.push({loc:loc, id:files[loc], err:String(e && e.message || e)}); }
+  });
+  return res;
+}
+function _finSnapRead(){
+  var id = PropertiesService.getScriptProperties().getProperty('FIN_SNAP_FILE');
+  if (!id) return {years:{}};
+  try { return JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()) || {years:{}}; } catch(e){ return {years:{}}; }
+}
+function _finSnapWrite(snap){
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('FIN_SNAP_FILE'), txt = JSON.stringify(snap);
+  if (id){ try { DriveApp.getFileById(id).setContent(txt); return id; } catch(_e){} }
+  var f = DriveApp.createFile('m.kids FinDash snapshot.json', txt, 'application/json');
+  P.setProperty('FIN_SNAP_FILE', f.getId()); return f.getId();
+}
+// Побудова знімка. years — масив років (за замовчуванням: поточний + відсутні). Ліміт ~4,5 хв.
+function _finSnapBuild(years){
+  var t0 = Date.now(), deadline = t0 + 270000, snap = _finSnapRead(), done = [], left = [];
+  snap.years = snap.years || {};
+  var curY = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy'));
+  if (!years || !years.length){
+    years = FIN_YEARS.filter(function(y){ return y >= curY || !snap.years[y] || snap.years[y].partial; });
+    if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M')) === 1 && FIN_YEARS.indexOf(curY - 1) !== -1 && years.indexOf(curY - 1) === -1) years.push(curY - 1);   // січень — дочитати грудень минулого
+  }
+  years.forEach(function(y){
+    if (Date.now() > deadline){ left.push(y); return; }
+    snap.years[y] = _finBuildYear(y, deadline); done.push(y);
+  });
+  snap.builtAt = new Date().toISOString(); snap.ver = 1;
+  _finSnapWrite(snap);
+  try { CacheService.getScriptCache().remove('fin_snap'); } catch(_c){}
+  return {ok:true, done:done, left:left, ms:Date.now() - t0};
+}
+// Піггі-бек на dashSnapshotTick: раз на добу (поточний рік), лише якщо тік був короткий
+function _finSnapPiggy(tickMs){
+  try {
+    if (tickMs > 120000) return;
+    var P = PropertiesService.getScriptProperties(), day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
+    if (P.getProperty('FIN_SNAP_DAY') === day || !P.getProperty('FIN_SNAP_FILE')) return;
+    P.setProperty('FIN_SNAP_DAY', day);
+    var t = Date.now(); _finSnapBuild(); _trigAcc('finDashSnapshot', t);   // рахується в загальну квоту
+  } catch(e){ try { _tgErr('finSnap', e); } catch(_e){} }
+}
+// GET getFinDash — знімок (лише CFO / власник)
+function getFinDash(params){
+  if (!_finAuthOk()) return FIN_DENY;
+  var c = CacheService.getScriptCache(), raw = null;
+  try { raw = c.get('fin_snap'); } catch(_c){}
+  var snap = raw ? JSON.parse(raw) : _finSnapRead();
+  if (!raw){ try { var s = JSON.stringify(snap); if (s.length < 95000) c.put('fin_snap', s, 3600); } catch(_p){} }
+  var me = _CURRENT_AUTH || {};
+  return {ok:true, years:snap.years || {}, builtAt:snap.builtAt || '', who:me.founder ? 'founder' : 'cfo'};
+}
+// GET finDashAudit — що не зчиталось (по роках і локаціях)
+function finDashAudit(params){
+  if (!_finAuthOk()) return FIN_DENY;
+  var snap = _finSnapRead(), out = [];
+  Object.keys(snap.years || {}).forEach(function(y){
+    var Y = snap.years[y];
+    (Y.errors || []).forEach(function(e){ out.push({year:y, loc:e.loc, file:e.id || '', problem:e.err}); });
+    Object.keys(Y.locs || {}).forEach(function(l){ var L = Y.locs[l]; (L.miss || []).forEach(function(m){ out.push({year:y, loc:l, file:L.file, problem:m}); }); });
+  });
+  return {ok:true, builtAt:snap.builtAt || '', problems:out, files:Object.keys(snap.years || {}).reduce(function(a, y){ a[y] = Object.keys((snap.years[y] || {}).locs || {}).map(function(l){ return l + ' — ' + snap.years[y].locs[l].file; }); return a; }, {})};
+}
+// POST finDashRebuild {years:[2021,…]} — перебудувати знімок (CFO; файли лише читаються)
+function finDashRebuild(body){
+  if (!_finAuthOk() || (_CURRENT_AUTH && _CURRENT_AUTH.founder)) return FIN_DENY;
+  var ys = (body && body.years || []).map(Number).filter(function(y){ return FIN_YEARS.indexOf(y) !== -1; });
+  if (!ys.length) ys = FIN_YEARS.slice();
+  return _finSnapBuild(ys);
+}
+
 // Стандартна відмова при спробі запису в закритий місяць.
 function _closedMonthError(year, month){
   if (_isFrozenMonth(year, month))   // v7.565
