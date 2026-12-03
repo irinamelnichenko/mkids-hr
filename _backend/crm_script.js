@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
-// v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH), сума примітки = борг (без віднімання оплат); кілька сум — остання
+// v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH): число примітки = борг (без віднімання оплат, слово «борг» не обов'язкове; кілька сум — остання); локація з такими примітками — вступні ЛИШЕ з приміток (картка не рахується)
 // v7.648: закриття місяця CFO по локації (лист CONFIG «Закриття_CFO») — залишок закритого місяця не йде в рахунки й боржників «Банк»; борги вступних з приміток CFO у клітинках «Факт вступ» → блок вступних груп «Банк» і рахунок; cfoCloseReport; прев'ю боржників на дату — CFO особисто
 // v7.647: експорт предметників і допів у Salary — клітинка з формулою ручної правки (=9570-870) не пропускається: різниця нових занять дописується окремим доданком (=9570-870+870), ручні доданки не змінюються; лише числові формули й лише якщо система вже писала в клітинку (журнал)
 // v7.646: винятки відпусток — Бровари, Preschool ще 2 роки (6 дітей); фронт: «Бахтін Роман» за карткою
@@ -5051,12 +5051,13 @@ function _entryNoteParse(text, todayISO){
   var t = String(text || '').trim(); if (!t) return null;
   var low = t.toLowerCase(), reDue = /до\s+(\d{1,2}\s+)?(січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)/g;
   var dues = [], md; while ((md = reDue.exec(low))) dues.push({day:md[1] ? Number(md[1]) : 0, mon:_UA_MON_GEN.indexOf(md[2]) + 1, word:md[2]});
-  if (!/борг/.test(low) && !dues.length) return {ok:false, reason:'немає «борг» / «до <місяця>»'};
+  // v7.649: примітка грудня — актуальний борг і без слова «борг» («10250», «22500 вступний»)
   var rest = low.replace(reDue, ' ').replace(/(\d)[ ](?=\d{3}(?!\d))/g, '$1');
   var nums = (rest.match(/\d+(?:[.,]\d+)?/g) || []).map(function(x){ return Number(x.replace(',', '.')); }).filter(function(x){ return x >= 50; });
   var uniq = nums.filter(function(x, i){ return nums.indexOf(x) === i; });
   if (!uniq.length) return {ok:false, reason:'немає суми'};
-  var out = {ok:true, amount:nums[nums.length - 1], due:'', dueText:''};   // v7.649: кілька сум («25500 до лютого / 15500 до лютого») — остання (нижній рядок)
+  var sumExpr = /^\s*\d+(?:\s*\+\s*\d+)+\s*$/.test(rest.replace(/[^\d+\s]/g, ' ').trim()) && /\+/.test(rest);   // «5000+3800» — сума доданків
+  var out = {ok:true, amount:sumExpr ? nums.reduce(function(a, x){ return a + x; }, 0) : nums[nums.length - 1], due:'', dueText:''};   // v7.649: кілька сум («25500 до лютого / 15500 до лютого») — остання (нижній рядок)
   if (uniq.length > 1) out.alts = uniq;
   if (dues.length){
     var d = dues[dues.length - 1], ty = Number(String(todayISO || '').slice(0, 4)) || PAY_BASE_YEAR, tm = Number(String(todayISO || '').slice(5, 7)) || 1;
@@ -5092,6 +5093,7 @@ function _entryNoteDebts(loc, Y){
           }
           if (got){ var k = _dopAnKid(nm); if (!out.by[k]) out.by[k] = got; }
           else out.unparsed = out.unparsed.concat(bad);
+          if (got || bad.length) out.any = true;   // v7.649: у локації є примітки грудня — вступні лише з них
         }
         out.ok = true; out.file = f.file;
       }
@@ -5144,7 +5146,7 @@ function cfoCloseReport(p){
 function _bankEntryCalc(cards, facts, Y, todayISO, adj, notes){
   var keys = Object.keys(facts || {}), out = [], nb = (notes && notes.by) || {};
   (cards || []).forEach(function(c){
-    if (nb[_dopAnKid(c.name)]) return;                  // v7.648: примітка CFO про борг вступного головніша за картку
+    if (nb[_dopAnKid(c.name)] || (notes && notes.any)) return;   // v7.648: примітка CFO головніша; v7.649: є примітки грудня в локації — лише вони
     var fee = Number(c.fee) || 0, iso = String(c.contract || '');
     if (fee <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso > todayISO || Number(iso.slice(0, 4)) !== Y) return;
     var k = _dopAnKid(c.name), f = facts[k] ? facts[k].months : null;
