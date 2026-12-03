@@ -2165,6 +2165,12 @@ if (src.indexOf('\nfunction _archivePruneList(') >= 0){
   check('архів бекапів: 3 останні', 'з 4 знімків «Оплат» прибирається найстаріший; «Оплати-Рік» і табель — інші групи',
     {del: A(names, 'BKP_Оплати_', 3), other: A(names, 'Табель_MRGBKP_', 3)}, {del: ['BKP_Оплати_20261201_070519'], other: []});
 }
+if (src.indexOf('\nfunction _archiveTabelPrune(') >= 0){
+  const T = new Function(varLine('CRM_TABEL_BKP_RE') + '\n' + fn('_archiveTabelPrune') + '\nreturn _archiveTabelPrune;')();
+  const nm = ['Табель_MRGBKP_2026-11-19_15-38-44', 'BKP_Табель_20261210_010101', 'Табель_DEDUPBKP_x', 'ADDED_Табель_20260819_190848', 'Клієнти_MRGBKP_2026-11-19_15-38-44'];
+  check('архів: Табель — лише 1 останній', 'новий BKP_Табель лишається, старий MRGBKP і DEDUPBKP — прибрати; ADDED_Табель і Клієнти — не чіпати',
+    {del: T(nm, 'BKP_Табель_20261210_010101')}, {del: ['Табель_MRGBKP_2026-11-19_15-38-44', 'Табель_DEDUPBKP_x']});
+}
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));

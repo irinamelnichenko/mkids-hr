@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.643: архів CRM — бекап Табеля лише 1 останній (на всі види разом), решта груп — 3
 // v7.642: бекапи аркушів CRM (safeBackup, публікація «Оплат»/«Оплат-Рік», злиття карток, міграції, дедуп табеля, Клієнти_BACKUP) — у файл «m.kids CRM Archive», 3 останні в групі; CRM більше не росте від бекапів
 // v7.641: payRightFormulasFix — лише ПОРОЖНІ клітинки справа; ручні суми/формули CFO не змінюються ніколи (список manual); перечитування клітинки перед записом; звірка PL = Σ плану рядків дітей
 // v7.640: новий рядок Payment (addPaymentRow, payNewContract) бере формули справа (після BJ: план BQ–CB, з якого тягнеться PL) з найближчого рядка дитини свого блоку; payRightFormulasFix — перевірка/виправлення файлів 2026/2027 за формулою-зразком колонки + звірка PL (рядок 3) з бюджетами
@@ -10544,7 +10545,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.642', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.643', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -45465,11 +45466,18 @@ function _archivePruneList(names, groupPrefix, keep){
   var g = (names || []).filter(function(n){ return String(n).indexOf(groupPrefix) === 0; }).sort().reverse();
   return g.slice(Math.max(0, keep));
 }
+// v7.643: бекапи Табеля (~3,5 млн клітинок кожен) — лише 1 останній на ВСІ види разом (BKP_Табель_, Табель_MRGBKP_, _MIGBKP_, _DEDUPBKP_).
+var CRM_TABEL_BKP_RE = /^(BKP_Табель_|Табель_(MRGBKP|MIGBKP|DEDUPBKP)_)/;
+function _archiveTabelPrune(names, keepName){ return (names || []).filter(function(n){ return n !== keepName && CRM_TABEL_BKP_RE.test(String(n)); }); }
 function _crmArchiveCopy(sheet, name, groupPrefix){
   var ar = SpreadsheetApp.openById(CRM_ARCHIVE_ID);
   var n = String(name).slice(0, 95), k = 2;
   while (ar.getSheetByName(n)) n = String(name).slice(0, 90) + '_' + (k++);
   sheet.copyTo(ar).setName(n);
+  if (CRM_TABEL_BKP_RE.test(n)){   // Табель — лише щойно створений
+    _archiveTabelPrune(ar.getSheets().map(function(s){ return s.getName(); }), n).forEach(function(d){ var sh = ar.getSheetByName(d); if (sh) try { ar.deleteSheet(sh); } catch(_e){} });
+    return n;
+  }
   if (groupPrefix){
     var del = _archivePruneList(ar.getSheets().map(function(s){ return s.getName(); }), groupPrefix, CRM_ARCHIVE_KEEP);
     del.forEach(function(d){ if (d === n) return; var sh = ar.getSheetByName(d); if (sh) try { ar.deleteSheet(sh); } catch(_e){} });
