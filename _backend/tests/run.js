@@ -1756,7 +1756,7 @@ if (src.indexOf('\nfunction _invTickDue(') >= 0){
      old: Q._dsStale({sig: '', at: now - 11000000}, '', 10800, now), none: Q._dsStale(null, '', 3600, now)},
     {same: false, changed10m: false, changed2h: true, old: true, none: true});
   check('квота: статті рахунків', 'заявки «чекає» без локації не забирають пачку; пропущені — кеш 6 год; час приміток на tgSlaCheck рахується',
-    {noLoc: /не локація/.test(fn('_catPendingSweep')) && /cat_skip_/.test(fn('_catPendingSweep')), notes: /_trigAcc\('notesTick \(на tgSlaCheck\)'/.test(src), webhook: /INV_DIRTY', '1'/.test(fn('tgInvoiceWebhook'))},
+    {noLoc: /не локація/.test(fn('_catPendingSweep')) && /cat_skip_/.test(fn('_catPendingSweep')), notes: /_trigAcc\('notesTick \(на tgSlaCheck\)'/.test(src), webhook: /_invDirty\(/.test(fn('tgInvoiceWebhook'))},
     {noLoc: true, notes: true, webhook: true});
   const B = require('./_bankload.js')(SRC);
   const L = new Function('_kidLinkMap', fn('_dopLinkMarks') + ';return _dopLinkMarks;')(B._kidLinkMap);
@@ -1836,7 +1836,7 @@ if (src.indexOf('\nfunction _slaActions(') >= 0){
   check('ліди: tgSlaCheck під замком', 'перечитує рядок під LockService і пише лише поля нагадувань; реакція не чіпає r1_sent_at; doPost вебхука й макс. час логуються; tgWebhookInfo — лише читання',
     {lock: /getUserLock\(\)/.test(sla) && /tryLock/.test(sla) && /var fresh = sh\.getRange/.test(sla), noOldWrite: !/sh\.getRange\(r\+1,1,1,row\.length\)\.setValues\(\[row\]\)/.test(sla),
      touch: !/r1_sent_at/.test(fn('_leadTouchReaction')), doPost: /_trigAcc\('·doPost: tgWebhook'/.test(src), max: /x\.max = ms/.test(fn('_trigAcc')),
-     info: /getWebhookInfo/.test(fn('tgWebhookInfo')) && !/setWebhook|deleteWebhook/.test(fn('tgWebhookInfo')), notes: /60 \* 60 \* 1000/.test(fn('_notesTickPiggy')), net: /weeklyOwnerReport\(\)/.test(fn('_ownerReportSafetyNet'))},
+     info: /getWebhookInfo/.test(fn('tgWebhookInfo')) && !/setWebhook|deleteWebhook/.test(fn('tgWebhookInfo')), notes: /NOTES_TICK_EVERY_MS/.test(fn('_notesTickPiggy')), net: /weeklyOwnerReport\(\)/.test(fn('_ownerReportSafetyNet'))},
     {lock: true, noOldWrite: true, touch: true, doPost: true, max: true, info: true, notes: true, net: true});
   const RL = path.join(__dirname, '..', '..', '_worker', 'tg-relay.js');
   if (fs.existsSync(RL)) check('реле: помилки в лог', 'замість .catch(() => {}) — console.error зі статусом і текстом; Telegram і далі отримує 200',
@@ -2212,8 +2212,8 @@ if (src.indexOf('\nfunction _bankSweepSig(') >= 0){
   check('квота: бюджети лише при змінах', 'ті самі заявки — той самий відбиток (пропуск без OPEX); стаття змінилась — новий; заявка не підключеної групи — без впливу',
     {same: s1 === s2, changed: s1 !== Q._bankSweepSig(v3, H, g, since), other: s1 === Q._bankSweepSig(v4, H, g, since)}, {same: true, changed: true, other: true});
   const now = 1e12;
-  check('квота: знімок дашборда вдень', 'дані не змінились і знімок свіжий — ні; змінились, але < 2 год — ні; змінились ≥ 2 год — так; знімок ≥ 5,5 год — так',
-    {a: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'x', now), b: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'y', now), c: Q._dsDayStale({sig: 'x', at: now - 7300e3}, 'y', now), d: Q._dsDayStale({sig: 'x', at: now - 20000e3}, 'x', now), e: Q._dsDayStale(null, 'x', now)},
+  check('квота: знімок дашборда вдень', 'дані не змінились і знімок свіжий — ні; змінились, але < 3 год — ні; змінились ≥ 3 год — так; знімок ≥ 5,5 год — так',
+    {a: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'x', now), b: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'y', now), c: Q._dsDayStale({sig: 'x', at: now - 11000e3}, 'y', now), d: Q._dsDayStale({sig: 'x', at: now - 20000e3}, 'x', now), e: Q._dsDayStale(null, 'x', now)},
     {a: false, b: false, c: true, d: true, e: true});
   const o = {invoiceQueueTick: {ms: 40 * 60000}, '·inv: бюджети': {ms: 30 * 60000}, notesTick: {ms: 35 * 60000}};
   check('квота: контроль 70 хв', 'розбивка «·…» у суму не йде; 75 хв > 70 — текст з тригерами',

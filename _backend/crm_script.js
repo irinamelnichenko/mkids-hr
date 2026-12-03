@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.650: квота — INV_DIRTY лише від заявок групи рахунків (файл / підпис), не від кожного оновлення бота (групи «Банк», особисті, службові); відбиток «inv: бюджети» — вікно від початку доби (не ковзне), перевірка підозрілих 6 год; примітки не частіше 1 разу на 2 год; знімок дашборда — мін. 3 год, «дашборд відкривали» 1,5 год; погодинна статистика тригерів і причини повних тіків
 // v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH): число примітки = борг (без віднімання оплат, слово «борг» не обов'язкове; кілька сум — остання); локація з такими примітками — вступні ЛИШЕ з приміток (картка не рахується)
 // v7.648: закриття місяця CFO по локації (лист CONFIG «Закриття_CFO») — залишок закритого місяця не йде в рахунки й боржників «Банк»; борги вступних з приміток CFO у клітинках «Факт вступ» → блок вступних груп «Банк» і рахунок; cfoCloseReport; прев'ю боржників на дату — CFO особисто
 // v7.647: експорт предметників і допів у Salary — клітинка з формулою ручної правки (=9570-870) не пропускається: різниця нових занять дописується окремим доданком (=9570-870+870), ручні доданки не змінюються; лише числові формули й лише якщо система вже писала в клітинку (журнал)
@@ -3420,7 +3421,8 @@ function tgInvoiceWebhook(e){
   try {
     var secret = _invProp('INVOICE_WEBHOOK_SECRET');
     if(!secret || !e || !e.parameter || String(e.parameter.s) !== secret) return {ok:false, error:'bad secret'};
-    try { PropertiesService.getScriptProperties().setProperty('INV_DIRTY', '1'); } catch(_d){}   // v7.612: тік черги зробить повний прохід
+    // v7.650: INV_DIRTY більше не на кожне оновлення (групи «Банк», особисті, службові — 81 оновлення 03.12 → 50 повних тіків) — лише нижче:
+    //   нова заявка / правка файлу / текст групи рахунків (можливий підпис)
     var up = {};
     try { up = JSON.parse(e.postData.contents); } catch(_p){ return {ok:true, note:'no body'}; }
     if(_invSeen(up.update_id)) return {ok:true, dup:true, update_id:up.update_id};
@@ -3470,9 +3472,10 @@ function tgInvoiceWebhook(e){
     }
     // v7.343: текст групи — можливий підпис до файлу (наступне повідомлення / reply). Зберігаємо й прив'язуємо.
     if(!fileId){
-      if(msg.text) return _invOnTextMessage(msg, chatId, isEdit);
+      if(msg.text){ _invDirty('підпис'); return _invOnTextMessage(msg, chatId, isEdit); }   // v7.650: текст групи рахунків — можливий підпис
       return {ok:true, kind:'ignored'};
     }
+    _invDirty(isEdit ? 'правка файлу' : 'нова заявка');   // v7.650
     // v7.343: правка повідомлення з файлом — НЕ нова заявка (раніше дублювалась), а новий підпис наявної.
     if(isEdit){
       var shE = _invSheet(true), hdrE = shE.getRange(1,1,1,shE.getLastColumn()).getValues()[0].map(String);
@@ -4161,21 +4164,25 @@ function ensureInvoiceTrigger(body){
 // v7.612 КВОТА: тік кожні 5 хв, але повний прохід — лише коли щось прийшло (вебхук бота ставить INV_DIRTY) або раз на 30 хв
 //   (запасний — пропущені повтори, бюджети). Раніше кожен тік читав аркуш заявок 3 рази, вантажив правила / історію статей і відкривав
 //   OPEX-файли локацій — ~36 с × 288 = 130–190 хв/добу при квоті 90.
+// v7.650: прапорець «є зміни» з причиною (для статистики повних тіків)
+function _invDirty(why){ try { PropertiesService.getScriptProperties().setProperty('INV_DIRTY', String(why || '1')); } catch(_d){} }
 var INV_TICK_IDLE_MS = 120 * 60 * 1000;   // v7.645: квота — повний тік без нових заявок раз на 2 год (нові заявки ставлять INV_DIRTY → одразу)
 function _invTickDue(dirty, last, now){ return !!dirty || !(now - (Number(last) || 0) < INV_TICK_IDLE_MS); }
 function _invoiceQueueTick__impl(){
   try { _invFlushIfDue(); } catch(e4){ _tgErr('inv:flush', e4); }   // v7.569 (лише властивість — дешево)
   var P = PropertiesService.getScriptProperties(), now = Date.now();
-  if (!_invTickDue(P.getProperty('INV_DIRTY'), P.getProperty('INV_TICK_FULL'), now)) return;
+  var _dw = P.getProperty('INV_DIRTY');
+  if (!_invTickDue(_dw, P.getProperty('INV_TICK_FULL'), now)) return;
   P.deleteProperty('INV_DIRTY'); P.setProperty('INV_TICK_FULL', String(now));
+  _trigCount('·inv: повний тік — ' + (_dw ? (_dw === '1' ? 'зміни' : _dw) : 'раз на 2 год'));   // v7.650: причина
   var t = Date.now();
-  try { var q = processInvoiceQueue({dryRun:false}); if (q && q.processed >= INV_BATCH) P.setProperty('INV_DIRTY', '1'); }   // ще є — наступний тік
+  try { var q = processInvoiceQueue({dryRun:false}); if (q && q.processed >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка черги'); }   // ще є — наступний тік
   catch(e){ _tgErr('inv:tick', e); }
   _trigAcc('·inv: розпізнавання', t); t = Date.now();
-  try { var cs = _catPendingSweep(_EXEC_T0 + CAT_LLM_BUDGET_MS); if (cs && cs.done >= INV_BATCH) P.setProperty('INV_DIRTY', '1'); } catch(e3){ _tgErr('inv:catSweep', e3); }   // v7.544: стаття після пізнього підпису
+  try { var cs = _catPendingSweep(_EXEC_T0 + CAT_LLM_BUDGET_MS); if (cs && cs.done >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка статей'); } catch(e3){ _tgErr('inv:catSweep', e3); }   // v7.544: стаття після пізнього підпису
   _trigAcc('·inv: статті', t); t = Date.now();
-  try { _bankBudgetSweep(); } catch(e2){ _tgErr('bank:sweep', e2); }   // v7.536: ⚠️ заявка понад бюджет → група «Банк»
-  _trigAcc('·inv: бюджети', t);
+  var _bs = null; try { _bs = _bankBudgetSweep(); } catch(e2){ _tgErr('bank:sweep', e2); }   // v7.536: ⚠️ заявка понад бюджет → група «Банк»
+  _trigAcc((_bs && _bs.skipped) ? '·inv: бюджети (без змін — пропуск)' : '·inv: бюджети', t);
 }
 
 
@@ -5703,7 +5710,8 @@ function _bankBudgetSweep(){
   var groups = _bankGroups(); if (!Object.keys(groups).length) return {ok:true, skipped:'груп немає'};
   var sh = _invSheet(false); if (!sh) return {ok:true};
   var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
-  var cache = CacheService.getScriptCache(), since = Date.now() - 3 * 86400000, catsBy = {}, sent = 0;
+  // v7.650: вікно від початку доби (3 дні тому), не ковзне — інакше відбиток мінявся щоразу, як заявка «старіла» за межу (33,8 хв 03.12)
+  var cache = CacheService.getScriptCache(), since = Utilities.parseDate(Utilities.formatDate(new Date(Date.now() - 3 * 86400000), 'Europe/Kiev', 'yyyy-MM-dd') + ' 00:00', 'Europe/Kiev', 'yyyy-MM-dd HH:mm').getTime(), catsBy = {}, sent = 0;
   var M = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M'));
   var qBy = {};
   // v7.645: квота — без змін у заявках (нові / статус / стаття / сума) OPEX-файли не відкриваємо; раз на 6 год — повна перевірка
@@ -5723,7 +5731,7 @@ function _bankBudgetSweep(){
       var cats0 = catsBy[loc] || (catsBy[loc] = _bankOpexCats(loc, M)), qq = qBy[loc] || (qBy[loc] = _bankQueue(loc, cats0, '', new Date()));
       var sus = qq.suspect.filter(function(x){ return x.id === id; });
       if (sus.length){ cache.put('bank_chk_' + id, '1', 6 * 3600); _bankSuspectNotify(loc, sus); continue; }
-      cache.put('bank_sus_' + id, '1', 1800);
+      cache.put('bank_sus_' + id, '1', 21600);   // v7.650: 6 год (було 30 хв — кожні пів години знову відкривались OPEX-файли)
       if (cat && !qq.list.some(function(x){ return x.id === id; })){ cache.put('bank_chk_' + id, '1', 6 * 3600); continue; }   // рахунок минулого місяця — не проти бюджету поточного
     }
     if (!cat) continue;                                     // стаття ще невідома (підпис прийде пізніше) — наступний тік
@@ -10687,7 +10695,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.649', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.650', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -15947,7 +15955,7 @@ function _dashSnapshotDue(){
 }
 // v7.645: квота — повний знімок раз на ніч (перший тік ≥ 05:00); вдень — лише коли дашборд відкривали за 3 год
 //   і частина змінилась (версії кешу) не частіше 1 разу на 2 год, або знімок от-от вийде з кешу (TTL 6 год).
-var DSNAP_DAY_MIN_AGE_S = 7200, DSNAP_DAY_MAX_AGE_S = 19800;
+var DSNAP_DAY_MIN_AGE_S = 10800, DSNAP_DAY_MAX_AGE_S = 19800;   // v7.650: мін. 3 год (було 2)
 function _dsDayStale(meta, sig, nowMs){ if (!meta) return true; var age = nowMs - (Number(meta.at) || 0);
   return !(age < DSNAP_DAY_MAX_AGE_S * 1000) || (meta.sig !== sig && !(age < DSNAP_DAY_MIN_AGE_S * 1000)); }
 function _dashSnapshotTick__impl(){
@@ -15984,7 +15992,7 @@ function getDashboard(params){
     var t0 = Date.now(), force = String(params.force || '') === '1', au = _CURRENT_AUTH, a = null;
     if (au) a = au; else { try { a = _getActor(Number(params.actorId) || 0); } catch(_a){} }
     var role = a ? _roleKey(a.role) : '', cfo = role === 'cfo' || !!(a && Number(a.id) === 1), dir = _dirAuth(params);   // v7.516: &loc — обрана з локацій директора
-    try { CacheService.getScriptCache().put('dash_seen', '1', 10800); } catch(_ds){}   // v7.645: дашборд відкривали — вдень знімки оновлюються
+    try { CacheService.getScriptCache().put('dash_seen', '1', 5400); } catch(_ds){}   // v7.650: 1,5 год (було 3)   // v7.645: дашборд відкривали — вдень знімки оновлюються
     var parts = ['roster','caps','komp','kompPrev','norms','ratings','attCur','attPrev','payLive','dq'];
     if (role !== 'rnd_director') parts.push('payments');
     if (cfo) parts.push('salOv','salOvPrev','opexOv');
@@ -16027,10 +16035,22 @@ function _trigAcc(name, t0){
     var o = {}; try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){ o = {}; }
     var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; x.ms += ms; if (!(x.max >= ms)) x.max = ms;   // v7.616: найдовший запуск за добу
     P.setProperty(k, JSON.stringify(o));
+    if (ms >= 1000){   // v7.650: погодинно (лише запуски ≥ 1 с — пусті тіки не роздувають властивість)
+      var hk = 'trigstat_h_' + day, hh = Utilities.formatDate(new Date(), 'Europe/Kiev', 'HH'), ho = {};
+      try { ho = JSON.parse(P.getProperty(hk) || '{}') || {}; } catch(_h){ ho = {}; }
+      var hx = ho[hh] || (ho[hh] = {}), hy = hx[name] || (hx[name] = [0, 0]); hy[0]++; hy[1] += ms;
+      P.setProperty(hk, JSON.stringify(ho));
+    }
   } catch(_e){}
 }
 // v7.645: контроль квоти — з 18:00, якщо за добу тригери вже використали > QUOTA_WARN_MIN хв, CFO особисто (раз на день).
 var QUOTA_WARN_MIN = 70, QUOTA_WARN_HOUR = 18;
+// v7.650: лічильник подій без часу (причини повних тіків) — у добову статистику з «·»
+function _trigCount(name){
+  try { var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), P = PropertiesService.getScriptProperties(), k = 'trigstat_' + day, o = {};
+    try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){}
+    var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; P.setProperty(k, JSON.stringify(o)); } catch(_e){}
+}
 function _quotaTotalMin(o){ var tot = 0; Object.keys(o || {}).forEach(function(k){ if (k.charAt(0) !== '·') tot += Number(o[k].ms) || 0; }); return tot / 60000; }
 function _quotaWarnText(o, day){
   var rows = Object.keys(o || {}).filter(function(k){ return k.charAt(0) !== '·'; }).map(function(k){ return [k, (Number(o[k].ms) || 0) / 60000]; })
@@ -16042,6 +16062,8 @@ function _quotaWatch(){
   var now = new Date(), h = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')); if (h < QUOTA_WARN_HOUR) return;
   var P = PropertiesService.getScriptProperties(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   if (P.getProperty('QUOTA_WARN_DAY') === day) return;
+  try { var _lim = Utilities.formatDate(new Date(Date.now() - 14 * 86400000), 'Europe/Kiev', 'yyyy-MM-dd');   // v7.650: статистика старша 14 днів — геть
+    P.getKeys().forEach(function(k){ var m = /^trigstat_(?:h_)?(\d{4}-\d{2}-\d{2})$/.exec(k); if (m && m[1] < _lim) P.deleteProperty(k); }); } catch(_c){}
   var o = {}; try { o = JSON.parse(P.getProperty('trigstat_' + day) || '{}') || {}; } catch(_j){}
   P.setProperty('QUOTA_WARN_DAY', day);
   if (_quotaTotalMin(o) <= QUOTA_WARN_MIN) return;
@@ -16055,7 +16077,8 @@ function getTriggerStats(params){
       var d = Utilities.formatDate(new Date(Date.now() - i * 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), o = {};
       try { o = JSON.parse(P.getProperty('trigstat_' + d) || '{}') || {}; } catch(_j){}
       var tot = 0; Object.keys(o).forEach(function(k){ if (k.charAt(0) !== '·') tot += o[k].ms; });   // v7.612: «·…» — розбивка всередині тригера, у суму не йде
-      out.push({day:d, totalMin:Math.round(tot / 600) / 100, quotaPct:Math.round(tot / (90 * 60000) * 100), byTrigger:o});
+      var hrs = {}; try { hrs = JSON.parse(P.getProperty('trigstat_h_' + d) || '{}') || {}; } catch(_h){}   // v7.650
+      out.push({day:d, totalMin:Math.round(tot / 600) / 100, quotaPct:Math.round(tot / (90 * 60000) * 100), byTrigger:o, byHour:hrs});
     }
     return {ok:true, quotaMin:90, triggers:trig, days:out};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
@@ -50857,11 +50880,12 @@ function _notesMarkDirty(keys){
 }
 // Тригер: черга + раз на добу (після 03:00 за Києвом) повний прохід поточного й попереднього місяця.
 // v7.568: без власного тригера — раз на 10 хв із tgSlaCheck (5 хв), бюджет 2 хв.
+var NOTES_TICK_EVERY_MS = 2 * 60 * 60 * 1000;   // v7.650
 var NOTES_DAILY_FULL = false;   // v7.645: був щоденний повний прохід (≈48 хв/добу) — тепер лише зміни (оплати, допи, бюджети, OPEX, ЗП)
 function _notesTickPiggy(){
   var P = PropertiesService.getScriptProperties(), last = Number(P.getProperty('NOTES_LAST_TICK')) || 0;
   var dq = P.getProperty('NOTES_DIRTY'); if (!dq || dq === '{}') return;   // v7.645: лише за подією — черга порожня, нічого не читаємо
-  if (Date.now() - last < 60 * 60 * 1000) return;   // v7.616: квота — примітки не частіше 1 разу на годину
+  if (Date.now() - last < NOTES_TICK_EVERY_MS) return;   // v7.616: квота; v7.650 — не частіше 1 разу на 2 год
   P.setProperty('NOTES_LAST_TICK', String(Date.now()));
   notesTick(2 * 60 * 1000);
 }
