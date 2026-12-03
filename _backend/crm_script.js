@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.647: експорт предметників і допів у Salary — клітинка з формулою ручної правки (=9570-870) не пропускається: різниця нових занять дописується окремим доданком (=9570-870+870), ручні доданки не змінюються; лише числові формули й лише якщо система вже писала в клітинку (журнал)
 // v7.646: винятки відпусток — Бровари, Preschool ще 2 роки (6 дітей); фронт: «Бахтін Роман» за карткою
 // v7.645: квота тригерів — «inv: бюджети» лише при змінах у заявках (відбиток) або раз на 6 год, повний тік заявок раз на 2 год (нові — одразу); примітки лише за подією (без щоденного повного проходу), експорт допів із тригерів позначає зміну; знімок дашборда — повний раз на ніч, вдень лише якщо дашборд відкривали за 3 год і дані змінились (≥ 2 год); з 18:00 — CFO особисто, якщо > 70 хв
 // v7.644: автовнесення надходжень — після нічного завантаження (05:00) у тіках invoiceQueueTick вносяться лише впевнені 🟢 «авто» (однозначна дитина й рядок, не «за сумою», є референс, сума ≤ залишку +10%, рахунок не спільний навч+допи); о 08:00 підсумок CFO особисто + незавантажені рахунки (2+ банк. дні) і помилки токенів; getAutoApplied / reconcileUndo — скасування (Факт −сума, журнал UNDO)
@@ -10565,7 +10566,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.646', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.647', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32770,6 +32771,17 @@ function _salaryMatchRow(lname, actRowByLname, foldedRowMap){
 //      порожню клітинку без формули; наступний експорт перезапише її фактом.
 //      Вимикається planNext:false. Через межу року (N+2 у наступному році) — ні.
 // ═══════════════════════════════════════════════════════════════════════════
+// v7.647: формула з ручною правкою (лише числа й + − * / дужки, без посилань) + запис журналу експорту
+// → дописуємо різницю нових занять окремим доданком; ручні доданки лишаються як є.
+// Повертає нову формулу або '' (не чіпати: посилання/функції, без журналу, нецілий чи нульовий доданок).
+function _salaryFormulaAppend(formula, delta, hasJournal){
+  var f = String(formula || '').trim();
+  if (!hasJournal || !f || f.charAt(0) !== '=') return '';
+  if (!/^=[\s0-9.,+\-*\/()]+$/.test(f)) return '';
+  var d = Math.round(Number(delta) * 100) / 100;
+  if (!d || d !== Math.round(d)) return '';
+  return f + (d > 0 ? '+' + d : '-' + (-d));
+}
 // Колонка Budget місяця m (1..12) у Salary: 3 колонки на місяць, Budget = 3-тя.
 function _salaryBudgetCol(m){ return (m - 1) * 3 + 3; }
 // План у Budget(N+2): лише порожня клітинка без формули. Повертає статус для details.
@@ -33019,8 +33031,22 @@ function _exportToSalaryExtrasCore(params){
       }
       var rowIdx0 = rowFound - 1;
       if (budgetColFormulas[rowIdx0] && budgetColFormulas[rowIdx0][0]){
-        formulaRowsSkipped++;
-        Logger.log('[exportToSalaryExtras] skipped formula row %s: %s', rowFound, budgetColFormulas[rowIdx0][0]);
+        var fF = budgetColFormulas[rowIdx0][0], jeF = journal.byNormName[lname];
+        var infoF = factByName[lname], factF = infoF ? infoF.fact : 0, lastF = jeF ? jeF.sum : 0;
+        var nfF = (factF !== lastF) ? _salaryFormulaAppend(fF, factF - lastF, !!jeF) : '';
+        if (!nfF){
+          formulaRowsSkipped++;
+          if (factF !== lastF) details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound, formula: fF, status: 'formula-skipped'});
+          Logger.log('[exportToSalaryExtras] skipped formula row %s: %s', rowFound, fF);
+          return;
+        }
+        if (!dryRun) sheet.getRange(rowFound, budgetCol).setFormula(nfF);   // v7.647
+        cellsWritten++;
+        journalOps.push({nk: lname, loc: loc, kind: 'salary', name: a.name, year: nextM.year, month: nextM.month, newSum: factF});
+        if (infoF){ updated++; totalFact += factF; }
+        details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound,
+          formulaBefore: fF, formulaAfter: nfF, status: 'formula-appended'});
+        Logger.log('[exportToSalaryExtras] APPEND row=%s %s → %s', rowFound, fF, nfF);
         return;
       }
       var nk           = lname; // нормалізована назва — спільний ключ
@@ -44842,8 +44868,21 @@ function exportPredmetnykyToSalary(params){
 
       var rowIdx0 = found.row - 1;
       if (budgetColFormulas[rowIdx0] && budgetColFormulas[rowIdx0][0]){
-        formulaRowsSkipped++;
-        Logger.log('[%s] %s → SKIP (формула у Salary row %s)', loc, catName, found.row);
+        var fP = budgetColFormulas[rowIdx0][0], jeP = journal.byNormName[nk], lastP = jeP ? jeP.sum : 0;
+        var nfP = (fact !== lastP) ? _salaryFormulaAppend(fP, fact - lastP, !!jeP) : '';
+        if (!nfP){
+          formulaRowsSkipped++;
+          if (fact !== lastP) details.push({subject: catName, fact: fact, lessons: uniq, lastWritten: lastP, row: found.row, formula: fP, status: 'formula-skipped'});
+          Logger.log('[%s] %s → SKIP (формула у Salary row %s)', loc, catName, found.row);
+          return;
+        }
+        if (!dryRun) sheet.getRange(found.row, budgetCol).setFormula(nfP);   // v7.647
+        cellsWritten++;
+        journalOps.push({nk:nk, loc:loc, kind:'predmetnyky', name:catName, year:nextM.year, month:nextM.month, newSum:fact});
+        updated++; totalFact += fact;
+        details.push({subject: catName, fact: fact, lessons: uniq, lastWritten: lastP, row: found.row,
+          formulaBefore: fP, formulaAfter: nfP, status: 'formula-appended'});
+        Logger.log('[%s] %s → APPEND row %s: %s → %s', loc, catName, found.row, fP, nfP);
         return;
       }
       var currentValue = Number(budgetColValues[rowIdx0][0]) || 0;

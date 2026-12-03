@@ -2220,6 +2220,15 @@ if (src.indexOf('\nfunction _bankSweepSig(') >= 0){
     {tot: Q._quotaTotalMin(o), txt: /75 хв з 90/.test(Q._quotaWarnText(o, '2026-12-03')) && !/inv: бюджети/.test(Q._quotaWarnText(o, '2026-12-03'))}, {tot: 75, txt: true});
 }
 
+// ── v7.647: Salary — дописування до формули з ручною правкою ──
+if (src.indexOf('\nfunction _salaryFormulaAppend(') >= 0){
+  const A = new Function(fn('_salaryFormulaAppend') + '\nreturn _salaryFormulaAppend;')();
+  check('Salary: формула з ручною правкою', '=9570-870 +870 → =9570-870+870; мінус; посилання/функції, без журналу, нуль, дріб — не чіпати',
+    {a: A('=9570-870', 870, true), b: A('=10000+5380-2500', -290, true), c: A('=X34+V34', 290, true), d: A('=9570-870', 870, false),
+     e: A('=SUM(1;2)', 5, true), f: A('=9570', 0, true), g: A('=9570', 0.5, true)},
+    {a: '=9570-870+870', b: '=10000+5380-2500-290', c: '', d: '', e: '', f: '', g: ''});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
