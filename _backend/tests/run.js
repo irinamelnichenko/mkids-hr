@@ -1748,8 +1748,8 @@ if (src.indexOf('\nfunction _cardsFromPayPlan(') >= 0){
 if (src.indexOf('\nfunction _invTickDue(') >= 0){
   const Q = new Function(/\nvar INV_TICK_IDLE_MS[^\n]*/.exec(src)[0] + '\n' + (/\nvar DSNAP_MIN_AGE_S[^\n]*/.exec(src) || [''])[0] + '\n' + fn('_invTickDue') + '\n' + fn('_dsStale') + ';return {_invTickDue, _dsStale};')();
   const now = 1e12;
-  check('квота: черга рахунків за подією', 'повний прохід — є нове (вебхук) або минуло 30 хв; інакше тік порожній',
-    {dirty: Q._invTickDue('1', now - 60000, now), idle: Q._invTickDue(null, now - 60000, now), late: Q._invTickDue(null, now - 31 * 60000, now), first: Q._invTickDue(null, null, now)},
+  check('квота: черга рахунків за подією', 'повний прохід — є нове (вебхук) або минуло 2 год (v7.645); інакше тік порожній',
+    {dirty: Q._invTickDue('1', now - 60000, now), idle: Q._invTickDue(null, now - 60 * 60000, now), late: Q._invTickDue(null, now - 121 * 60000, now), first: Q._invTickDue(null, null, now)},
     {dirty: true, idle: false, late: true, first: true});
   check('квота: знімки дашборда', 'частина перебудовується, коли знімок застарів, або коли змінились дані — але не частіше 1 разу на годину (v7.616)',
     {same: Q._dsStale({sig: '1,2', at: now - 600000}, '1,2', 10800, now), changed10m: Q._dsStale({sig: '1,2', at: now - 600000}, '1,3', 10800, now), changed2h: Q._dsStale({sig: '1,2', at: now - 7200000}, '1,3', 10800, now),
@@ -2196,6 +2196,28 @@ if (src.indexOf('\nfunction _rcAutoPick(') >= 0){
   check('автовнесення: підсумок CFO', 'внесено 2 (23 500), чекають 4, не знайдено 2, незавантажений рахунок, посилання на звірку',
     {a: /Внесено автоматично: <b>2<\/b> \(23500 ₴\)/.test(t), b: /Чекають вибору: <b>4<\/b>/.test(t), c: /Не знайдено: <b>2<\/b>/.test(t), d: /…A123|…0123|рахунок …/.test(t) && /не завантажено 3 банк/.test(t), e: /reconcile\.html#auto/.test(t)},
     {a: true, b: true, c: true, d: true, e: true});
+}
+
+// ── v7.645: квота тригерів ──
+if (src.indexOf('\nfunction _bankSweepSig(') >= 0){
+  const Q = new Function('_invDateMs', '_htmlEsc', ['DSNAP_DAY_MIN_AGE_S', 'QUOTA_WARN_MIN'].map(varLine).join('\n') + '\n' +
+    ['_strHash', '_bankSweepSig', '_dsDayStale', '_quotaTotalMin', '_quotaWarnText'].map(fn).join('\n') + '\nreturn {_bankSweepSig, _dsDayStale, _quotaTotalMin, _quotaWarnText};')
+    ((v) => Date.parse(String(v)) || 0, (x) => String(x));
+  const H = ['invoice_id', 'локація', 'статус', 'стаття (з підпису)', 'сума', 'created_at'];
+  const v = [H, ['1', 'Тест', 'розпізнано', '', 1000, '2026-12-03'], ['2', 'Тест', 'розпізнано', 'КУХНЯ', 500, '2026-12-03'], ['3', 'Чужа', 'розпізнано', '', 9, '2026-12-03']];
+  const g = {'Тест': '-1'}, since = Date.parse('2026-12-01');
+  const s1 = Q._bankSweepSig(v, H, g, since), s2 = Q._bankSweepSig(v.map((r) => r.slice()), H, g, since);
+  const v3 = v.map((r) => r.slice()); v3[1][3] = 'ОРЕНДА';
+  const v4 = v.map((r) => r.slice()); v4[3][4] = 99;   // заявка чужої (не підключеної) локації — не впливає
+  check('квота: бюджети лише при змінах', 'ті самі заявки — той самий відбиток (пропуск без OPEX); стаття змінилась — новий; заявка не підключеної групи — без впливу',
+    {same: s1 === s2, changed: s1 !== Q._bankSweepSig(v3, H, g, since), other: s1 === Q._bankSweepSig(v4, H, g, since)}, {same: true, changed: true, other: true});
+  const now = 1e12;
+  check('квота: знімок дашборда вдень', 'дані не змінились і знімок свіжий — ні; змінились, але < 2 год — ні; змінились ≥ 2 год — так; знімок ≥ 5,5 год — так',
+    {a: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'x', now), b: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'y', now), c: Q._dsDayStale({sig: 'x', at: now - 7300e3}, 'y', now), d: Q._dsDayStale({sig: 'x', at: now - 20000e3}, 'x', now), e: Q._dsDayStale(null, 'x', now)},
+    {a: false, b: false, c: true, d: true, e: true});
+  const o = {invoiceQueueTick: {ms: 40 * 60000}, '·inv: бюджети': {ms: 30 * 60000}, notesTick: {ms: 35 * 60000}};
+  check('квота: контроль 70 хв', 'розбивка «·…» у суму не йде; 75 хв > 70 — текст з тригерами',
+    {tot: Q._quotaTotalMin(o), txt: /75 хв з 90/.test(Q._quotaWarnText(o, '2026-12-03')) && !/inv: бюджети/.test(Q._quotaWarnText(o, '2026-12-03'))}, {tot: 75, txt: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
