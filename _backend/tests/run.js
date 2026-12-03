@@ -1292,7 +1292,7 @@ if (src.indexOf('\nfunction _invBankView(') >= 0){
     {yus: 3800, yusDop: null, shev: false, held: [false, false, false, true], entry: {fee: 25500, paid: 5000, debt: 20500, contract: '03.11.2026'}});
   const sameFns = ['_bankKidsFromRows', '_bankDebtorsCalc', '_bankEntryCalc', '_bankSuspectDebts', '_bankHoldFilter'].every((f) => new RegExp(f + '\\(').test(fn('_invBankView')));
   check('рахунки = групи «Банк»: та сама функція', 'рахунки кличуть ті самі _bank*-функції, що й боржники груп; _bankDebtData — теж через _bankKidsFromRows; старої логіки v7.528 немає',
-    {same: sameFns, bank: /_bankKidsFromRows\(rows, M\)/.test(fn('_bankDebtData')), old: ['_invPrevBalances', '_invSplit', '_invStudyCalc', '_invExtrasCalc'].filter((f) => src.indexOf('\nfunction ' + f + '(') >= 0)},
+    {same: sameFns, bank: /_bankKidsFromRows\(rows, M(, Y)?\)/.test(fn('_bankDebtData')), old: ['_invPrevBalances', '_invSplit', '_invStudyCalc', '_invExtrasCalc'].filter((f) => src.indexOf('\nfunction ' + f + '(') >= 0)},
     {same: true, bank: true, old: []});
 }
 
@@ -2227,6 +2227,27 @@ if (src.indexOf('\nfunction _salaryFormulaAppend(') >= 0){
     {a: A('=9570-870', 870, true), b: A('=10000+5380-2500', -290, true), c: A('=X34+V34', 290, true), d: A('=9570-870', 870, false),
      e: A('=SUM(1;2)', 5, true), f: A('=9570', 0, true), g: A('=9570', 0.5, true)},
     {a: '=9570-870+870', b: '=10000+5380-2500-290', c: '', d: '', e: '', f: '', g: ''});
+}
+
+// ── v7.648: закриття місяця CFO, борги вступних з приміток ──
+if (src.indexOf('\nfunction _entryNoteParse(') >= 0){
+  const E = new Function(['_UA_MON_GEN', 'PAY_BASE_YEAR'].map(varLine).join('\n') + '\n' + ['_entryNoteText', '_entryNoteParse'].map(fn).join('\n') + '\nreturn {_entryNoteText, _entryNoteParse};')();
+  const P = (t) => { const r = E._entryNoteParse(E._entryNoteText(t), '2026-12-03'); return r ? (r.ok ? r.amount + '|' + r.due : '×') : null; };
+  check('вступні: примітки CFO', 'борг / до місяця / до дня; ✎ у системній; кілька сум і без «борг» — не розібрано',
+    {a: P('6375 борг'), b: P('12000 борг до 20 січня'), c: P('9000 до січня'), d: P('ⓘ Пєший Даня, оплата вступу, листопад: 3 800\n+ вручну 3 800\n\n✎ 3800 борг вступного'),
+     e: P('25500 до лютого\n15500 до лютого'), f: P('5000+3800'), g: P('ⓘ Х, оплата вступу: 500'), h: P('20000 до 20 лютого'), i: P('25 500 борг')},
+    {a: '6375|', b: '12000|2027-01-20', c: '9000|2027-01', d: '3800|', e: '×', f: '×', g: null, h: '20000|2027-02-20', i: '25500|'});
+}
+if (src.indexOf('\nfunction _cfoClosedUpTo(') >= 0){
+  const W = new Function(['_invR2', '_invCarryCalc'].map(fn).join('\n') + '\nreturn {_invCarryCalc};')();
+  const kid = {bs: 20000, fs: 0, be: 3000, fe: 0, overN: 0, overD: 0};
+  check('закриття CFO: залишок у рахунку', 'листопад закрито — борг не додається; не закрито — як було',
+    {closed: W._invCarryCalc(kid, false, {closed: true}), open: W._invCarryCalc(kid, false, {})}, {closed: {n: 0, d: 0}, open: {n: 20000, d: 3000}});
+  const K2 = new Function('toNum', '_dopAnKid', 'MONTHS_CAL', 'BANK_DEBT_MIN', '_bankMoney', '_cfoClosedUpTo', 'PAY_BASE_YEAR', fn('_bankKidsFromRows') + '\nreturn _bankKidsFromRows;');
+  const row = ['Тест', '', '', '', '', 'Дитина'].concat(new Array(72).fill(0)); row[6 + 9 * 6] = 30000; row[6 + 9 * 6 + 3] = 20000;   // жовтень: переплата 10 000
+  const mk = (upTo) => K2((v) => Number(v) || 0, (n) => String(n), ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'], 10, (x) => String(x), () => upTo, 2026);
+  check('закриття CFO: переплата попередніх місяців', 'листопад закрито — жовтнева переплата не рахується; не закрито — 10 000',
+    {closed: mk(11)([row], 12, 2026).by['Дитина'].overN, open: mk(0)([row], 12, 2026).by['Дитина'].overN}, {closed: 0, open: 10000});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
