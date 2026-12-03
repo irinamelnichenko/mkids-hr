@@ -2085,12 +2085,13 @@ function rcModeSwitchHtml(){
     return '<button onclick="rcSetMode(\''+m+'\')" style="padding:7px 14px;border:1px solid '+(active?'#3b82f6':'#cfe3fb')+';border-radius:10px;'
       +'background:'+(active?'#3b82f6':'#fff')+';color:'+(active?'#fff':'#334')+';font-weight:600;cursor:pointer;margin-right:8px">'+label+'</button>';
   }
-  return '<div style="margin-bottom:12px">'+b('income','⬇️ Надходження',nInc)+b('expenses','⬆️ Витрати',nExp)+bl('log','📒 Журнал витрат')+'</div>';
+  return '<div style="margin-bottom:12px">'+b('income','⬇️ Надходження',nInc)+b('expenses','⬆️ Витрати',nExp)+bl('log','📒 Журнал витрат')+bl('auto','🤖 Автовнесення')+'</div>';
 }
 function rcSetMode(m){
   RC.mode=m;
   if(m==='expenses' && !RC.opex.loaded && !RC.opex.busy){ rcExpLoad(); return; }
   if(m==='log' && !RC.log.loaded && !RC.log.busy){ rcLogLoad(); return; }
+  if(m==='auto'){ rcAutoLoad(); return; }   // v7.644
   rcRenderAll();
 }
 // Опції місяців (1-12) для select; sel — вибраний (1-12), 0 → «— всі —» опція окремо додається за потреби.
@@ -2839,6 +2840,47 @@ function rcExpBuildItems(){
   return {items:items, remember:remember, salItems:salItems, salRemember:salRemember, errors:errors};
 }
 
+// ═══ v7.644: АВТОВНЕСЕННЯ — після нічного завантаження система вносить лише впевнені 🟢 «авто»; тут — список за 14 днів і скасування.
+var RCA = {busy:false, items:null, err:''};
+async function rcAutoLoad(){
+  RC.mode='auto'; RCA.busy=true; RCA.err=''; rcRenderAll();
+  try{
+    var r=await fetch(CFG.SCRIPT_URL+'?action=getAutoApplied&days=14&actorId='+encodeURIComponent(S.user&&S.user.id||''),{redirect:'follow'});
+    var j=await r.json(); if(!j.ok) throw new Error(j.error||'помилка');
+    RCA.items=j.items||[];
+  }catch(e){ RCA.err=String(e&&e.message||e); RCA.items=[]; }
+  RCA.busy=false; rcRenderAll();
+}
+function rcRenderAuto(){
+  if(RCA.busy) return '<div class="inv-loading">⏳ Завантаження автовнесень…</div>';
+  if(RCA.err) return '<div class="inv-empty">❌ '+escapeHtml(RCA.err)+'</div>';
+  var it=RCA.items||[];
+  var head='<div class="inv-card" style="margin-bottom:10px;font-size:13px">🤖 Щоранку після завантаження виписок система сама вносить лише впевнені збіги 🟢 «авто» '
+    +'(дитина й рядок однозначно, сума ≤ залишку до сплати + 10%). «Відмінити» — віднімає суму з «Факту» і звільняє платіж для ручного внесення.</div>';
+  if(!it.length) return head+'<div class="inv-empty">За 14 днів автовнесень немає.</div>';
+  var sum=0; it.forEach(function(x){ if(!x.undone) sum+=x.amount||0; });
+  var h='<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Внесено</th><th>Локація</th><th>Дитина</th><th>Сума</th><th>Місяць · клітинка</th><th>Платник · дата</th><th></th></tr></thead><tbody>';
+  it.forEach(function(x){
+    h+='<tr'+(x.undone?' style="opacity:.55"':'')+'><td>'+escapeHtml(x.when)+'</td><td>'+escapeHtml(x.loc)+'</td><td><b>'+escapeHtml(x.child)+'</b></td>'
+      +'<td style="text-align:right;white-space:nowrap">'+fmtUah(x.amount)+' ₴</td>'
+      +'<td>'+escapeHtml(_RC_MON[x.month]||String(x.month))+' · '+escapeHtml(x.col)+x.row+'</td>'
+      +'<td style="font-size:12px">'+escapeHtml(x.payer)+'<div style="color:var(--gray)">'+escapeHtml(x.date)+' · '+escapeHtml(x.ref)+'</div></td>'
+      +'<td>'+(x.undone?'<span style="color:var(--gray);font-size:12px">скасовано '+escapeHtml(x.undoInfo)+'</span>'
+        :'<button class="btn btn-secondary btn-xs" onclick="rcAutoUndo(\''+escapeHtml(x.key).replace(/'/g,"\\'")+'\')">відмінити</button>')+'</td></tr>';
+  });
+  return head+'<div style="margin-bottom:6px;font-size:13px">Записів: <b>'+it.length+'</b> · діючих на <b>'+fmtUah(sum)+' ₴</b></div>'+h+'</tbody></table></div>';
+}
+async function rcAutoUndo(key){
+  var x=(RCA.items||[]).filter(function(i){ return i.key===key; })[0]; if(!x) return;
+  if(!confirm('Відмінити автовнесення?\n'+x.child+' · '+fmtUah(x.amount)+' ₴ · '+x.loc+'\nСума віднімається з «Факту» ('+x.col+x.row+').')) return;
+  try{
+    var j=await _rcPost({action:'reconcileUndo', actorId:S.user&&S.user.id, key:key});
+    if(!j.ok) throw new Error(j.error||'помилка');
+    showToast('Скасовано: '+x.child+' −'+fmtUah(x.amount)+' ₴ ('+j.cell+')','info',5000);
+  }catch(e){ showToast('❌ '+(e&&e.message||e),'error',7000); }
+  rcAutoLoad();
+}
+
 async function _rcPost(body){
   var r=await fetch(CFG.SCRIPT_URL,{ method:'POST', redirect:'follow',
     headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body) });
@@ -2933,6 +2975,13 @@ function rcRenderAll(){
     $('rcBanner').innerHTML='';
     // v7.320: під таблицею витрат — блок звірки із заявками бота рахунків.
     $('rcWrap').innerHTML=rcModeSwitchHtml()+rcRenderExpenses()+rcRenderInvoices();
+    $('rcApplyBar').style.display='none';
+    return;
+  }
+  // v7.644: автовнесення надходжень (нічна звірка) — список і «відмінити»
+  if(RC.mode==='auto'){
+    $('rcSummary').innerHTML=''; $('rcBanner').innerHTML='';
+    $('rcWrap').innerHTML=rcModeSwitchHtml()+rcRenderAuto();
     $('rcApplyBar').style.display='none';
     return;
   }
@@ -3201,6 +3250,7 @@ async function rcApply(){
   $('loadBox').classList.add('hidden');
   $('content').classList.remove('hidden');
   try { rcBankInit(); } catch(_b){}   // v7.375
+  if (location.hash === '#auto'){ try { rcAutoLoad(); } catch(_a){} }   // v7.644: посилання з ранкового підсумку
 })();
 </script>
 <script>

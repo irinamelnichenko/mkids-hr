@@ -2014,7 +2014,7 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
 
 // ── v7.637: розбиття одного надходження на кількох дітей ──
 if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
-  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
     '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply, _rcAcctKinds: (typeof _rcAcctKinds === "function" ? _rcAcctKinds : null)};')({formatDate: () => '01.12.2026 10:00'});
   // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
   const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];
@@ -2044,7 +2044,7 @@ if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
       SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
       _recParseDate: () => new Date(2026, 11, 1), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
       _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0};
-    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
+    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
     return {pay, log, RA};
   };
   const parts = (ref, amts, types) => amts.map((x, k) => ({childRow: 10 + k, childName: k ? 'Коваль Ігор' : 'Коваль Марта', amount: x, date: '01.12.2026', ref: ref + '/' + (k + 1), payerRaw: 'Петренко Олена',
@@ -2170,6 +2170,32 @@ if (src.indexOf('\nfunction _archiveTabelPrune(') >= 0){
   const nm = ['Табель_MRGBKP_2026-11-19_15-38-44', 'BKP_Табель_20261210_010101', 'Табель_DEDUPBKP_x', 'ADDED_Табель_20260819_190848', 'Клієнти_MRGBKP_2026-11-19_15-38-44'];
   check('архів: Табель — лише 1 останній', 'новий BKP_Табель лишається, старий MRGBKP і DEDUPBKP — прибрати; ADDED_Табель і Клієнти — не чіпати',
     {del: T(nm, 'BKP_Табель_20261210_010101')}, {del: ['Табель_MRGBKP_2026-11-19_15-38-44', 'Табель_DEDUPBKP_x']});
+}
+
+// ── v7.644: автовнесення надходжень ──
+if (src.indexOf('\nfunction _rcAutoPick(') >= 0){
+  const A = new Function('_htmlEsc', '_bankMoney', ['RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_PAGE_URL'].map(varLine).join('\n') + '\n' + ['_rcAutoPick', '_rcBankDaysMissed', '_rcAutoText'].map(fn).join('\n') +
+    '\nreturn {_rcAutoPick, _rcBankDaysMissed, _rcAutoText};')((x) => String(x), (n) => String(Math.round(n)));
+  const base = {status: 'auto', candidates: [{childName: 'Коваль Марта', row: 10}], amount: 20000, autoBudget: 20500, existing: 0, ref: 'R1', matchVia: 'payer', date: '01.12.2026', payerRaw: 'Петренко'};
+  const rows = [base,
+    Object.assign({}, base, {ref: 'R2', amount: 22000}),                       // 22 000 > 20 500 × 1.1? ні (22 550) → внести
+    Object.assign({}, base, {ref: 'R3', amount: 23000}),                       // > залишку +10% → чекає
+    Object.assign({}, base, {ref: 'R4', matchVia: 'amount'}),                  // транзит «за сумою» → чекає
+    Object.assign({}, base, {ref: '', amount: 100}),                           // без референсу → чекає
+    Object.assign({}, base, {ref: 'R6', existing: 20500}),                     // залишок 0 → чекає
+    Object.assign({}, base, {ref: 'R7', status: 'multi'}),
+    Object.assign({}, base, {ref: 'R8', status: 'none'}),
+    Object.assign({}, base, {ref: 'R9', status: 'dup'})];
+  const p = A._rcAutoPick(rows, false), sh = A._rcAutoPick([base], true);
+  check('автовнесення: лише впевнені «авто»', '2 внести (у межах залишку +10%), 5 чекають вибору, 1 не знайдено, дубль — пропуск; спільний рахунок навч+допи — нічого',
+    {items: p.items.map((x) => x.ref), wait: p.wait, none: p.none, shared: sh.items.length}, {items: ['R1', 'R2'], wait: 5, none: 1, shared: 0});
+  check('автовнесення: пропущені банківські дні', 'останнє пт 27.11, вчора пн 30.11 → 1; останнє ср 25.11 → 3; сьогоднішнє → 0',
+    {a: A._rcBankDaysMissed('2026-11-27', '2026-11-30'), b: A._rcBankDaysMissed('2026-11-25', '2026-11-30'), c: A._rcBankDaysMissed('2026-11-30', '2026-11-30')}, {a: 1, b: 3, c: 0});
+  const t = A._rcAutoText({day: '2026-12-03', queue: ['a', 'b'], pos: 2, applied: [{amount: 20000}, {amount: 3500}], wait: 4, none: 2, errors: [], failed: []}, '2026-12-03',
+    [{iban: 'UA123', loc: 'Тест', label: 'ФОП Тест', days: 3, last: '2026-11-27'}]);
+  check('автовнесення: підсумок CFO', 'внесено 2 (23 500), чекають 4, не знайдено 2, незавантажений рахунок, посилання на звірку',
+    {a: /Внесено автоматично: <b>2<\/b> \(23500 ₴\)/.test(t), b: /Чекають вибору: <b>4<\/b>/.test(t), c: /Не знайдено: <b>2<\/b>/.test(t), d: /…A123|…0123|рахунок …/.test(t) && /не завантажено 3 банк/.test(t), e: /reconcile\.html#auto/.test(t)},
+    {a: true, b: true, c: true, d: true, e: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
