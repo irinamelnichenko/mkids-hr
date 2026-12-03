@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH), сума примітки = борг (без віднімання оплат); кілька сум — остання
 // v7.648: закриття місяця CFO по локації (лист CONFIG «Закриття_CFO») — залишок закритого місяця не йде в рахунки й боржників «Банк»; борги вступних з приміток CFO у клітинках «Факт вступ» → блок вступних груп «Банк» і рахунок; cfoCloseReport; прев'ю боржників на дату — CFO особисто
 // v7.647: експорт предметників і допів у Salary — клітинка з формулою ручної правки (=9570-870) не пропускається: різниця нових занять дописується окремим доданком (=9570-870+870), ручні доданки не змінюються; лише числові формули й лише якщо система вже писала в клітинку (журнал)
 // v7.646: винятки відпусток — Бровари, Preschool ще 2 роки (6 дітей); фронт: «Бахтін Роман» за карткою
@@ -5037,6 +5038,8 @@ function _bankDebtorsCalc(kids, comments){
 //   Борг — примітка зі словом «борг» або «до <місяця>». Сума — єдине число примітки (дата «до 20 лютого» не сума); кілька різних сум —
 //   не розібрано (список CFO). Борг = сума − «Факт вступ» місяців ПІСЛЯ місяця примітки; примітка пізнішого місяця головніша.
 //   Примітки без «борг» («5500», «5000+3800», «вступ») — історія сплат, у борг не йдуть (у звіті — «не розібрано»).
+// v7.649 (CFO 03.12): актуальні борги — ЛИШЕ примітки у клітинці вступу ГРУДНЯ; сума примітки = борг; інші місяці — історія.
+var ENTRY_NOTE_MONTH = 12;
 var _UA_MON_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 function _entryNoteText(note){
   var t = String(note || '').replace(/ /g, ' ');
@@ -5053,8 +5056,8 @@ function _entryNoteParse(text, todayISO){
   var nums = (rest.match(/\d+(?:[.,]\d+)?/g) || []).map(function(x){ return Number(x.replace(',', '.')); }).filter(function(x){ return x >= 50; });
   var uniq = nums.filter(function(x, i){ return nums.indexOf(x) === i; });
   if (!uniq.length) return {ok:false, reason:'немає суми'};
-  if (uniq.length > 1) return {ok:false, reason:'кілька сум: ' + uniq.join(', ')};
-  var out = {ok:true, amount:uniq[0], due:'', dueText:''};
+  var out = {ok:true, amount:nums[nums.length - 1], due:'', dueText:''};   // v7.649: кілька сум («25500 до лютого / 15500 до лютого») — остання (нижній рядок)
+  if (uniq.length > 1) out.alts = uniq;
   if (dues.length){
     var d = dues[dues.length - 1], ty = Number(String(todayISO || '').slice(0, 4)) || PAY_BASE_YEAR, tm = Number(String(todayISO || '').slice(5, 7)) || 1;
     var y = d.mon < tm ? ty + 1 : ty;
@@ -5068,7 +5071,7 @@ var _ENTRY_NOTES_MEMO = {};
 function _entryNoteDebts(loc, Y){
   Y = Number(Y) || PAY_BASE_YEAR; loc = String(loc || '').trim();
   var mk = loc + '|' + Y; if (_ENTRY_NOTES_MEMO[mk]) return _ENTRY_NOTES_MEMO[mk];
-  var ck = 'entn_' + Y + '_' + _strHash(loc), cache = null, out = null;
+  var ck = 'entn2_' + Y + '_' + _strHash(loc), cache = null, out = null;
   try { cache = CacheService.getScriptCache(); var c = cache.get(ck); if (c) out = JSON.parse(c); } catch(_c){}
   if (!out){
     out = {ok:false, by:{}, unparsed:[]};
@@ -5080,13 +5083,12 @@ function _entryNoteDebts(loc, Y){
         for (var i = 3; i < lr; i++){
           var nm = trim(String(A[i][0] || '')); if (!nm || isGroupHeaderRow(A[i], 1)) continue;
           var bad = [], got = null;
-          for (var m = 12; m >= 1 && !got; m--){
+          for (var m = ENTRY_NOTE_MONTH; m >= ENTRY_NOTE_MONTH && !got; m--){   // v7.649: лише грудень
             var c0 = (m - 1) * f.cpm + f.LO.factVstup + 1; if (c0 >= W) continue;
             var txt = _entryNoteText(N[i][c0]), pr = _entryNoteParse(txt, today); if (!pr) continue;
             var cell = _colLetter(c0) + (i + 1);
             if (!pr.ok){ bad.push({name:nm, cell:cell, text:txt, reason:pr.reason}); continue; }
-            var after = 0; for (var m2 = m + 1; m2 <= 12; m2++){ var c2 = (m2 - 1) * f.cpm + f.LO.factVstup + 1; if (c2 < W) after += toNum(A[i][c2]); }
-            got = {name:nm, cell:cell, month:m, amount:pr.amount, paidAfter:Math.round(after * 100) / 100, debt:Math.round((pr.amount - after) * 100) / 100, due:pr.due, dueText:pr.dueText, text:txt};
+            got = {name:nm, cell:cell, month:m, amount:pr.amount, paidAfter:0, debt:pr.amount, due:pr.due, dueText:pr.dueText, text:txt, alts:pr.alts || null};   // v7.649: сума примітки = борг
           }
           if (got){ var k = _dopAnKid(nm); if (!out.by[k]) out.by[k] = got; }
           else out.unparsed = out.unparsed.concat(bad);
@@ -10683,7 +10685,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.648', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.649', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

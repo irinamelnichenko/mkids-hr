@@ -2231,12 +2231,12 @@ if (src.indexOf('\nfunction _salaryFormulaAppend(') >= 0){
 
 // ── v7.648: закриття місяця CFO, борги вступних з приміток ──
 if (src.indexOf('\nfunction _entryNoteParse(') >= 0){
-  const E = new Function(['_UA_MON_GEN', 'PAY_BASE_YEAR'].map(varLine).join('\n') + '\n' + ['_entryNoteText', '_entryNoteParse'].map(fn).join('\n') + '\nreturn {_entryNoteText, _entryNoteParse};')();
+  const E = new Function(['ENTRY_NOTE_MONTH', '_UA_MON_GEN', 'PAY_BASE_YEAR'].map(varLine).join('\n') + '\n' + ['_entryNoteText', '_entryNoteParse'].map(fn).join('\n') + '\nreturn {_entryNoteText, _entryNoteParse};')();
   const P = (t) => { const r = E._entryNoteParse(E._entryNoteText(t), '2026-12-03'); return r ? (r.ok ? r.amount + '|' + r.due : '×') : null; };
-  check('вступні: примітки CFO', 'борг / до місяця / до дня; ✎ у системній; кілька сум і без «борг» — не розібрано',
+  check('вступні: примітки CFO', 'борг / до місяця / до дня; ✎ у системній; кілька сум — остання; без «борг» — не розібрано',
     {a: P('6375 борг'), b: P('12000 борг до 20 січня'), c: P('9000 до січня'), d: P('ⓘ Пєший Даня, оплата вступу, листопад: 3 800\n+ вручну 3 800\n\n✎ 3800 борг вступного'),
      e: P('25500 до лютого\n15500 до лютого'), f: P('5000+3800'), g: P('ⓘ Х, оплата вступу: 500'), h: P('20000 до 20 лютого'), i: P('25 500 борг')},
-    {a: '6375|', b: '12000|2027-01-20', c: '9000|2027-01', d: '3800|', e: '×', f: '×', g: null, h: '20000|2027-02-20', i: '25500|'});
+    {a: '6375|', b: '12000|2027-01-20', c: '9000|2027-01', d: '3800|', e: '15500|2027-02', f: '×', g: null, h: '20000|2027-02-20', i: '25500|'});
 }
 if (src.indexOf('\nfunction _cfoClosedUpTo(') >= 0){
   const W = new Function(['_invR2', '_invCarryCalc'].map(fn).join('\n') + '\nreturn {_invCarryCalc};')();
