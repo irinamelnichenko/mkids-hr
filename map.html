@@ -252,6 +252,30 @@ ul.miss li{margin:2px 0}
       });
       window.addEventListener('load', function(){ setTimeout(window._revealCashMenu, 600); });
       </script>
+      <div class="nav-item" id="navFinance" data-v="finance" style="display:none"
+           onclick="window.location.href='index.html#finance'">
+        <span class="ni">💰</span> Фінанси
+      </div>
+      <script>
+      /* v7.654: «Фінанси» (дашборд власника) — розділ index.html; лише CFO (id 1) і засновник. Дані сервер віддає тільки їм. */
+      window._revealFinMenu = function(){
+        var el = document.getElementById('navFinance'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        var r = u ? String(u.role || '').toLowerCase().trim() : '';
+        el.style.display = (u && (u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';
+      };
+      window._revealFinMenu();
+      document.addEventListener('DOMContentLoaded', function(){
+        if (typeof applyRoleVisibility === 'function' && !applyRoleVisibility.__fin){
+          var _o = applyRoleVisibility;
+          applyRoleVisibility = function(){ var r = _o.apply(this, arguments); try { window._revealFinMenu(); } catch(e){} return r; };
+          applyRoleVisibility.__fin = true;
+        }
+      });
+      window.addEventListener('load', function(){ setTimeout(window._revealFinMenu, 600); });
+      </script>
       <div class="nav-item" id="navPromos" style="display:none"
            onclick="window.location.href='promos.html'">
         <span class="ni">🎁</span> Акції та знижки

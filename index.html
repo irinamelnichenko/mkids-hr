@@ -2,7 +2,8 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.516"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.516"></script>
+<script src="fin_dash.js?v=7.654"></script>   <!-- v7.654 розділ «💰 Фінанси» (CFO / засновник) -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System</title>
 <link rel="manifest" href="manifest.json">
@@ -628,12 +629,12 @@ tr.emp-inc-green>td:first-child{border-left:4px solid transparent}
       });
       window.addEventListener('load', function(){ setTimeout(window._revealCashMenu, 600); });
       </script>
-      <div class="nav-item" id="navFinance" style="display:none"
-           onclick="window.location.href='finance.html'">
+      <div class="nav-item" id="navFinance" data-v="finance" style="display:none"
+           onclick="nav('finance')">
         <span class="ni">💰</span> Фінанси
       </div>
       <script>
-      /* v7.653: «Фінанси» (дашборд власника) — лише CFO (id 1) і власник (founder). Дані сервер віддає тільки їм. */
+      /* v7.654: «Фінанси» (дашборд власника) — розділ index.html; лише CFO (id 1) і засновник. Дані сервер віддає тільки їм. */
       window._revealFinMenu = function(){
         var el = document.getElementById('navFinance'); if (!el) return;
         var u = null;
@@ -2657,6 +2658,11 @@ function dispatchHashView(){
     openEmpByName(nm);
     return;
   }
+  if (h === 'finance'){   // v7.654: розділ «💰 Фінанси» — CFO / засновник (сервер перевіряє окремо)
+    history.replaceState(null,'',location.pathname + location.search);
+    if (window.finDashAllowed && window.finDashAllowed()) nav('finance');
+    return;
+  }
   _applyLocScopedPerms();   // v7.247: права локації — до перевірки #hash
   const allowed = PERMISSIONS[S.user && S.user.role];
   const hasViewPerm = (allowed === 'all') || (Array.isArray(allowed) && allowed.indexOf(h) >= 0);
@@ -2745,7 +2751,7 @@ function updateBadges(){
 }
 
 // ── NAVIGATION ──
-const TITLES={dashboard:'📊 Дашборд',employees:'👥 Співробітники',employee:'👤 Картка співробітника',vacations:'🏖️ Відпустки',sick:'🏥 Лікарняні',analytics:'📈 Аналітика',birthdays:'🗓️ Календар подій',vacschedule:'🌴 Графік відпусток',settings:'⚙️ Налаштування',tabel:'📋 Табель відвідуваності',report:'📊 Місячний звіт',loccard:'🏢 Картка локації'};
+const TITLES={dashboard:'📊 Дашборд',employees:'👥 Співробітники',employee:'👤 Картка співробітника',vacations:'🏖️ Відпустки',sick:'🏥 Лікарняні',analytics:'📈 Аналітика',birthdays:'🗓️ Календар подій',vacschedule:'🌴 Графік відпусток',settings:'⚙️ Налаштування',tabel:'📋 Табель відвідуваності',report:'📊 Місячний звіт',loccard:'🏢 Картка локації',finance:'💰 Фінанси'};
 function nav(view,id=null){
   if(view==='settings' && !hasPerm('settings')) view='dashboard';
   S.view=view; if(id!==null) S.empId=id;
@@ -2767,6 +2773,7 @@ function renderView(){
     case 'tabel':     renderTabel(); break;
     case 'loccard':   renderLocCard(); break;
     case 'report':    renderReport(); break;
+    case 'finance':   if (window.finDashAllowed && window.finDashAllowed()) window.renderFinance(document.getElementById('main')); else { S.view = 'dashboard'; renderDash(); } break;   // v7.654
     default: renderDash();
   }
 }
