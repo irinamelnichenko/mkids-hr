@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.642: бекапи аркушів CRM (safeBackup, публікація «Оплат»/«Оплат-Рік», злиття карток, міграції, дедуп табеля, Клієнти_BACKUP) — у файл «m.kids CRM Archive», 3 останні в групі; CRM більше не росте від бекапів
 // v7.641: payRightFormulasFix — лише ПОРОЖНІ клітинки справа; ручні суми/формули CFO не змінюються ніколи (список manual); перечитування клітинки перед записом; звірка PL = Σ плану рядків дітей
 // v7.640: новий рядок Payment (addPaymentRow, payNewContract) бере формули справа (після BJ: план BQ–CB, з якого тягнеться PL) з найближчого рядка дитини свого блоку; payRightFormulasFix — перевірка/виправлення файлів 2026/2027 за формулою-зразком колонки + звірка PL (рядок 3) з бюджетами
 // v7.639: допи грудня → «доп бюджет» січня у файлі 2027 (експорт пише в файл наступного року, свій журнал; Школа 228 — її 7 колонок); 2027 знято з PAY_READONLY_YEARS (рішення CFO); файли 2027 Управління (Житомир, Манхетен, Благозаврик = Нац.Гвардії, Хіміків) — лише для експорту допів
@@ -10543,7 +10544,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.641', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.642', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16341,8 +16342,8 @@ function mergeClientDuplicate(body){
     if (body.skipBackup !== true){
       var tz = ss.getSpreadsheetTimeZone() || 'Europe/Kiev';
       var stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd_HH-mm-ss');
-      backups.push(csh.copyTo(ss).setName(('Клієнти_MRGBKP_' + stamp).slice(0, 95)).getName());
-      if (tabR.sh) backups.push(tabR.sh.copyTo(ss).setName(('Табель_MRGBKP_' + stamp).slice(0, 95)).getName());
+      backups.push(_bkpCopy(csh, ss, 'Клієнти_MRGBKP_' + stamp, 'Клієнти_MRGBKP_'));   // v7.642: CRM → архів
+      if (tabR.sh) backups.push(_bkpCopy(tabR.sh, ss, 'Табель_MRGBKP_' + stamp, 'Табель_MRGBKP_'));
     }
 
     // 1) union absences + fill-empty на target
@@ -16454,7 +16455,7 @@ function migrateClientIdFormat(body){
     var stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd_HH-mm-ss');
     var tag = (locFilter || 'ALL').slice(0,10);
     var backups = [];
-    function bkp(sh, base){ if (sh) backups.push(sh.copyTo(ss).setName((base+'_MIGBKP_'+tag+'_'+stamp).slice(0,95)).getName()); }
+    function bkp(sh, base){ if (sh) backups.push(_bkpCopy(sh, ss, base + '_MIGBKP_' + tag + '_' + stamp, base + '_MIGBKP_')); }   // v7.642: CRM → архів
     bkp(csh, 'Клієнти'); bkp(tab.sh, 'Табель'); bkp(hea.sh, 'Здоровʼя'); bkp(bdy.sh, 'bdaystat');
 
     // 3) Переписати ID-колонку Клієнтів (одним setValues)
@@ -16714,11 +16715,7 @@ function backupClientsAbsences(){
     var src = ss.getSheetByName(SHEET_CLIENTS);
     if (!src) return {ok:false, error:'Лист "' + SHEET_CLIENTS + '" не знайдено'};
     var stamp = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd_HH-mm-ss');
-    var name  = 'Клієнти_BACKUP_' + stamp;
-    var copy  = src.copyTo(ss);
-    copy.setName(name);
-    ss.setActiveSheet(copy);
-    ss.moveActiveSheet(ss.getNumSheets());
+    var name  = _bkpCopy(src, ss, 'Клієнти_BACKUP_' + stamp, 'Клієнти_BACKUP_');   // v7.642: CRM → архів
     var rows = Math.max(0, src.getLastRow() - 1);
     Logger.log('[backupClientsAbsences] створено "%s", рядків=%s', name, rows);
     return {ok:true, backupSheet:name, rows:rows, spreadsheet:ss.getId()};
@@ -19316,7 +19313,7 @@ function dedupAttendanceApi(body){
 
     // БЕКАП + перезапис
     var stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd_HH-mm-ss');
-    report.backup = sheet.copyTo(ss).setName(('Табель_DEDUPBKP_' + stamp).slice(0, 95)).getName();
+    report.backup = _bkpCopy(sheet, ss, 'Табель_DEDUPBKP_' + stamp, 'Табель_DEDUPBKP_');   // v7.642: CRM → архів
     _attIdxInvalidate();   // v7.289: аркуш переписується — індекс дат недійсний
     sheet.clearContents();
     sheet.getRange(1, 1, 1, hdr.length).setValues([hdr]);
@@ -45458,6 +45455,32 @@ function diagFind3(){
 // ═══════════════════════════════════════════════════════════════════════════
 
 var _SAFE_BACKUP_PREFIX   = 'BKP_';   // НЕ підпадає під cleanupBackupTabs (/_BKP|_MRGBKP|_BACKUP/)
+// v7.642: бекапи аркушів «m.kids CRM Data» — в окремий файл «m.kids CRM Archive» (CRM майже вперлась у 20 млн клітинок).
+//   У кожній групі (префікс назви) лишаються CRM_ARCHIVE_KEEP найновіших. Інші файли (Payment, CONFIG) — як і раніше, у собі.
+var CRM_ARCHIVE_ID   = '16q92BB2857sc8-dpbZpBu3vVcU7imUahMqJzktp3Avg';
+var CRM_ARCHIVE_KEEP = 3;
+function _crmIsCrm(ss){ try { return !!ss && ss.getId() === CRM_SHEET_ID_CANON; } catch(_e){ return false; } }
+// Чиста функція (тест): які назви групи видалити, щоб лишилось keep найновіших (назви зі штампом — сортуються як рядки).
+function _archivePruneList(names, groupPrefix, keep){
+  var g = (names || []).filter(function(n){ return String(n).indexOf(groupPrefix) === 0; }).sort().reverse();
+  return g.slice(Math.max(0, keep));
+}
+function _crmArchiveCopy(sheet, name, groupPrefix){
+  var ar = SpreadsheetApp.openById(CRM_ARCHIVE_ID);
+  var n = String(name).slice(0, 95), k = 2;
+  while (ar.getSheetByName(n)) n = String(name).slice(0, 90) + '_' + (k++);
+  sheet.copyTo(ar).setName(n);
+  if (groupPrefix){
+    var del = _archivePruneList(ar.getSheets().map(function(s){ return s.getName(); }), groupPrefix, CRM_ARCHIVE_KEEP);
+    del.forEach(function(d){ if (d === n) return; var sh = ar.getSheetByName(d); if (sh) try { ar.deleteSheet(sh); } catch(_e){} });
+  }
+  return n;
+}
+// Бекап-копія аркуша: CRM → архів, інші файли → у той самий файл (як було).
+function _bkpCopy(sheet, ss, name, groupPrefix){
+  if (_crmIsCrm(ss)) return _crmArchiveCopy(sheet, name, groupPrefix);
+  return sheet.copyTo(ss).setName(String(name).slice(0, 95)).getName();
+}
 var _SAFE_KEEP_BACKUPS    = 3;        // скільки знімків одного аркуша тримаємо
 var _SAFE_MIN_ROWS_BACKUP = 1;        // від скількох рядків робимо знімок
 
@@ -45472,6 +45495,11 @@ function _safeBackupSheet(sheet, tag){
     var base  = _SAFE_BACKUP_PREFIX + sheet.getName();
     var stamp = Utilities.formatDate(new Date(), 'GMT+3', 'yyyyMMdd_HHmmss');
     var name  = base + '_' + stamp + (tag ? '_' + String(tag).slice(0, 20) : '');
+    if (_crmIsCrm(ss)){   // v7.642: CRM — в архівний файл, 3 останні
+      var an = _crmArchiveCopy(sheet, name, base + '_');
+      Logger.log('[safeBackup] %s → архів %s', sheet.getName(), an);
+      return an;
+    }
     sheet.copyTo(ss).setName(name);
     var olds = ss.getSheets().filter(function(s){
       var n = s.getName();
@@ -45559,6 +45587,11 @@ function _publishAggregate(ss, targetName, headerFn, rows, numCols, opts){
     if (prevIdx > 0){
       ss.setActiveSheet(stage);
       ss.moveActiveSheet(prevIdx);
+    }
+    if (prev && _crmIsCrm(ss)){
+      // v7.642: CRM — попередня версія в архівний файл (3 останні), з CRM прибираємо
+      try { archName = _crmArchiveCopy(prev, archName, _SAFE_BACKUP_PREFIX + targetName + '_'); ss.deleteSheet(prev); prev = null; }
+      catch(_ar){ Logger.log('[publishAggregate] архів не вдався: %s — лишаю в CRM', _ar && _ar.message); }
     }
     if (prev){
       // тримаємо обмежену кількість архівів цього аркуша

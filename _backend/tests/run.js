@@ -2158,6 +2158,14 @@ if (src.indexOf('\nfunction _payRightPlan(') >= 0){
   check('формули справа: сусід у блоці', 'новий рядок 6 → найближча дитина вище (5); рядок 7 → 8 нижче', {a: P._payNeighborChild(data, 6, {hdr: 4, next: 9}), b: P._payNeighborChild(data, 7, {hdr: 4, next: 9})}, {a: 5, b: 8});
 }
 
+// ── v7.642: бекапи CRM в архівний файл, 3 останні в групі ──
+if (src.indexOf('\nfunction _archivePruneList(') >= 0){
+  const A = new Function(fn('_archivePruneList') + '\nreturn _archivePruneList;')();
+  const names = ['BKP_Оплати_20261201_070519', 'BKP_Оплати_20261203_070541', 'BKP_Оплати_20261202_070632', 'BKP_Оплати_20261204_070500', 'BKP_Оплати-Рік_20261203_081502', 'Табель_MRGBKP_2026-11-19_15-38-44'];
+  check('архів бекапів: 3 останні', 'з 4 знімків «Оплат» прибирається найстаріший; «Оплати-Рік» і табель — інші групи',
+    {del: A(names, 'BKP_Оплати_', 3), other: A(names, 'Табель_MRGBKP_', 3)}, {del: ['BKP_Оплати_20261201_070519'], other: []});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
