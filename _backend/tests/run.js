@@ -2014,7 +2014,7 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
 
 // ── v7.637: розбиття одного надходження на кількох дітей ──
 if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
-  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
     '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply, _rcAcctKinds: (typeof _rcAcctKinds === "function" ? _rcAcctKinds : null)};')({formatDate: () => '01.12.2026 10:00'});
   // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
   const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];
@@ -2044,7 +2044,7 @@ if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
       SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
       _recParseDate: () => new Date(2026, 11, 1), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
       _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0};
-    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
+    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
     return {pay, log, RA};
   };
   const parts = (ref, amts, types) => amts.map((x, k) => ({childRow: 10 + k, childName: k ? 'Коваль Ігор' : 'Коваль Марта', amount: x, date: '01.12.2026', ref: ref + '/' + (k + 1), payerRaw: 'Петренко Олена',
@@ -2331,6 +2331,72 @@ if (src.indexOf('\nfunction _rcPendMayRun(') >= 0){
   const piggy = fn('_rcAutoPiggy');
   check('ранковий підсумок v7.659', 'вимкнено: тік автовнесення нічого не надсилає CFO, функцій підсумку немає',
     {send:/_invSend|RC_AUTO_SENT/.test(piggy), fns:/\nfunction _rcMorning(Text|Due)\(/.test(src)}, {send:false, fns:false});
+}
+
+// ── v7.660: швидке внесення з «Залишилось рознести» ──
+if (src.indexOf('\nfunction _rcPaPartsErr(') >= 0){
+  const F = new Function(varLine('RC_PA_KINDS') + '\n' + varLine('RC_NET_RE') + '\n' + varLine('RC_AUTO_BY') + '\n' + varLine('RC_AUTO_KEY') + '\n' + varLine('RC_AUTO_MANUAL_RE') + '\n' +
+    ['_rcPaColMax','_rcPaPartsErr','_rcIsNetPay','_rcAutoPick','_rcPendIso','_rcPendKey','_rcPendIsApplied','_rcPendSplit'].map(fn).join('\n') + '\nreturn {C:_rcPaColMax, E:_rcPaPartsErr, A:_rcAutoPick, S:_rcPendSplit};')();
+  // грудень 5-колонкового Payment починається з BE (56) → кінець BI (60) ≤ BJ (61); Школа 228 (7 колонок, грудень з CA=78) → CG (84)
+  check('швидке внесення v7.660: межа колонок', 'звичайна локація — до BJ, не далі; 7-колонкова школа — кінець грудневого блоку',
+    {c5:F.C(56, 5), c5far:F.C(70, 5), c7:F.C(78, 7)}, {c5:60, c5far:61, c7:84});
+  check('швидке внесення v7.660: частини', 'без дитини / без статті / сума ≠ платежу — помилка; розбиття з точною сумою — ок',
+    {none:F.E([], 100), noRow:F.E([{row:-1, type:'navch', amount:100}], 100), noType:F.E([{row:5, type:'x', amount:100}], 100),
+     bad:F.E([{row:5, type:'navch', amount:60}, {row:6, type:'extras', amount:30}], 100), ok:F.E([{row:5, type:'navch', amount:60.5}, {row:6, type:'extras', amount:39.5}], 100)},
+    {none:'оберіть дитину', noRow:'частина 1: оберіть дитину', noType:'частина 1: оберіть статтю', bad:'сума частин 90 ≠ платежу 100', ok:''});
+  const row = {i:0, status:'auto', amount:5000, ref:'N1', candidates:[{row:9, childName:'Тест'}], autoBudget:9000, existing:0, factCol:'BE', month:12, matchVia:'text'};
+  const pn = F.A([row], false, [{purpose:'фін. допомога', counterparty:'СОЛОМЕНКА ТОВ', edrpou:'37210243'}], {});
+  const pp = F.A([row], false, [{purpose:'навчання Тест', counterparty:'Тест Мама', edrpou:'1234567890'}], {});
+  check('автовнесення v7.660: переказ мережі', 'переказ від юрособи мережі — не вноситься; від батьків — вноситься', {net:pn.items.length, parent:pp.items.length}, {net:0, parent:1});
+  const sp = F.S({'R|X':{iban:'UA0011112222', loc:'Тест', p:{ref:'X', date:'05.12.2026', amount:100, counterparty:'Мама', purpose:'н'}}}, {}, {}, {}, {}, {}, {'UA0011112222':{loc:'Тест', org:'ФОП Тестова', types:{extras:1}}});
+  check('«Залишилось рознести» v7.660: підпис рахунку', 'юрособа/ФОП · …4 цифри IBAN; стаття за замовчуванням — за типом рахунку', {acc:sp.pending[0].acc, kind:sp.pending[0].kind}, {acc:'ФОП Тестова · …2222', kind:'extras'});
+}
+
+// ── v7.660: rcPendApply на макеті — запис, дубль, мережа, вступний, залишок, «Внести всі», сухий режим ──
+if (src.indexOf('\nfunction rcPendApply(') >= 0){
+  const pay = Array.from({length: 15}, () => Array(12).fill(''));
+  pay[10][0] = 'Коваль Марта'; pay[10][5] = 1000; pay[10][9] = 20000;   // навч: факт 1 000, бюджет 20 000
+  pay[11][0] = 'Коваль Ігор'; pay[11][8] = 3000;                       // доп: бюджет 3 000
+  const log = [['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу','']];
+  const cell = (r, c) => ({getValue: () => pay[r - 1][c - 1], setValue: (v) => { pay[r - 1][c - 1] = v; }});
+  const paySh = {getDataRange: () => ({getValues: () => pay.map((r) => r.slice())}), getRange: (r, c) => cell(r, c)};
+  const logSh = {getDataRange: () => ({getValues: () => log.map((r) => r.slice())}), getLastRow: () => log.length,
+    getRange: (r, c) => ({setValue: (v) => { log[r - 1][c - 1] = v; }, setValues: (vals) => { vals.forEach((x) => log.push(x.slice())); }})};
+  const IB = 'UA11', IBX = 'UA22', it = (ref, amount, cp, purpose, prop, iban) => ({iban: iban || IB, loc: 'Тест', p: {ref, date: '05.12.2026', amount, counterparty: cp, purpose, edrpou: ''}, prop: prop || null});
+  const store = {items: {
+    'R|A': it('A', 19000, 'Коваль Олена', 'навчання Марта'),
+    'R|B': it('B', 5000, 'Коваль Олена', 'навчання Марта'),
+    'R|N': it('N', 90000, 'СОЛОМЕНКА ТОВ', 'фін. допомога'),
+    'R|D': it('D', 1500, 'Коваль Олена', 'Марта й Ігор'),
+    'R|G': it('G', 3000, 'Коваль Олена', 'гуртки Ігор', {v: 2, status: 'auto', month: 12, matchVia: 'text', cands: [{row: 11, childName: 'Коваль Ігор'}]}, IBX),
+    'R|V': it('V', 2000, 'Коваль Олена', 'вступний внесок Ігор', {v: 2, status: 'auto', month: 12, matchVia: 'text', cands: [{row: 11, childName: 'Коваль Ігор'}]}, IBX),
+    'R|M': it('M', 2000, 'Коваль Олена', 'гуртки', {v: 2, status: 'multi', month: 12, cands: [{row: 10, childName: 'А'}, {row: 11, childName: 'Б'}]}, IBX)}, skipped: {}};
+  const accs = {[IB]: {loc: 'Тест', org: 'ФОП Тест', type: 'studies', types: {studies: 1}}, [IBX]: {loc: 'Тест', org: 'ФОП Доп', type: 'extras', types: {extras: 1}}};
+  const env3 = {LockService: {getScriptLock: () => ({waitLock(){}, releaseLock(){}})}, CacheService: {getScriptCache: () => ({remove(){}})}, _bankCfo: () => true,
+    _entryAuthor: (b) => b, _closedMonthsSet: () => ({}), _getLocationPaymentRegistry: () => ({sheetId: 'X', sheetName: 'Payment', colsPerMonth: 5}),
+    _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, factNavch: 0, factVstup: 1, factDop: 2, factHarch: 3, budDop: 4, budHarch: 5, budNavch: 6} : {cpm: 5, factNavch: 0, factVstup: 1, factDop: 2, budDop: 3, budNavch: 4}),
+    SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
+    _recParseDate: () => new Date(2026, 11, 5), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
+    _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0,
+    _rcPendRead: () => store, _rcReqValues: () => [], _rcLocAccounts: () => accs, _rcNetEdr: () => ({}), Utilities: {formatDate: () => ''}};
+  const PA = new Function(...Object.keys(env3), ['RC_SPLIT_COL', 'RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_AUTO_MANUAL_RE', 'RC_NET_RE', 'RC_PA_KINDS', 'RC_PEND_FROM_DEF'].map(varLine).join('\n') + '\n' +
+    ['trim', '_invMoneyUa', '_bankMoney', '_rcSplitBase', '_rcSplitText', '_factColForType', '_reconcileApplyCore', '_rcPendLogSets', '_rcPendIsApplied', '_rcIsNetPay', '_rcPaColMax', '_rcPaPartsErr', 'rcPendApply'].map(fn).join('\n') +
+    '\nreturn rcPendApply;')(...Object.values(env3));
+  const one = (key, parts, x) => PA(Object.assign({actorId: 1, by: 'cfo', key, parts}, x || {})).results[0];
+  const dry = one('R|D', [{row: 10, childName: 'Коваль Марта', amount: 1000, type: 'navch'}, {row: 11, childName: 'Коваль Ігор', amount: 500, type: 'extras'}], {dryRun: true});
+  const a1 = one('R|A', [{row: 10, childName: 'Коваль Марта', amount: 19000, type: 'navch'}]);
+  const a2 = one('R|A', [{row: 10, childName: 'Коваль Марта', amount: 19000, type: 'navch'}]);
+  const b1 = one('R|B', [{row: 10, childName: 'Коваль Марта', amount: 5000, type: 'navch'}]);
+  const b2 = one('R|B', [{row: 10, childName: 'Коваль Марта', amount: 5000, type: 'navch'}], {force: true});
+  const n1 = one('R|N', [{row: 10, childName: 'Коваль Марта', amount: 90000, type: 'navch'}]);
+  const h1 = one('R|D', [{row: 10, childName: 'Коваль Марта', amount: 1500, type: 'harch'}]);
+  const all = PA({actorId: 1, by: 'cfo', keys: ['R|G', 'R|V', 'R|M'], auto: true});
+  const st = all.results.map((r) => r.key + ':' + r.status);
+  check('швидке внесення v7.660: rcPendApply', 'сухий — план без запису; запис у факт; повтор — дубль; понад залишок — підтвердження (force); мережа — ні; харч без колонки — ні; «Внести всі» — лише однозначні, вступний і «одна з» — вручну',
+    {dry: [dry.status, dry.plan.map((q) => q.cell + ':' + q.amount).join(',')], a: [a1.status, a2.status], b: [b1.status, b2.status], n: n1.status, h: h1.status,
+     all: st, marta: pay[10][5], igorDop: pay[11][7], logRefs: log.slice(1).map((r) => r[5])},
+    {dry: ['dry', 'C5' + '11:1000,C7' + '12:500'], a: ['written', 'dup'], b: ['over', 'written'], n: 'error', h: 'error',
+     all: ['R|G:written', 'R|V:wait', 'R|M:wait'], marta: 1000 + 19000 + 5000, igorDop: 3000, logRefs: ['A', 'B', 'G']});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

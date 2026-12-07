@@ -2935,36 +2935,77 @@ async function rcPendLoad(){
   RCP.busy = false; rcPendRender();
 }
 function _rcpDT(ms){ if (!ms) return '—'; var d = new Date(ms), p = function(n){ return n < 10 ? '0' + n : '' + n; }; return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+// v7.660: рядок списку — підпис рахунку, пропозиція системи й швидке внесення просто тут (дитина з пошуком по локації / розбиття / стаття)
+var RCP_KL = {navch:'навчання', extras:'додаткові', harch:'харчування', vstup:'вступний'};
+var RCP_MANUAL_RE = /вступн|реєстрац|повернен|депозит|харч/i;
+RCP.ed = {}; RCP.roster = {}; RCP.rosterBusy = {}; RCP.res = {}; RCP.dry = /[?&#]dry=1\b/.test(location.href);
+function _rcpK(k){ return escapeHtml(k).replace(/'/g, "\\'"); }
+function _rcpLocId(loc){ var a = (RCP.data && RCP.data.pending || []).map(function(x){ return x.loc; }); var u = []; a.forEach(function(l){ if (u.indexOf(l) < 0) u.push(l); }); return 'rcpDL' + Math.max(0, u.indexOf(loc)); }
+function _rcpChildLabel(r){ return r.name + ' · р.' + (r.row + 1) + (r.group ? ' (' + r.group + ')' : ''); }
+function _rcpEd(x){
+  var e = RCP.ed[x.key]; if (e) return e;
+  var pr = x.prop || {}, t = x.kind || '';
+  if (/харч/i.test(x.purpose || '') && t !== 'navch') t = 'harch';   // оплата харчування — стаття «харчування»
+  if (pr.parts && pr.parts.length) e = {parts:pr.parts.map(function(q){ return {row:q.row, childName:q.childName, amount:q.amount, type:q.type || t}; })};
+  else if ((pr.cands || []).length === 1) e = {parts:[{row:pr.cands[0].row, childName:pr.cands[0].childName, amount:x.amount, type:t}]};
+  else e = {parts:[{row:-1, childName:'', amount:x.amount, type:t}]};
+  return (RCP.ed[x.key] = e);
+}
+function _rcpGreen(x){ var pr = x.prop || {}; return pr.v === 2 && pr.status === 'auto' && (pr.cands || []).length === 1 && pr.matchVia !== 'amount' && !!x.ref && !!x.kind && !RCP_MANUAL_RE.test(x.purpose || ''); }
+function _rcpEditor(x){
+  var e = _rcpEd(x), k = _rcpK(x.key), dl = _rcpLocId(x.loc), loc = escapeHtml(x.loc).replace(/'/g, "\\'"), many = e.parts.length > 1, pr = x.prop || {};
+  var h = '';
+  if ((pr.cands || []).length > 1) h += '<div style="font-size:11px;margin-bottom:3px">🟡 ' + pr.cands.map(function(c, ci){
+    return '<a href="javascript:void 0" onclick="rcpPickCand(\'' + k + '\',' + ci + ')">' + escapeHtml(c.childName) + '</a>'; }).join(' · ') + '</div>';
+  e.parts.forEach(function(q, i){
+    h += '<div style="display:flex;gap:4px;align-items:center;margin-bottom:3px;flex-wrap:wrap">'
+      + '<input list="' + dl + '" class="rcp-child" data-k="' + escapeHtml(x.key) + '" data-i="' + i + '" placeholder="прізвище…" style="width:190px;font-size:12px;padding:3px 5px" value="' + escapeHtml(q.row >= 0 ? (q.childName + ' · р.' + (q.row + 1)) : '') + '" onfocus="rcpRosterNeed(\'' + loc + '\')" onchange="rcpSetChild(\'' + k + '\',' + i + ',this)">'
+      + '<select style="font-size:12px;padding:2px" onchange="rcpSet(\'' + k + '\',' + i + ',\'type\',this.value)"><option value="">стаття…</option>'
+      + Object.keys(RCP_KL).map(function(t){ return '<option value="' + t + '"' + (q.type === t ? ' selected' : '') + '>' + RCP_KL[t] + '</option>'; }).join('') + '</select>'
+      + (many ? '<input type="number" step="0.01" style="width:86px;font-size:12px;padding:3px" value="' + q.amount + '" onchange="rcpSet(\'' + k + '\',' + i + ',\'amount\',this.value)">'
+              + '<button class="btn btn-secondary btn-xs" title="прибрати частину" onclick="rcpDelPart(\'' + k + '\',' + i + ')">×</button>' : '')
+      + '</div>';
+  });
+  if (many){ var s = e.parts.reduce(function(t, q){ return t + Math.round((Number(q.amount) || 0) * 100); }, 0) / 100, d = Math.round((x.amount - s) * 100) / 100;
+    h += '<div style="font-size:11px;color:' + (d ? 'var(--red2)' : 'var(--gray)') + '">' + (d ? 'не розподілено ' + fmtUah(d) + ' ₴' : 'розбиття ✓') + '</div>'; }
+  return h;
+}
 function _rcpRow(x, kind){
+  var k = _rcpK(x.key), r = RCP.res[x.key];
   var prop = x.prop ? escapeHtml(x.prop.text || '') : '<span style="color:var(--gray)">⏳ рахується…</span>';
-  var k = escapeHtml(x.key).replace(/'/g, "\\'");
-  var act = kind === 'pending'
-    ? '<button class="btn btn-primary btn-xs" onclick="rcPendDo(\'' + k + '\')">Внести</button> <button class="btn btn-secondary btn-xs" onclick="rcPendSkip(\'' + k + '\')">Пропустити</button>'
-    : kind === 'skipped'
-      ? '<div style="font-size:12px;color:var(--gray)">' + escapeHtml((x.skip && x.skip.reason) || '') + '<br>' + escapeHtml(((x.skip && x.skip.by) || '') + ' ' + ((x.skip && x.skip.at) || '')) + '</div><button class="btn btn-secondary btn-xs" onclick="rcPendUnskip(\'' + k + '\')">Повернути</button>'
-      : '<button class="btn btn-secondary btn-xs" onclick="rcPendDo(\'' + k + '\',\'network\')" title="Якщо це все ж платіж батьків">Внести</button>';
-  return '<tr><td style="white-space:nowrap">' + escapeHtml(x.date) + '</td><td>' + escapeHtml(x.loc) + '</td>'
+  var info = '<td style="white-space:nowrap">' + escapeHtml(x.date) + '</td>'
     + '<td style="text-align:right;white-space:nowrap"><b>' + fmtUah(x.amount) + ' ₴</b></td>'
-    + '<td style="font-size:12px;max-width:180px">' + escapeHtml(x.payer) + '</td>'
-    + '<td style="font-size:12px;max-width:320px">' + escapeHtml(x.purpose) + '</td>'
-    + (kind === 'network' ? '' : '<td style="font-size:12px;max-width:220px">' + prop + '</td>')
-    + '<td style="white-space:nowrap">' + act + '</td></tr>';
+    + '<td style="font-size:12px;max-width:170px">' + escapeHtml(x.payer) + '</td>'
+    + '<td style="font-size:12px;max-width:300px">' + escapeHtml(x.purpose) + '</td>';
+  if (kind === 'network') return '<tr>' + info + '<td style="font-size:12px;color:var(--gray)">не вноситься</td></tr>';
+  if (kind === 'skipped') return '<tr>' + info + '<td style="font-size:12px;color:var(--gray)">' + escapeHtml((x.skip && x.skip.reason) || '') + '<br>' + escapeHtml(((x.skip && x.skip.by) || '') + ' ' + ((x.skip && x.skip.at) || ''))
+    + '<br><button class="btn btn-secondary btn-xs" onclick="rcPendUnskip(\'' + k + '\')">Повернути</button></td></tr>';
+  var busy = r && r.busy;
+  return '<tr id="rcpRow_' + escapeHtml(x.key).replace(/[^\w|.-]/g, '_') + '"' + (_rcpGreen(x) ? ' style="background:#f3fbf4"' : '') + '>' + info
+    + '<td style="font-size:12px;min-width:330px"><div style="margin-bottom:4px">' + prop + '</div>' + _rcpEditor(x)
+    + (r && r.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (r.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(r.msg) + '</div>' : '') + '</td>'
+    + '<td style="white-space:nowrap;vertical-align:top"><button class="btn btn-primary btn-xs"' + (busy ? ' disabled' : '') + ' onclick="rcpApply(\'' + k + '\')">' + (busy ? '⏳' : 'Внести') + '</button><br>'
+    + '<button class="btn btn-secondary btn-xs" style="margin-top:3px" title="розбити на дітей / статті" onclick="rcpAddPart(\'' + k + '\')">✂ частина</button><br>'
+    + '<button class="btn btn-secondary btn-xs" style="margin-top:3px" onclick="rcPendSkip(\'' + k + '\')">Пропустити</button></td></tr>';
 }
 function _rcpTable(list, kind){
-  return '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Локація</th><th>Сума</th><th>Платник</th><th>Призначення</th>'
-    + (kind === 'network' ? '' : '<th>Пропозиція системи</th>') + '<th></th></tr></thead><tbody>' + list.map(function(x){ return _rcpRow(x, kind); }).join('') + '</tbody></table></div>';
+  return '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Сума</th><th>Платник</th><th>Призначення</th>'
+    + (kind === 'pending' ? '<th>Пропозиція · кому внести</th><th></th>' : '<th></th>') + '</tr></thead><tbody>' + list.map(function(x){ return _rcpRow(x, kind); }).join('') + '</tbody></table></div>';
 }
-// v7.657: блок згорнутий за замовчуванням (головне — звичайна звірка нижче); фільтр — локація з верхнього селекта;
-//   «Усі локації» — групи по локаціях із кількістю й сумою; у селекті біля локації — скільки по ній лишилось.
 function _rcpSelLoc(){ var s = document.getElementById('rcBankLoc'); return s ? (s.value || '') : ''; }
 function _rcpSum(a){ return a.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0); }
 function _rcpByLoc(list){ var o = {}, order = []; list.forEach(function(x){ if (!o[x.loc]){ o[x.loc] = []; order.push(x.loc); } o[x.loc].push(x); });
   if (typeof sortByLocationOrder === 'function') try { order = sortByLocationOrder(order); } catch(_s){}
   return order.map(function(l){ return {loc:l, items:o[l]}; }); }
+function _rcpByAcc(list){ var o = {}, order = []; list.forEach(function(x){ var a = x.acc || ('…' + String(x.iban || '').slice(-4)); if (!o[a]){ o[a] = []; order.push(a); } o[a].push(x); });
+  return order.map(function(a){ return {acc:a, items:o[a]}; }); }
+// групування: локація → рахунок (юрособа/ФОП · …4 цифри IBAN), лічильник і сума на кожному рівні
 function _rcpTableGrouped(list, kind, loc){
-  if (loc) return _rcpTable(list, kind);
+  var accs = function(items){ return _rcpByAcc(items).map(function(ga){
+    return '<div class="rcp-acc" style="margin:8px 0 3px;font-weight:600;font-size:13px">🏦 ' + escapeHtml(ga.acc) + ' <span style="font-weight:400;color:var(--gray)">— ' + ga.items.length + ' · ' + fmtUah(_rcpSum(ga.items)) + ' ₴</span></div>' + _rcpTable(ga.items, kind); }).join(''); };
+  if (loc) return accs(list);
   return _rcpByLoc(list).map(function(gr){
-    return '<div style="margin:12px 0 4px;font-weight:700">' + escapeHtml(gr.loc) + ' <span style="font-weight:400;color:var(--gray)">— ' + gr.items.length + ' · ' + fmtUah(_rcpSum(gr.items)) + ' ₴</span></div>' + _rcpTable(gr.items, kind);
+    return '<div class="rcp-loc" style="margin:14px 0 2px;font-weight:700;font-size:14px">' + escapeHtml(gr.loc) + ' <span style="font-weight:400;color:var(--gray)">— ' + gr.items.length + ' · ' + fmtUah(_rcpSum(gr.items)) + ' ₴</span></div>' + accs(gr.items);
   }).join('');
 }
 function _rcpSelCounts(){
@@ -2976,6 +3017,11 @@ function _rcpSelCounts(){
     o.textContent = l ? (l + (n[l] ? ' — ' + n[l] : '')) : ('Усі локації' + (RCP.data.pending.length ? ' — ' + RCP.data.pending.length : ''));
   });
 }
+function _rcpDatalists(){
+  var locs = []; (RCP.data && RCP.data.pending || []).forEach(function(x){ if (locs.indexOf(x.loc) < 0) locs.push(x.loc); });
+  return locs.map(function(l){ var r = RCP.roster[l];
+    return '<datalist id="' + _rcpLocId(l) + '">' + (r ? r.roster.map(function(c){ return '<option value="' + escapeHtml(_rcpChildLabel(c)) + '">'; }).join('') : '') + '</datalist>'; }).join('');
+}
 function rcPendRender(){
   var el = document.getElementById('rcPend'); if (!el) return;
   if (RC.mode !== 'income' || String((S.user && S.user.role) || '').toLowerCase() !== 'cfo'){ el.style.display = 'none'; return; }
@@ -2985,56 +3031,83 @@ function rcPendRender(){
   if (RCP.err && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести: ' + escapeHtml(RCP.err) + ' <button class="btn btn-secondary btn-xs" onclick="rcPendLoad()">ще раз</button></div>'; return; }
   var d = RCP.data || {pending:[], network:[], skipped:[]}, loc = _rcpSelLoc(), from = String(d.from || '').split('-').reverse().join('.');
   var f = function(a){ return loc ? a.filter(function(x){ return x.loc === loc; }) : a; };
-  var pend = f(d.pending), net = f(d.network), skp = f(d.skipped), calc = pend.filter(function(x){ return !x.prop; }).length;
+  var pend = f(d.pending), net = f(d.network), skp = f(d.skipped), calc = pend.filter(function(x){ return !x.prop || x.prop.v !== 2; }).length, green = pend.filter(_rcpGreen);
   var h = '<details id="rcPendBox" class="inv-card" style="margin-bottom:14px;border:1px solid #cfe3fb"' + (RCP.open ? ' open' : '') + ' ontoggle="RCP.open=this.open">'
     + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
     + '<b style="font-size:15px">📌 Залишилось рознести' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + pend.length + (pend.length ? ' · ' + fmtUah(_rcpSum(pend)) + ' ₴' : '') + '</b>'
-    + '<span style="color:var(--gray);font-size:12px">з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (calc ? ' · пропозиції рахуються для ' + calc : '') + '</span></summary>'
-    + '<div style="margin-top:10px">'
-    + '<div style="text-align:right;margin-bottom:6px"><button class="btn btn-secondary btn-xs" ' + (RCP.refreshing ? 'disabled' : '') + ' onclick="rcPendRefresh()">' + (RCP.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>'
+    + '<span style="color:var(--gray);font-size:12px">з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (calc ? ' · пропозиції рахуються для ' + calc : '') + '</span>'
+    + (RCP.dry ? '<span style="background:#fff3cd;padding:1px 6px;border-radius:6px;font-size:12px">🧪 сухий режим — без запису</span>' : '') + '</summary>'
+    + '<div style="margin-top:10px">' + _rcpDatalists()
+    + '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">'
+    + (loc ? '<button id="rcpAllBtn" class="btn btn-primary btn-xs"' + (green.length && !RCP.allBusy ? '' : ' disabled') + ' onclick="rcpApplyAll()" title="лише однозначні: одна дитина, сума ≤ залишку, є референс, не вступний">'
+        + (RCP.allBusy ? '⏳ Вношу…' : 'Внести всі 🟢 (' + green.length + ')') + '</button>' : '<span style="font-size:12px;color:var(--gray)">«Внести всі 🟢» — оберіть локацію вгорі</span>')
+    + '<button class="btn btn-secondary btn-xs" ' + (RCP.refreshing ? 'disabled' : '') + ' onclick="rcPendRefresh()">' + (RCP.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>'
     + (pend.length ? _rcpTableGrouped(pend, 'pending', loc) : '<div class="inv-empty">✅ Усе рознесено.</div>')
-    + '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">🏢 Не платежі батьків: ' + net.length + (net.length ? ' · ' + fmtUah(_rcpSum(net)) + ' ₴' : '') + ' <span style="font-weight:400;color:var(--gray);font-size:12px">перекази між юрособами й ФОПами мережі</span></summary>'
+    + '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">🏢 Не платежі батьків: ' + net.length + (net.length ? ' · ' + fmtUah(_rcpSum(net)) + ' ₴' : '') + ' <span style="font-weight:400;color:var(--gray);font-size:12px">перекази між юрособами й ФОПами мережі — не вносяться</span></summary>'
     + (net.length ? _rcpTableGrouped(net, 'network', loc) : '<div class="inv-empty">Немає.</div>') + '</details>'
     + '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + skp.length + '</summary>'
     + (skp.length ? _rcpTableGrouped(skp, 'skipped', loc) : '<div class="inv-empty">Немає.</div>') + '</details>'
     + '</div></details>';
   el.innerHTML = h;
 }
-// «Внести»: якщо платіж уже є в нижній звірці — підсвічуємо його рядок (з розбиттям, якщо воно запропоноване);
-//   інакше — звичайне прев'ю звірки саме для цього платежу в нижньому блоці (ті самі рядок, розбиття, кнопка внесення).
-function _rcpFindRow(x){
-  var ok = RC.groups.filter(function(g){ return g.ok; });
-  for (var gi = 0; gi < ok.length; gi++){
-    var p = ok[gi].preview; if (String(p.iban || '').replace(/\s+/g, '').toUpperCase() !== x.iban) continue;
-    for (var k = 0; k < (p.rows || []).length; k++){ var r = p.rows[k];
-      if ((x.ref && r.ref === x.ref) || (!x.ref && r.date === x.date && Number(r.amount) === Number(x.amount))) return {g:gi, i:r.i, row:r}; }
-  }
-  return null;
+function _rcpX(key){ return (RCP.data && RCP.data.pending || []).filter(function(i){ return i.key === key; })[0]; }
+async function rcpRosterNeed(loc){
+  if (RCP.roster[loc] || RCP.rosterBusy[loc]) return; RCP.rosterBusy[loc] = true;
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getRcRoster&loc=' + encodeURIComponent(loc) + '&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка'); RCP.roster[loc] = j;
+    var dl = document.getElementById(_rcpLocId(loc)); if (dl) dl.innerHTML = j.roster.map(function(c){ return '<option value="' + escapeHtml(_rcpChildLabel(c)) + '">'; }).join('');
+  } catch(e){ showToast('Діти локації: ' + (e && e.message || e), 'error', 4000); }
+  RCP.rosterBusy[loc] = false;
 }
-function _rcpShowRow(f){
-  setTimeout(function(){
-    var el = document.querySelector('.rc-chk[data-g="' + f.g + '"][data-i="' + f.i + '"]'), tr = el ? el.closest('tr') : null;
-    if (!tr) { var w = document.getElementById('rcWrap'); if (w) w.scrollIntoView({behavior:'smooth', block:'start'}); return; }
-    tr.scrollIntoView({block:'center'});
-    tr.style.transition = 'background .4s'; tr.style.background = '#fff7cc'; setTimeout(function(){ tr.style.background = ''; }, 2500);
-  }, 60);
+function rcpSetChild(key, i, inp){
+  var x = _rcpX(key); if (!x) return; var e = _rcpEd(x), m = String(inp.value).match(/·\s*р\.(\d+)/), r = RCP.roster[x.loc];
+  var c = m && r ? r.roster.filter(function(z){ return z.row === Number(m[1]) - 1; })[0] : null;
+  if (!c && r){ var q = String(inp.value).trim().toLowerCase(), hits = r.roster.filter(function(z){ return z.name.toLowerCase().indexOf(q) === 0; }); if (q && hits.length === 1) c = hits[0]; }
+  if (c){ e.parts[i].row = c.row; e.parts[i].childName = c.name; inp.value = _rcpChildLabel(c); inp.style.borderColor = ''; }
+  else { e.parts[i].row = -1; e.parts[i].childName = ''; inp.style.borderColor = 'var(--red2)'; }
 }
-async function rcPendDo(key, kind){
-  if (RC.busy){ showToast('Зачекайте — нижня звірка ще завантажується', 'info', 3500); return; }
-  var all = RCP.data ? RCP.data.pending.concat(RCP.data.network) : [];
-  var x = all.filter(function(i){ return i.key === key; })[0]; if (!x || !x.p) return;
-  RCP.open = false;
-  if (RC.mode !== 'income'){ RC.mode = 'income'; }
-  var f = _rcpFindRow(x);
-  if (f){ rcRenderAll(); _rcpShowRow(f); return; }
-  RC.bankStats = null; RC.bankLoc = '';
-  RC.parsed = [{fileName:'📌 ' + x.loc + ' · ' + x.date + ' · ' + fmtUah(x.amount) + ' ₴', iban:x.iban, payments:[Object.assign({}, x.p, {internal:false})], expenses:[], source:'bank'}];
-  RC.groups = []; rcResetOpexState(); rcResetLogState();
-  $('meta').textContent = 'Залишилось рознести · ' + x.loc + ' · ' + x.date;
-  var m = Number(String(x.date || '').slice(3, 5)); if (m >= 1 && m <= 12) RC.incomeMonth = m;
-  RC.busy = true;
-  try { await rcPreviewAll(); } finally { RC.busy = false; }
-  f = _rcpFindRow(x); _rcpShowRow(f || {g:-1, i:-1});
+function rcpSet(key, i, f, v){ var x = _rcpX(key); if (!x) return; var e = _rcpEd(x); e.parts[i][f] = f === 'amount' ? Math.round((Number(String(v).replace(',', '.')) || 0) * 100) / 100 : v; if (f === 'amount') rcPendRender(); }
+function rcpPickCand(key, ci){ var x = _rcpX(key); if (!x) return; var c = x.prop.cands[ci], e = _rcpEd(x); e.parts = [{row:c.row, childName:c.childName, amount:x.amount, type:e.parts[0].type || x.kind}]; rcPendRender(); }
+function rcpAddPart(key){ var x = _rcpX(key); if (!x) return; var e = _rcpEd(x), p0 = e.parts[0];
+  if (e.parts.length === 1) p0.amount = x.amount;
+  e.parts.push({row:p0.row, childName:p0.childName, amount:0, type:p0.type === 'extras' ? 'navch' : 'extras'}); RCP.open = true; rcPendRender(); }
+function rcpDelPart(key, i){ var x = _rcpX(key); if (!x) return; var e = _rcpEd(x); e.parts.splice(i, 1); if (e.parts.length === 1) e.parts[0].amount = x.amount; rcPendRender(); }
+function _rcpDrop(keys){ RCP.data.pending = RCP.data.pending.filter(function(x){ return keys.indexOf(x.key) < 0; }); keys.forEach(function(k){ delete RCP.ed[k]; delete RCP.res[k]; });
+  try { sessionStorage.setItem('rc_pend_cnt', JSON.stringify({n:RCP.data.pending.length, at:Date.now()})); window.mkidsRcBadge && window.mkidsRcBadge(RCP.data.pending.length); } catch(_s){} }
+function _rcpPlanTxt(r){ return (r.plan || []).map(function(q){ return q.childName + ' · ' + (RCP_KL[q.type] || q.type) + ' ' + fmtUah(q.amount) + ' → ' + q.cell + (q.rem != null ? ' (залишок ' + fmtUah(q.rem) + ')' : ''); }).join('; '); }
+// «Внести» в рядку: одразу запис (сервер перевіряє все), без прев'ю рахунку й без прокрутки
+async function rcpApply(key, force){
+  var x = _rcpX(key); if (!x) return; var e = _rcpEd(x);
+  if (e.parts.some(function(q){ return !(q.row >= 0); })){ RCP.res[key] = {msg:'оберіть дитину (почніть вводити прізвище)', bad:true}; rcPendRender(); return; }
+  if (e.parts.some(function(q){ return !q.type; })){ RCP.res[key] = {msg:'оберіть статтю', bad:true}; rcPendRender(); return; }
+  RCP.res[key] = {busy:true}; rcPendRender(); var t0 = Date.now(), j;
+  try { j = await _rcPost({action:'rcPendApply', actorId:S.user && S.user.id, by:(S.user && S.user.role) || '', key:key, parts:e.parts, month:(x.prop && x.prop.month) || 0, force:!!force, dryRun:RCP.dry}); }
+  catch(err){ j = {ok:false, error:String(err && err.message || err)}; }
+  var sec = Math.round((Date.now() - t0) / 100) / 10, r = j.ok ? j.results[0] : {status:'error', msg:j.error};
+  RCP.lastMs = Date.now() - t0;
+  if (r.status === 'over' && !force){ RCP.res[key] = {}; rcPendRender(); if (confirm(r.msg + '\nВнести все одно?')) return rcpApply(key, true); return; }
+  if (r.status === 'written'){ _rcpDrop([key]); showToast('✅ Внесено за ' + sec + ' с: ' + _rcpPlanTxt(r), 'info', 5000); }
+  else if (r.status === 'dry') RCP.res[key] = {msg:'🧪 було б внесено за ' + sec + ' с: ' + _rcpPlanTxt(r)};
+  else if (r.status === 'dup'){ _rcpDrop([key]); showToast('Вже внесено раніше — прибрано зі списку', 'info', 4000); }
+  else RCP.res[key] = {msg:'❌ ' + (r.msg || 'помилка'), bad:true};
+  rcPendRender();
+}
+async function rcpApplyAll(){
+  var loc = _rcpSelLoc(); if (!loc || !RCP.data) return;
+  var g = RCP.data.pending.filter(function(x){ return x.loc === loc && _rcpGreen(x); }); if (!g.length) return;
+  if (!RCP.dry && !confirm('Внести ' + g.length + ' однозначних платежів (' + fmtUah(_rcpSum(g)) + ' ₴) по «' + loc + '»?\nСервер ще раз перевірить дубль, залишок і колонку.')) return;
+  RCP.allBusy = true; rcPendRender(); var t0 = Date.now(), j;
+  try { j = await _rcPost({action:'rcPendApply', actorId:S.user && S.user.id, by:(S.user && S.user.role) || '', keys:g.map(function(x){ return x.key; }), auto:true, dryRun:RCP.dry}); }
+  catch(err){ j = {ok:false, error:String(err && err.message || err)}; }
+  RCP.allBusy = false; var sec = Math.round((Date.now() - t0) / 100) / 10; RCP.lastAllMs = Date.now() - t0;
+  if (!j.ok){ showToast('❌ ' + (j.error || 'помилка'), 'error', 6000); rcPendRender(); return; }
+  var c = {}, gone = []; j.results.forEach(function(r){ c[r.status] = (c[r.status] || 0) + 1;
+    if (r.status === 'written' || r.status === 'dup') gone.push(r.key);
+    else RCP.res[r.key] = r.status === 'dry' ? {msg:'🧪 ' + _rcpPlanTxt(r)} : {msg:(r.status === 'wait' ? '🟡 ' : '❌ ') + r.msg, bad:r.status !== 'wait'}; });
+  _rcpDrop(gone);
+  RCP.lastAll = c;
+  showToast((RCP.dry ? '🧪 Сухий режим: було б внесено ' + (c.dry || 0) : '✅ Внесено ' + (c.written || 0)) + (c.wait ? ', вручну ' + c.wait : '') + (c.error ? ', помилок ' + c.error : '') + ' · ' + sec + ' с', c.error ? 'error' : 'info', 7000);
+  rcPendRender();
 }
 async function rcPendSkip(key){
   var x = (RCP.data && RCP.data.pending || []).filter(function(i){ return i.key === key; })[0]; if (!x) return;
