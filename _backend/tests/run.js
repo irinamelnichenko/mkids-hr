@@ -2412,6 +2412,14 @@ if (src.indexOf('\nfunction rcAutoSet(') >= 0){
     {g0: false, d3: 'PERM_DENIED', d7: 'PERM_DENIED', bad: false, s1: [true, true, 'on'], s2: [false, 'off']});
 }
 
+// ── v7.662: список і автовнесення — лише з 07.12 ──
+if (src.indexOf('RC_PEND_FLOOR') >= 0){
+  const F = new Function(varLine('RC_NET_RE') + '\n' + ['_rcPendIso','_rcPendKey','_rcIsNetPay','_rcPendIsApplied','_rcPendSplit'].map(fn).join('\n') + '\nreturn _rcPendSplit;')();
+  const it = (ref, date) => ({iban:'UA1', loc:'Т', p:{ref, date, amount:100, counterparty:'Мама', purpose:'н'}});
+  const r = F({'R|a':it('a', '06.12.2026'), 'R|b':it('b', '07.12.2026'), 'R|c':it('c', '08.12.2026')}, {}, {}, {}, {}, {}, {}, '2026-12-07');
+  check('«Залишилось рознести» v7.662', '06.12 (внесено вручну Інною) — не показується; 07.12 і новіші — так', r.pending.map(x => x.ref), ['b','c']);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

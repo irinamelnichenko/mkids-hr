@@ -2922,7 +2922,7 @@ function rcRenderAuto(){
     +'(дитина й рядок однозначно, сума ≤ залишку до сплати + 10%). «Відмінити» — віднімає суму з «Факту» і звільняє платіж для ручного внесення.</div>';
   head+='<div class="inv-card" style="margin-bottom:10px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
     +'<button class="btn btn-primary" onclick="RCP.open=true;rcSetMode(\'income\');setTimeout(function(){var c=document.getElementById(\'rcPend\');if(c)c.scrollIntoView({behavior:\'smooth\'});},50)">📌 Залишилось рознести</button>'
-    +'<span style="color:var(--gray)">усі ще не внесені надходження з 01.12 — на вкладці «Надходження»</span></div>';   // v7.656
+    +'<span style="color:var(--gray)">усі ще не внесені надходження з 07.12 — на вкладці «Надходження»</span></div>';   // v7.656
   if(!it.length) return head+'<div class="inv-empty">За 14 днів автовнесень немає.</div>';
   var sum=0; it.forEach(function(x){ if(!x.undone) sum+=x.amount||0; });
   var h='<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Внесено</th><th>Локація</th><th>Дитина</th><th>Сума</th><th>Місяць · клітинка</th><th>Платник · дата</th><th></th></tr></thead><tbody>';
@@ -2951,12 +2951,16 @@ async function rcAutoUndo(key){
 //   Перекази між юрособами/ФОПами мережі — у згорнутому «Не платежі батьків»; «Пропустити» — з причиною, назавжди (можна повернути).
 //   «Внести» — звичайне прев'ю звірки саме для цього платежу (усі перевірки й дедуп за референсом — як при ручному внесенні).
 var RCP = {busy:false, data:null, err:'', refreshing:false, open:false};
+var RCP_FLOOR = '2026-12-07';   // v7.662
 function _rcpUid(){ return encodeURIComponent((S.user && S.user.id) || ''); }
 async function rcPendLoad(){
   if (!RCP.data) { RCP.busy = true; rcPendRender(); }
   try {
     var r = await fetch(CFG.SCRIPT_URL + '?action=getRcPending&actorId=' + _rcpUid(), {redirect:'follow'});
     var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка');
+    // v7.662: 01–06.12 Інна внесла вручну — список з 07.12 (сервер v7.662 фільтрує сам; тут — те саме для старішого бекенда)
+    var fl = String(j.from || '') > RCP_FLOOR ? String(j.from) : RCP_FLOOR, iso = function(d){ var m = String(d || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+    ['pending', 'network', 'skipped'].forEach(function(k){ j[k] = (j[k] || []).filter(function(x){ return iso(x.date) >= fl; }); }); j.from = fl;
     RCP.data = j; RCP.err = '';
     try { sessionStorage.setItem('rc_pend_cnt', JSON.stringify({n:j.pending.length, at:Date.now()})); window.mkidsRcBadge && window.mkidsRcBadge(j.pending.length); } catch(_s){}
   } catch(e){ RCP.err = String(e && e.message || e); }

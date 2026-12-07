@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.662: старт з 07.12 (CFO: 01–06.12 Інна внесла вручну) — «Залишилось рознести» й нічне автовнесення беруть лише надходження з RC_PEND_FROM ≥ 2026-12-07 (нижня межа в коді); нічне завантаження + автовнесення о 03:00 (було 05:00 — черга 23 рахунків закінчувалась ~05:20–05:40, впритул до 06:00); тригер переставляється сам першим тіком після деплою
 // v7.661: перемикач автовнесення на сторінці звірки — getRcAutoStatus (GET) / rcAutoSet (POST) пишуть RC_AUTO_APPLY = on/off; лише CFO з id 1 (перевірка на сервері)
 // v7.660: «Залишилось рознести» — швидке внесення з рядка списку (rcPendApply: дитина/розбиття/стаття, без прев'ю рахунку; сервер перевіряє дубль за референсом, залишок, колонку в межах місячних блоків, закриті місяці, переказ мережі; dryRun), «Внести всі 🟢» (auto: лише однозначні, як автовнесення), getRcRoster (діти локації для пошуку); підпис рахунку (юрособа/ФОП · …4 цифри); пропозиції v2 (кандидати й частини розбиття); автовнесення не бере переказів мережі
 // v7.659: ранковий підсумок звірки о 08:00 вимкнено повністю (CFO) — не надсилається в особисті, повторів до 11:00 немає; нічне завантаження, автовнесення й «Залишилось рознести» без змін
@@ -10703,7 +10704,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.661', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.662', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10982,7 +10983,7 @@ function doPost(e) {
     else if (body.action === 'cashCancel')                result = cashCancel(body);            // v7.373 скасування готівки
     else if (body.action === 'bankTokenSet')              result = bankTokenSet(body);          // v7.375 банк: токен (CFO; перевірка з Google)
     else if (body.action === 'bankAccountMark')           result = bankAccountMark(body);       // v7.378 офісний рахунок
-    else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 05:00
+    else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 03:00 (v7.662)
     else if (body.action === 'invoiceAutoMatchRange')     result = invoiceAutoMatchRange(body); // v7.411 автозвірка заявок за період (CFO, dryRun за замовч.)
     else if (body.action === 'invoiceBankLink')           result = invoiceBankLink(body);       // v7.536 код підключення групи «Банк — <loc>» (CFO)
     else if (body.action === 'bankDebtHold')              result = bankDebtHold(body);          // v7.541 відкласти дитину зі списку боржників (CFO)
@@ -16108,6 +16109,7 @@ function tgSlaCheck(e){ var _t = Date.now(); try { return _tgSlaCheck__impl(e); 
 function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTick__impl(e); } finally { _trigAcc('invoiceQueueTick', _t);
   var _t3 = Date.now(); try { _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
+  try { _rcNightEnsure(); } catch(_ne){ try { _tgErr('rc:night', _ne); } catch(_x){} }   // v7.662 тригер нічного завантаження — 03:00
   var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
@@ -22574,11 +22576,13 @@ function _rcLocAccounts(vals){   // IBAN → {loc, type, org, types} з «Рек
 }
 function _rcAutoQueue(r){
   if (!_rcAutoOn()) return {off:true};
-  var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), q = [], pay = {};
+  var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), q = [], pay = {}, from = _rcPendFrom();
   (r && r.groups || []).forEach(function(g){
     var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase();
     if (!accs[ib] || g.office || g.service || !(g.payments || []).length) return;
-    pay[ib] = g.payments; q.push(ib);
+    var ps = g.payments.filter(function(p){ return _rcPendIso(p.date) >= from; });   // v7.662: лише надходження з початку списку (01–06.12 — вручну)
+    if (!ps.length) return;
+    pay[ib] = ps; q.push(ib);
   });
   // v7.655: виписка черги — у файлі на Диску (було: кеш 6 год / ≤100 КБ на рахунок — частина рахунків «втрачалась» і пропускалась)
   _rcAutoPayloadWrite(pay);
@@ -22602,7 +22606,7 @@ function _rcAutoPiggy(){
   var P = PropertiesService.getScriptProperties(), now = new Date(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   var hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), on = _rcAutoOn(), st = on ? _rcAutoLoad() : null;   // v7.655: вимкнено — черга не обробляється
   // v7.655: черга не обривається опівночі — недороблена (до 36 год) продовжується
-  if (st && st.pos < st.queue.length && (st.day === day || (Date.now() - (st.at || 0)) < 36 * 3600000) && hour >= 5){
+  if (st && st.pos < st.queue.length && (st.day === day || (Date.now() - (st.at || 0)) < 36 * 3600000) && hour >= RC_NIGHT_HOUR){
     var lk = LockService.getUserLock();
     if (lk.tryLock(0)){
       try {
@@ -22726,10 +22730,10 @@ function reconcileUndo(body){
 //   Наповнення: нічне завантаження (05:00), кожне «🏦 З банку» на звірці, кнопка «Оновити з банку». Пропозиція системи —
 //   reconcilePreview у фонових тіках (1 рахунок за тік). Внесене (журнал «Звірки_Платежів», ключ REF|… або розбиття) — не показується;
 //   перекази між юрособами/ФОПами мережі — окремо «Не платежі батьків»; «Пропустити» — назавжди з причиною (можна повернути).
-var RC_PEND_FROM_DEF = '2026-12-01', RC_PEND_KEEP_DAYS = 40, RC_PEND_CNT_KEY = 'rcpend_cnt';
+var RC_PEND_FROM_DEF = '2026-12-07', RC_PEND_FLOOR = '2026-12-07', RC_PEND_KEEP_DAYS = 40, RC_PEND_CNT_KEY = 'rcpend_cnt';
 var RC_PEND_URL = 'https://irinamelnichenko.github.io/mkids-hr/reconcile.html#pending';
 var RC_NET_RE = /соломенк|мандаринк|м\.?\s*кідс|m\.?\s*kids/i;
-function _rcPendFrom(){ try { return PropertiesService.getScriptProperties().getProperty('RC_PEND_FROM') || RC_PEND_FROM_DEF; } catch(_e){ return RC_PEND_FROM_DEF; } }
+function _rcPendFrom(){ var v = RC_PEND_FROM_DEF; try { v = PropertiesService.getScriptProperties().getProperty('RC_PEND_FROM') || RC_PEND_FROM_DEF; } catch(_e){} return v < RC_PEND_FLOOR ? RC_PEND_FLOOR : v; }   // v7.662: не раніше 07.12
 // Чисті функції (тест)
 function _rcPendIso(d){ var m = String(d || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(d || '').slice(0, 10); }
 function _rcPendKey(iban, p){ var ref = String(p.ref || '').trim(); return ref ? 'R|' + ref : 'N|' + iban + '|' + p.date + '|' + p.amount + '|' + String(p.edrpou || p.counterparty || '').slice(0, 24); }
@@ -22745,10 +22749,11 @@ function _rcPendIsApplied(it, applied, splitBase, noRef){
   if (ref) return !!(applied['REF|' + ref] || splitBase['REF|' + ref]);
   return !!noRef[it.iban + '|' + it.p.date + '|' + (Number(it.p.amount) || 0)];
 }
-function _rcPendSplit(items, skipped, applied, splitBase, noRef, netEdr, accs){
+function _rcPendSplit(items, skipped, applied, splitBase, noRef, netEdr, accs, from){
   var out = {pending:[], network:[], skipped:[]};
   Object.keys(items || {}).forEach(function(k){
     var it = items[k]; if (!it || !it.p || !(Number(it.p.amount) > 0)) return;
+    if (from && _rcPendIso(it.p.date) < from) return;   // v7.662: раніше за початок списку — не показуємо
     if (_rcPendIsApplied(it, applied, splitBase, noRef)) return;
     var row = {key:k, iban:it.iban, loc:it.loc, date:it.p.date, iso:_rcPendIso(it.p.date), amount:Number(it.p.amount) || 0, payer:String(it.p.counterparty || ''),
                purpose:String(it.p.purpose || ''), ref:String(it.p.ref || ''), prop:it.prop || null};
@@ -22829,7 +22834,7 @@ function _rcPendLogSets(v){
 }
 function _rcPendList(){
   var st = _rcPendRead(), L = _rcPendLogSets();
-  var o = _rcPendSplit(st.items, st.skipped, L.applied, L.splitBase, L.noRef, _rcNetEdr(), _rcLocAccounts());
+  var o = _rcPendSplit(st.items, st.skipped, L.applied, L.splitBase, L.noRef, _rcNetEdr(), _rcLocAccounts(), _rcPendFrom());
   o.updated = st.updated; o.from = _rcPendFrom(); o.st = st; o.L = L;
   return o;
 }
@@ -23058,9 +23063,16 @@ function getRcRoster(p){
   return {ok:true, loc:loc, hasHarch:lay.factHarch != null, roster:(b.roster || []).map(function(r){ return {row:r.row, name:r.name, group:r.group || ''}; })};
 }
 // Запустити ОДИН РАЗ (з редактора або POST bankNightlySetup): нічний прогін о 05:00 (v7.405; було 06:30).
+var RC_NIGHT_HOUR = 3;   // v7.662: нічне завантаження виписок + автовнесення (було 5)
+// v7.662: після деплою тригер переставляється сам (перший тік invoiceQueueTick): година в коді ≠ збереженій → setupBankNightly
+function _rcNightEnsure(){
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('BANK_NIGHT_HOUR') === String(RC_NIGHT_HOUR)) return false;
+  setupBankNightly(); P.setProperty('BANK_NIGHT_HOUR', String(RC_NIGHT_HOUR)); return true;
+}
 function setupBankNightly(){
   ScriptApp.getProjectTriggers().forEach(function(t){ if (t.getHandlerFunction() === 'bankNightly') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('bankNightly').timeBased().atHour(5).nearMinute(0).everyDays(1).inTimezone('Europe/Kiev').create();
+  ScriptApp.newTrigger('bankNightly').timeBased().atHour(RC_NIGHT_HOUR).nearMinute(0).everyDays(1).inTimezone('Europe/Kiev').create();
   return 'ok';
 }
 // v7.405: POST {action:'bankNightlySetup', actorId} — перевстановити нічний тригер (лише CFO); віддає, що стоїть.
@@ -23068,7 +23080,8 @@ function bankNightlySetup(body){
   if (!_bankCfo((body || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   setupBankNightly();
   var list = ScriptApp.getProjectTriggers().filter(function(t){ return t.getHandlerFunction() === 'bankNightly'; }).length;
-  return {ok:true, triggers:list, at:'05:00 Europe/Kiev'};
+  PropertiesService.getScriptProperties().setProperty('BANK_NIGHT_HOUR', String(RC_NIGHT_HOUR));
+  return {ok:true, triggers:list, at:('0' + RC_NIGHT_HOUR).slice(-2) + ':00 Europe/Kiev'};
 }
 // GET ?action=bankCoverage&from=&to=&actorId= — календар покриття рахунок × дата (для пропусків).
 function bankCoverage(params){
