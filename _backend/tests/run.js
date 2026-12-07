@@ -2322,15 +2322,15 @@ if (src.indexOf('RC_AUTO_MANUAL_RE') >= 0){
     {r1:r1.items.map(x => x.ref), w1:r1.wait, r2:r2.items.map(x => x.ref), w2:r2.wait}, {r1:['A'], w1:1, r2:['A'], w2:1});
 }
 
-// ── v7.658: ранковий підсумок не губиться; фонові пропозиції — у межах денного ліміту ──
-if (src.indexOf('\nfunction _rcMorningDue(') >= 0){
-  const F = new Function(varLine('RC_AUTO_KEY') + '\n' + varLine('RC_PEND_DAY_MAX_MS') + '\n' + ['_rcMorningDue','_rcPendMayRun'].map(fn).join('\n') + '\nreturn {D:_rcMorningDue, M:_rcPendMayRun};')();
-  check('ранковий підсумок v7.658', '08:00 — так; 07:00 — ні; вже надіслано — ні; черга йде о 08 — чекаємо, о 09 — так; пізно в виконанні — наступний тік; 11:00 — ні',
-    {h8:F.D(8,false,false,true), h7:F.D(7,false,false,true), sent:F.D(8,true,false,true), busy8:F.D(8,false,true,true), busy9:F.D(9,false,true,true), late:F.D(8,false,false,false), h11:F.D(11,false,false,true)},
-    {h8:true, h7:false, sent:false, busy8:false, busy9:true, late:false, h11:false});
+// ── v7.658: фонові пропозиції — у межах денного ліміту; v7.659: ранкового підсумку немає ──
+if (src.indexOf('\nfunction _rcPendMayRun(') >= 0){
+  const F = new Function(varLine('RC_PEND_DAY_MAX_MS') + '\n' + fn('_rcPendMayRun') + '\nreturn {M:_rcPendMayRun};')();
   check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 8 хв на добу і не під час черги автовнесення',
     {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,8*60000,false), busy:F.M(true,true,0,true)},
     {ok:true, clean:false, late:false, cap:false, busy:false});
+  const piggy = fn('_rcAutoPiggy');
+  check('ранковий підсумок v7.659', 'вимкнено: тік автовнесення нічого не надсилає CFO, функцій підсумку немає',
+    {send:/_invSend|RC_AUTO_SENT/.test(piggy), fns:/\nfunction _rcMorning(Text|Due)\(/.test(src)}, {send:false, fns:false});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
