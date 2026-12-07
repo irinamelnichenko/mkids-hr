@@ -1535,6 +1535,7 @@ async function rcFromBank(){
   $('rcBanner').innerHTML = ''; $('rcSummary').innerHTML = ''; $('rcApplyBar').style.display = 'none';
   $('rcWrap').innerHTML = '<div class="inv-loading">⏳ Завантаження виписки з банку' + (_bl ? ' · ' + escapeHtml(_bl) : ' · усі юрособи') + ' (1 запит/с — до хвилини)…</div>';
   RC.parsed = []; RC.groups = [];
+  _rcLeaveAuto();   // v7.655: після «🤖 Автовнесення» (або посилання #auto) виписка не показувалась — сторінка лишалась у списку автовнесень
   rcResetOpexState(); rcResetLogState();
   try {
     var r = await fetch(CFG.SCRIPT_URL + '?action=bankFetch&from=' + from + '&to=' + to + (_bl ? '&loc=' + encodeURIComponent(_bl) : '') + '&actorId=' + encodeURIComponent((S.user && S.user.id) || ''), {redirect:'follow'});
@@ -1682,6 +1683,7 @@ async function rcOnFile(input){
   // щоб локація/категорії/місяці/прапорець «Застосовано»/прев'ю не лишались від попереднього файлу.
   rcResetOpexState();
   rcResetLogState();
+  _rcLeaveAuto();   // v7.655
   try{
     for (var i=0;i<files.length;i++){
       var fname=files[i].name;
@@ -2028,6 +2030,7 @@ function rcRowsHtml(p, g){
     +'<th style="width:34px"></th><th>Дата</th><th>Сума</th><th>Платник (виписка)</th><th>Прізв.</th><th>Статус</th><th>Дитина → рядок</th><th>Місяць запису</th></tr></thead><tbody>';
   var defType=(p.type==='extras')?'extras':'navch';
   p.rows.forEach(function(x){
+    if(RC.onlyPending && x.status==='dup') return;   // v7.655: «лише невнесені»
     // v7.593: «авто» без рядка в Payment не буває — 🔴 з вибором рядка (і для старого бекенда)
     if(x.status==='auto' && x.candidates && x.candidates.length && !(x.candidates[0].row>=0)){ x.status='none'; x.noRow=true; }
     var st=_RC_STAT[x.status]||_RC_STAT.none;
@@ -2111,7 +2114,13 @@ function rcModeSwitchHtml(){
   }
   return '<div style="margin-bottom:12px">'+b('income','⬇️ Надходження',nInc)+b('expenses','⬆️ Витрати',nExp)+bl('log','📒 Журнал витрат')+bl('auto','🤖 Автовнесення')+'</div>';
 }
+// v7.655: завантаження виписки завжди показує надходження (раніше режим «auto» з посилання #auto лишався — і виписку не було видно)
+function _rcLeaveAuto(){
+  if(RC.mode==='auto') RC.mode='income';
+  if(location.hash==='#auto'){ try { history.replaceState(null,'',location.pathname+location.search); } catch(_h){} }
+}
 function rcSetMode(m){
+  if(RC.mode==='auto' && m!=='auto' && location.hash==='#auto'){ try { history.replaceState(null,'',location.pathname+location.search); } catch(_h){} }
   RC.mode=m;
   if(m==='expenses' && !RC.opex.loaded && !RC.opex.busy){ rcExpLoad(); return; }
   if(m==='log' && !RC.log.loaded && !RC.log.busy){ rcLogLoad(); return; }
@@ -2881,6 +2890,9 @@ function rcRenderAuto(){
   var it=RCA.items||[];
   var head='<div class="inv-card" style="margin-bottom:10px;font-size:13px">🤖 Щоранку після завантаження виписок система сама вносить лише впевнені збіги 🟢 «авто» '
     +'(дитина й рядок однозначно, сума ≤ залишку до сплати + 10%). «Відмінити» — віднімає суму з «Факту» і звільняє платіж для ручного внесення.</div>';
+  head+='<div class="inv-card" style="margin-bottom:10px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
+    +'<button class="btn btn-primary" onclick="rcPendingSince()">📥 Невнесені надходження з 01.'+('0'+(new Date().getMonth()+1)).slice(-2)+'</button>'
+    +'<span style="color:var(--gray)">виписка всіх локацій з 1-го числа — показуються лише ще не внесені платежі, для ручного рознесення</span></div>';   // v7.655
   if(!it.length) return head+'<div class="inv-empty">За 14 днів автовнесень немає.</div>';
   var sum=0; it.forEach(function(x){ if(!x.undone) sum+=x.amount||0; });
   var h='<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Внесено</th><th>Локація</th><th>Дитина</th><th>Сума</th><th>Місяць · клітинка</th><th>Платник · дата</th><th></th></tr></thead><tbody>';
@@ -2893,6 +2905,13 @@ function rcRenderAuto(){
         :'<button class="btn btn-secondary btn-xs" onclick="rcAutoUndo(\''+escapeHtml(x.key).replace(/'/g,"\\'")+'\')">відмінити</button>')+'</td></tr>';
   });
   return head+'<div style="margin-bottom:6px;font-size:13px">Записів: <b>'+it.length+'</b> · діючих на <b>'+fmtUah(sum)+' ₴</b></div>'+h+'</tbody></table></div>';
+}
+// v7.655: невнесені надходження з 1-го числа місяця — звичайне «З банку» (усі локації) з фільтром «лише невнесені»
+function rcPendingSince(){
+  var d=new Date(), f=document.getElementById('rcBankFrom'), t=document.getElementById('rcBankTo'), l=document.getElementById('rcBankLoc');
+  if(!f||!t){ showToast('Завантаження з банку недоступне','error'); return; }
+  f.value=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-01'; t.value=_rcIsoDay(d); if(l) l.value='';
+  RC.onlyPending=true; rcFromBank();
 }
 async function rcAutoUndo(key){
   var x=(RCA.items||[]).filter(function(i){ return i.key===key; })[0]; if(!x) return;
@@ -3077,6 +3096,7 @@ function rcRenderAll(){
       +'<b>Місяць запису:</b>'
       +'<select onchange="rcIncSetMonth(this.value)" style="padding:6px 10px;border-radius:8px">'+_rcMonthOptions(RC.incomeMonth)+'</select>'
       +'<span style="color:var(--gray);font-size:12px">за замовч. для всіх платежів; на рядку можна перевизначити</span>'
+      +'<label style="margin-left:auto;font-size:13px;cursor:pointer"><input type="checkbox" '+(RC.onlyPending?'checked ':'')+'onchange="RC.onlyPending=this.checked;rcRenderAll()"> лише невнесені</label>'   // v7.655
       +'</div>'
     : '';
   $('rcBanner').innerHTML='';

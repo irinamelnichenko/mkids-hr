@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.655: автовнесення надходжень ВИМКНЕНО (лише RC_AUTO_APPLY=on; недороблена черга теж стоїть); причина вибірковості — рахунок брався в кінці тіку черги, прев'ю великого рахунку (до 2 хв) + внесення виходили за 6 хв, виконання обривалось, решта черги губилась опівночі, виписка черги — у кеші 6 год: тепер файл на Диску, рахунок лише в перші 2 хв виконання, позиція після обробки, до 2 спроб, черга живе 36 год
 // v7.651: фінансовий дашборд власника (finance.html, без посилань у системі) — getFinDash / finDashAudit (GET), finDashRebuild (POST, CFO); доступ лише за дійсним токеном CFO (id 1) або власника (founder); знімок PL/CF 2021–2026 на Диску (FIN_SNAP_FILE), поточний рік — раз на добу піггі-беком на dashSnapshotTick; файли лише читаються; Польща й Управління поза дашбордом
 // v7.650: квота — INV_DIRTY лише від заявок групи рахунків (файл / підпис), не від кожного оновлення бота (групи «Банк», особисті, службові); відбиток «inv: бюджети» — вікно від початку доби (не ковзне), перевірка підозрілих 6 год; примітки не частіше 1 разу на 2 год; знімок дашборда — мін. 3 год, «дашборд відкривали» 1,5 год; погодинна статистика тригерів і причини повних тіків
 // v7.649: борг вступного — лише з приміток у клітинці «Факт вступ» ГРУДНЯ (ENTRY_NOTE_MONTH): число примітки = борг (без віднімання оплат, слово «борг» не обов'язкове; кілька сум — остання); локація з такими примітками — вступні ЛИШЕ з приміток (картка не рахується)
@@ -10696,7 +10697,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.651', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.655', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -22493,7 +22494,8 @@ function _bankNightly__impl(){
 var RC_AUTO_BY = 'авто (нічна звірка)';
 var RC_AUTO_KEY = 'RC_AUTO_STATE', RC_AUTO_TOL = 0.10, RC_AUTO_HOUR = 8, RC_AUTO_STALE_DAYS = 2;
 var RC_PAGE_URL = 'https://irinamelnichenko.github.io/mkids-hr/reconcile.html#auto';
-function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') !== 'off'; } catch(_e){ return true; } }
+// v7.655 (CFO 07.12.2026): автовнесення ВИМКНЕНО за замовчуванням — працює лише при RC_AUTO_APPLY=on (було: усе, крім «off»)
+function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
 // Чиста функція (тест): що вносимо автоматично. shared — рахунок і навчання, і допів (колонку не визначити однозначно).
 function _rcAutoPick(rows, shared){
   var items = [], wait = 0, none = 0;
@@ -22527,31 +22529,58 @@ function _rcLocAccounts(){   // IBAN → {loc, type} з «Реквізити_Л�
 }
 function _rcAutoQueue(r){
   if (!_rcAutoOn()) return {off:true};
-  var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), cache = CacheService.getScriptCache(), q = [];
+  var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), q = [], pay = {};
   (r && r.groups || []).forEach(function(g){
     var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase();
     if (!accs[ib] || g.office || g.service || !(g.payments || []).length) return;
-    try { cache.put('rcq_' + ib, JSON.stringify(g.payments), 21600); q.push(ib); } catch(_c){}
+    pay[ib] = g.payments; q.push(ib);
   });
-  _rcAutoSave({day:day, queue:q, pos:0, applied:[], wait:0, none:0, errors:(r && r.errors) || [], failed:[]});
+  // v7.655: виписка черги — у файлі на Диску (було: кеш 6 год / ≤100 КБ на рахунок — частина рахунків «втрачалась» і пропускалась)
+  _rcAutoPayloadWrite(pay);
+  _rcAutoSave({day:day, at:Date.now(), queue:q, pos:0, tries:{}, applied:[], wait:0, none:0, errors:(r && r.errors) || [], failed:[]});
   return {queued:q.length};
 }
+function _rcAutoPayloadWrite(pay){
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('RC_AUTO_FILE'), txt = JSON.stringify(pay || {});
+  if (id){ try { DriveApp.getFileById(id).setContent(txt); return; } catch(_e){} }
+  P.setProperty('RC_AUTO_FILE', DriveApp.createFile('m.kids rc auto queue.json', txt, 'application/json').getId());
+}
+function _rcAutoPayloadRead(){
+  var id = PropertiesService.getScriptProperties().getProperty('RC_AUTO_FILE');
+  try { return id ? (JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()) || {}) : {}; } catch(_e){ return {}; }
+}
+// v7.655: чиста функція (тест) — чи брати наступний рахунок у цьому виконанні: час від СТАРТУ виконання (тік черги + звірка
+//   експортів уже з'їли частину 6 хв), а не лише 90 с власного бюджету. Прев'ю великого рахунку — до ~2 хв, внесення — ще ~30 с.
+var RC_AUTO_START_MAX_MS = 120000, RC_AUTO_APPLY_MAX_MS = 270000, RC_AUTO_TRIES = 2;
+function _rcAutoCanStart(execT0, now){ return (now - execT0) < RC_AUTO_START_MAX_MS; }
 function _rcAutoPiggy(){
+  if (!_rcAutoOn()) return;   // v7.655: вимкнено — і недороблена черга дня не обробляється, і підсумок не шлеться
   var P = PropertiesService.getScriptProperties(), now = new Date(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   var hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), st = _rcAutoLoad();
-  if (st && st.day === day && st.pos < st.queue.length && hour >= 5){
+  // v7.655: черга не обривається опівночі — недороблена (до 36 год) продовжується
+  if (st && st.pos < st.queue.length && (st.day === day || (Date.now() - (st.at || 0)) < 36 * 3600000) && hour >= 5){
     var lk = LockService.getUserLock();
     if (lk.tryLock(0)){
       try {
-        var t0 = Date.now(), cache = CacheService.getScriptCache(), accs = _rcLocAccounts();
-        while (st.pos < st.queue.length && Date.now() - t0 < 90000){
-          var ib = st.queue[st.pos++], raw = cache.get('rcq_' + ib);
+        var accs = _rcLocAccounts(), pay = null;
+        st.tries = st.tries || {};
+        // v7.655: рахунок береться лише якщо від старту виконання мало часу минуло; позиція рухається ПІСЛЯ обробки,
+        //   а спроба записується ДО неї — обірване лімітом 6 хв виконання повторить рахунок (дедуп за референсом), але не більше RC_AUTO_TRIES разів
+        while (st.pos < st.queue.length && _rcAutoCanStart(_EXEC_T0, Date.now())){
+          var ib = st.queue[st.pos];
+          st.tries[ib] = (st.tries[ib] || 0) + 1; _rcAutoSave(st);
+          var done = true;
           try {
-            if (!raw){ st.failed.push(ib.slice(-4) + ': дані виписки втрачено (кеш)'); continue; }
-            var pv = reconcilePreview({iban:ib, payments:JSON.parse(raw)});
+            if (st.tries[ib] > RC_AUTO_TRIES){ st.failed.push(ib.slice(-4) + ': не вклалось у час виконання ' + RC_AUTO_TRIES + ' рази — внесіть вручну'); continue; }
+            pay = pay || _rcAutoPayloadRead();
+            var raw = pay[ib];
+            if (!raw || !raw.length){ st.failed.push(ib.slice(-4) + ': дані виписки не знайдено'); continue; }
+            var pv = reconcilePreview({iban:ib, payments:raw});
             if (!pv.ok){ st.failed.push(ib.slice(-4) + ': ' + pv.error); continue; }
             var a = accs[ib] || {types:{}}, pk = _rcAutoPick(pv.rows, !!(a.types.studies && a.types.extras));
             st.wait += pk.wait; st.none += pk.none;
+            if (pk.items.length && (Date.now() - _EXEC_T0) > RC_AUTO_APPLY_MAX_MS){   // v7.655: на внесення не лишилось часу — наступний тік (без зарахування спроби)
+              done = false; st.tries[ib]--; st.wait -= pk.wait; st.none -= pk.none; break; }
             if (pk.items.length){
               var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items});
               if (!ap.ok){ st.failed.push(ib.slice(-4) + ': ' + ap.error); st.wait += pk.items.length; continue; }
@@ -22560,7 +22589,7 @@ function _rcAutoPiggy(){
                 else st.wait++; });
             }
           } catch(e1){ st.failed.push(ib.slice(-4) + ': ' + String(e1 && e1.message || e1)); }
-          finally { _rcAutoSave(st); }
+          finally { if (done) st.pos++; _rcAutoSave(st); }
         }
       } finally { lk.releaseLock(); }
     }

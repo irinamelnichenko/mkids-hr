@@ -2282,6 +2282,14 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
 }
 
+// ── v7.655: автовнесення — вимкнено за замовчуванням; рахунок береться лише на початку виконання ──
+if (src.indexOf('\nfunction _rcAutoCanStart(') >= 0){
+  const A = new Function(varLine('RC_AUTO_START_MAX_MS') + '\n' + fn('_rcAutoCanStart') + '\nreturn _rcAutoCanStart;')();
+  const on = (v) => new Function('PropertiesService', fn('_rcAutoOn') + '\nreturn _rcAutoOn();')({getScriptProperties: () => ({getProperty: () => v})});
+  check('автовнесення v7.655', 'без властивості / off — вимкнено, лише on — увімкнено; новий рахунок — лише в перші 2 хв виконання',
+    {none: on(null), off: on('off'), on: on('on'), early: A(0, 60000), late: A(0, 130000)}, {none: false, off: false, on: true, early: true, late: false});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
