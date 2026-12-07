@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.663: «Боржники» в групи «Банк» — щодня з 6-го числа о 08:00 (після нічного автовнесення 03:00 і ранкових внесень), а не 6/9/12… о 16:00; без нового тригера — на invoiceQueueTick, кілька локацій за тік (до 100 с), вікно 08:00–20:00; прогін 16:00 лишає «Оплатили» / OPEX / перевищення / Фонд ЗП (07.12 він обірвався на 6 хв — Школа Осокорки й «Боржники» Школи Кар'єрної не пішли)
 // v7.662: старт з 07.12 (CFO: 01–06.12 Інна внесла вручну) — «Залишилось рознести» й нічне автовнесення беруть лише надходження з RC_PEND_FROM ≥ 2026-12-07 (нижня межа в коді); нічне завантаження + автовнесення о 03:00 (було 05:00 — черга 23 рахунків закінчувалась ~05:20–05:40, впритул до 06:00); тригер переставляється сам першим тіком після деплою
 // v7.661: перемикач автовнесення на сторінці звірки — getRcAutoStatus (GET) / rcAutoSet (POST) пишуть RC_AUTO_APPLY = on/off; лише CFO з id 1 (перевірка на сервері)
 // v7.660: «Залишилось рознести» — швидке внесення з рядка списку (rcPendApply: дитина/розбиття/стаття, без прев'ю рахунку; сервер перевіряє дубль за референсом, залишок, колонку в межах місячних блоків, закриті місяці, переказ мережі; dryRun), «Внести всі 🟢» (auto: лише однозначні, як автовнесення), getRcRoster (діти локації для пошуку); підпис рахунку (юрособа/ФОП · …4 цифри); пропозиції v2 (кандидати й частини розбиття); автовнесення не бере переказів мережі
@@ -4943,7 +4944,8 @@ function _invCfoLinkFromMessage(msg){
 //   повідомлень (reply-коментарі); текст кожного повідомлення групи — у «Банк_Повідомлення» (Текст); номер заявки унікальний (INV_LAST_ID).
 var BANK_GROUPS_PROP = 'BANK_GROUPS';
 var BANK_SEND_HOUR   = 16;
-var BANK_DEBT_DAYS   = [6, 9, 12, 15, 18, 21, 24, 27, 30];
+var BANK_DEBT_DAYS   = [6, 9, 12, 15, 18, 21, 24, 27, 30];   // v7.663: лише для ручних дій (1–5 числа — без боржників); розсилка — щодня, див. BANK_DEBT_HOUR
+var BANK_DEBT_HOUR = 8, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 100000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
 var BANK_QUEUE_DAYS  = 45;
 var BANK_DEBT_MIN    = 10;            // < 10 ₴ — залишки округлення (як на дашборді, v7.500); лише «можливо вигаданий борг»
 var BANK_DEBT_LIST_MIN = 1;           // v7.546: у списку боржників — усі, навіть дрібні суми (≥ 1 ₴ після округлення до гривні)
@@ -5625,7 +5627,7 @@ function _bankPaidItems(loc, fromMs, toMs){
 function _bankDaily__impl(opts){
   opts = opts || {};
   var now = opts.now || new Date(), out = {};
-  if (!opts.force && !_invBankDayKyiv(now)) return {ok:true, skipped:'не банківський день'};
+  if (!opts.force && !opts.debtDaily && !_invBankDayKyiv(now)) return {ok:true, skipped:'не банківський день'};   // v7.663: «Боржники» — щодня
   var groups = _bankGroups(), locs = opts.loc ? [opts.loc] : Object.keys(groups).filter(function(l){ return _bankLive(l); });   // v7.537: лише ввімкнені
   var want = function(k){ return !opts.kinds || opts.kinds.indexOf(k) >= 0; };
   var Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
@@ -5644,8 +5646,8 @@ function _bankDaily__impl(opts){
           t1.forEach(function(t){ if (_bankSend(loc, t, 'paid', _pk).ok) r.sent++; }); st.paidTs = now.getTime(); }
       }
       // 🔴 Боржники (6, 9, 12 …; пропущений через вихідні день — у понеділок)
-      var dd = _bankDebtDayFor(day), dueISO = dd ? today.slice(0, 8) + ('0' + dd).slice(-2) : '';
-      if (want('debt') && (opts.force || (dd && String(st.debtSent || '') < dueISO))){
+      // v7.663: щодня з 6-го — лише окремим кроком (opts.debtDaily, _bankDebtPiggy); прогін 16:00 боржників не шле
+      if (want('debt') && (opts.force || (opts.debtDaily && day >= BANK_DEBT_FROM_DAY && String(st.debtSent || '') < today))){
         var D = _bankDebtData(loc, now);
         var _hold = _bankHold(loc), _cm = _bankComments(loc, ym);
         // v7.627: переплата попередніх місяців, що покриває борг, — не в список; коментарі й до вступного
@@ -5692,6 +5694,23 @@ function _bankDaily__impl(opts){
     } catch(e){ r.error = String(e && e.message || e); _tgErr('bank:daily', loc + ': ' + r.error); }
   });
   return {ok:true, locs:out};
+}
+// v7.663: «Боржники» щодня з 6-го о 08:00 — на invoiceQueueTick (новий тригер не потрібен): локації, яким сьогодні ще не пішло, по черзі, до 100 с за тік
+function _bankDebtDue(hour, day, autoBusy){ return hour >= BANK_DEBT_HOUR && hour < BANK_DEBT_UNTIL && day >= BANK_DEBT_FROM_DAY && !autoBusy; }
+function _bankDebtPiggy(){
+  var now = new Date(), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Number(Utilities.formatDate(now, 'Europe/Kiev', 'd'));
+  var ast = _rcAutoOn() ? _rcAutoLoad() : null, autoBusy = !!(ast && ast.pos < (ast.queue || []).length && (Date.now() - (ast.at || 0)) < 36 * 3600000);
+  if (!_bankDebtDue(hour, day, autoBusy) || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
+  var today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), g = _bankGroups();
+  var left = Object.keys(g).filter(function(l){ return _bankLive(l) && String(_bankState(l).debtSent || '') < today; });
+  if (!left.length) return;
+  var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
+  try { var t0 = Date.now();
+    for (var i = 0; i < left.length && Date.now() - t0 < BANK_DEBT_TICK_MS; i++){
+      if (String(_bankState(left[i]).debtSent || '') >= today) continue;   // інший тік встиг
+      _bankDaily__impl({debtDaily:true, loc:left[i], kinds:['debt']});
+    } }
+  finally { lk.releaseLock(); }
 }
 function bankGroupsDaily(e){ var _t = Date.now(); try { return _bankDaily__impl({}); } finally { _trigAcc('bankGroupsDaily', _t); } }
 
@@ -10704,7 +10723,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.662', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.663', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16111,6 +16130,7 @@ function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTic
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
   try { _rcNightEnsure(); } catch(_ne){ try { _tgErr('rc:night', _ne); } catch(_x){} }   // v7.662 тригер нічного завантаження — 03:00
   var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
+  var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }

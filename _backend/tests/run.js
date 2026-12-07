@@ -283,7 +283,7 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
   check('банк: дні списку боржників', 'до 5-го — ні; 6, 8 (вихідні після 6-го) → 6; 31 → 30', {d5: K._bankDebtDayFor(5), d6: K._bankDebtDayFor(6), d8: K._bankDebtDayFor(8), d31: K._bankDebtDayFor(31)},
         {d5: 0, d6: 6, d8: 6, d31: 30});
   check('банк: 1–5 числа — без списку боржників', 'щоденний прогін — лише в дні 6, 9 … (день 1–5 → 0); ручні розсилки (перевірка списку, прев\'ю тем) теж не шлють до 6-го без force',
-        {days: [1, 2, 3, 4, 5].map((d) => K._bankDebtDayFor(d)), daily: /var dd = _bankDebtDayFor\(day\)[\s\S]{0,120}\(dd && String\(st\.debtSent/.test(fn('_bankDaily__impl')),
+        {days: [1, 2, 3, 4, 5].map((d) => K._bankDebtDayFor(d)), daily: /opts\.debtDaily && day >= BANK_DEBT_FROM_DAY && String\(st\.debtSent/.test(fn('_bankDaily__impl')),   // v7.663: щодня з 6-го
          check: /_bankDebtDayFor\([\s\S]{0,120}force !== true/.test(fn('bankDebtCheckSend')), topics: /_bankDebtDayFor\([\s\S]{0,120}force !== true/.test(fn('bankTopicsCheck'))},
         {days: [0, 0, 0, 0, 0], daily: true, check: true, topics: true});
   // вступний частинами (реальні «Факт вступ» Позняків 2026)
@@ -2418,6 +2418,13 @@ if (src.indexOf('RC_PEND_FLOOR') >= 0){
   const it = (ref, date) => ({iban:'UA1', loc:'Т', p:{ref, date, amount:100, counterparty:'Мама', purpose:'н'}});
   const r = F({'R|a':it('a', '06.12.2026'), 'R|b':it('b', '07.12.2026'), 'R|c':it('c', '08.12.2026')}, {}, {}, {}, {}, {}, {}, '2026-12-07');
   check('«Залишилось рознести» v7.662', '06.12 (внесено вручну Інною) — не показується; 07.12 і новіші — так', r.pending.map(x => x.ref), ['b','c']);
+}
+
+// ── v7.663: «Боржники» щодня з 6-го о 08:00, після автовнесення ──
+if (src.indexOf('function _bankDebtDue(') >= 0){
+  const F = new Function(varLine('BANK_DEBT_HOUR') + '\n' + fn('_bankDebtDue') + '\nreturn _bankDebtDue;')();
+  check('«Боржники» щодня v7.663', '08:00–19:59 з 6-го; не 1–5 числа, не вночі, не поки йде автовнесення',
+    [F(8, 6, false), F(19, 31, false), F(7, 10, false), F(20, 10, false), F(9, 5, false), F(9, 7, true)], [true, true, false, false, false, false]);
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
