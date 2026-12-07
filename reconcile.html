@@ -1521,6 +1521,7 @@ function rcBankInit(){
     if (typeof sortByLocationOrder === 'function') locs = sortByLocationOrder(locs);
     var last = ''; try { last = localStorage.getItem('rc_bank_loc') || ''; } catch(_e){}
     sel.innerHTML = '<option value="">Усі локації</option>' + locs.map(function(l){ return '<option' + (l === last ? ' selected' : '') + '>' + escapeHtml(l) + '</option>'; }).join('');
+    try { if (typeof RCP !== 'undefined' && RCP.data) rcPendRender(); } catch(_p){}   // v7.657: лічильники в селекті й фільтр списку
   }).catch(function(){});
 }
 async function rcFromBank(){
@@ -2032,7 +2033,6 @@ function rcRowsHtml(p, g){
     +'<th style="width:34px"></th><th>Дата</th><th>Сума</th><th>Платник (виписка)</th><th>Прізв.</th><th>Статус</th><th>Дитина → рядок</th><th>Місяць запису</th></tr></thead><tbody>';
   var defType=(p.type==='extras')?'extras':'navch';
   p.rows.forEach(function(x){
-    if(RC.onlyPending && x.status==='dup') return;   // v7.655: «лише невнесені»
     // v7.593: «авто» без рядка в Payment не буває — 🔴 з вибором рядка (і для старого бекенда)
     if(x.status==='auto' && x.candidates && x.candidates.length && !(x.candidates[0].row>=0)){ x.status='none'; x.noRow=true; }
     var st=_RC_STAT[x.status]||_RC_STAT.none;
@@ -2893,7 +2893,7 @@ function rcRenderAuto(){
   var head='<div class="inv-card" style="margin-bottom:10px;font-size:13px">🤖 Щоранку після завантаження виписок система сама вносить лише впевнені збіги 🟢 «авто» '
     +'(дитина й рядок однозначно, сума ≤ залишку до сплати + 10%). «Відмінити» — віднімає суму з «Факту» і звільняє платіж для ручного внесення.</div>';
   head+='<div class="inv-card" style="margin-bottom:10px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
-    +'<button class="btn btn-primary" onclick="rcSetMode(\'income\');setTimeout(function(){var c=document.getElementById(\'rcPend\');if(c)c.scrollIntoView({behavior:\'smooth\'});},50)">📌 Залишилось рознести</button>'
+    +'<button class="btn btn-primary" onclick="RCP.open=true;rcSetMode(\'income\');setTimeout(function(){var c=document.getElementById(\'rcPend\');if(c)c.scrollIntoView({behavior:\'smooth\'});},50)">📌 Залишилось рознести</button>'
     +'<span style="color:var(--gray)">усі ще не внесені надходження з 01.12 — на вкладці «Надходження»</span></div>';   // v7.656
   if(!it.length) return head+'<div class="inv-empty">За 14 днів автовнесень немає.</div>';
   var sum=0; it.forEach(function(x){ if(!x.undone) sum+=x.amount||0; });
@@ -2907,13 +2907,6 @@ function rcRenderAuto(){
         :'<button class="btn btn-secondary btn-xs" onclick="rcAutoUndo(\''+escapeHtml(x.key).replace(/'/g,"\\'")+'\')">відмінити</button>')+'</td></tr>';
   });
   return head+'<div style="margin-bottom:6px;font-size:13px">Записів: <b>'+it.length+'</b> · діючих на <b>'+fmtUah(sum)+' ₴</b></div>'+h+'</tbody></table></div>';
-}
-// v7.655: невнесені надходження з 1-го числа місяця — звичайне «З банку» (усі локації) з фільтром «лише невнесені»
-function rcPendingSince(){
-  var d=new Date(), f=document.getElementById('rcBankFrom'), t=document.getElementById('rcBankTo'), l=document.getElementById('rcBankLoc');
-  if(!f||!t){ showToast('Завантаження з банку недоступне','error'); return; }
-  f.value=d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-01'; t.value=_rcIsoDay(d); if(l) l.value='';
-  RC.onlyPending=true; rcFromBank();
 }
 async function rcAutoUndo(key){
   var x=(RCA.items||[]).filter(function(i){ return i.key===key; })[0]; if(!x) return;
@@ -2929,7 +2922,7 @@ async function rcAutoUndo(key){
 // ═══ v7.656: «ЗАЛИШИЛОСЬ РОЗНЕСТИ» — надходження з 01.12 на рахунки локацій, ще не внесені ні автоматично, ні вручну.
 //   Перекази між юрособами/ФОПами мережі — у згорнутому «Не платежі батьків»; «Пропустити» — з причиною, назавжди (можна повернути).
 //   «Внести» — звичайне прев'ю звірки саме для цього платежу (усі перевірки й дедуп за референсом — як при ручному внесенні).
-var RCP = {busy:false, data:null, err:'', refreshing:false};
+var RCP = {busy:false, data:null, err:'', refreshing:false, open:false};
 function _rcpUid(){ return encodeURIComponent((S.user && S.user.id) || ''); }
 async function rcPendLoad(){
   if (!RCP.data) { RCP.busy = true; rcPendRender(); }
@@ -2961,36 +2954,87 @@ function _rcpTable(list, kind){
   return '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Локація</th><th>Сума</th><th>Платник</th><th>Призначення</th>'
     + (kind === 'network' ? '' : '<th>Пропозиція системи</th>') + '<th></th></tr></thead><tbody>' + list.map(function(x){ return _rcpRow(x, kind); }).join('') + '</tbody></table></div>';
 }
+// v7.657: блок згорнутий за замовчуванням (головне — звичайна звірка нижче); фільтр — локація з верхнього селекта;
+//   «Усі локації» — групи по локаціях із кількістю й сумою; у селекті біля локації — скільки по ній лишилось.
+function _rcpSelLoc(){ var s = document.getElementById('rcBankLoc'); return s ? (s.value || '') : ''; }
+function _rcpSum(a){ return a.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0); }
+function _rcpByLoc(list){ var o = {}, order = []; list.forEach(function(x){ if (!o[x.loc]){ o[x.loc] = []; order.push(x.loc); } o[x.loc].push(x); });
+  if (typeof sortByLocationOrder === 'function') try { order = sortByLocationOrder(order); } catch(_s){}
+  return order.map(function(l){ return {loc:l, items:o[l]}; }); }
+function _rcpTableGrouped(list, kind, loc){
+  if (loc) return _rcpTable(list, kind);
+  return _rcpByLoc(list).map(function(gr){
+    return '<div style="margin:12px 0 4px;font-weight:700">' + escapeHtml(gr.loc) + ' <span style="font-weight:400;color:var(--gray)">— ' + gr.items.length + ' · ' + fmtUah(_rcpSum(gr.items)) + ' ₴</span></div>' + _rcpTable(gr.items, kind);
+  }).join('');
+}
+function _rcpSelCounts(){
+  var sel = document.getElementById('rcBankLoc'); if (!sel || !RCP.data) return;
+  var n = {}; RCP.data.pending.forEach(function(x){ n[x.loc] = (n[x.loc] || 0) + 1; });
+  Array.prototype.forEach.call(sel.options, function(o){
+    if (o.dataset.loc == null) o.dataset.loc = o.value;   // значення — чиста назва локації (текст міняємо)
+    var l = o.dataset.loc; o.value = l;
+    o.textContent = l ? (l + (n[l] ? ' — ' + n[l] : '')) : ('Усі локації' + (RCP.data.pending.length ? ' — ' + RCP.data.pending.length : ''));
+  });
+}
 function rcPendRender(){
   var el = document.getElementById('rcPend'); if (!el) return;
   if (RC.mode !== 'income' || String((S.user && S.user.role) || '').toLowerCase() !== 'cfo'){ el.style.display = 'none'; return; }
   el.style.display = '';
-  if (RCP.busy && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px"><div class="inv-loading">⏳ Залишилось рознести — завантаження…</div></div>'; return; }
+  try { _rcpSelCounts(); } catch(_c){}
+  if (RCP.busy && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Залишилось рознести — завантаження…</div>'; return; }
   if (RCP.err && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести: ' + escapeHtml(RCP.err) + ' <button class="btn btn-secondary btn-xs" onclick="rcPendLoad()">ще раз</button></div>'; return; }
-  var d = RCP.data || {pending:[], network:[], skipped:[]}, sum = d.sum || 0, from = String(d.from || '').split('-').reverse().join('.');
-  var h = '<div class="inv-card" id="rcPendCard" style="margin-bottom:14px;border:2px solid #3b82f6">'
-    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">'
-    + '<h3 style="margin:0">📌 Залишилось рознести: ' + d.pending.length + (d.pending.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</h3>'
-    + '<span style="color:var(--gray);font-size:12px">надходження з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (d.calc ? ' · пропозиції рахуються для ' + d.calc : '') + '</span>'
-    + '<button class="btn btn-secondary btn-xs" style="margin-left:auto" ' + (RCP.refreshing ? 'disabled' : '') + ' onclick="rcPendRefresh()">' + (RCP.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>';
-  h += d.pending.length ? _rcpTable(d.pending, 'pending') : '<div class="inv-empty">✅ Усе рознесено.</div>';
-  h += '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">🏢 Не платежі батьків: ' + d.network.length + (d.network.length ? ' · ' + fmtUah(d.netSum || 0) + ' ₴' : '') + ' <span style="font-weight:400;color:var(--gray);font-size:12px">перекази між юрособами й ФОПами мережі</span></summary>'
-    + (d.network.length ? _rcpTable(d.network, 'network') : '<div class="inv-empty">Немає.</div>') + '</details>';
-  h += '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + d.skipped.length + '</summary>'
-    + (d.skipped.length ? _rcpTable(d.skipped, 'skipped') : '<div class="inv-empty">Немає.</div>') + '</details>';
-  el.innerHTML = h + '</div>';
+  var d = RCP.data || {pending:[], network:[], skipped:[]}, loc = _rcpSelLoc(), from = String(d.from || '').split('-').reverse().join('.');
+  var f = function(a){ return loc ? a.filter(function(x){ return x.loc === loc; }) : a; };
+  var pend = f(d.pending), net = f(d.network), skp = f(d.skipped), calc = pend.filter(function(x){ return !x.prop; }).length;
+  var h = '<details id="rcPendBox" class="inv-card" style="margin-bottom:14px;border:1px solid #cfe3fb"' + (RCP.open ? ' open' : '') + ' ontoggle="RCP.open=this.open">'
+    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+    + '<b style="font-size:15px">📌 Залишилось рознести' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + pend.length + (pend.length ? ' · ' + fmtUah(_rcpSum(pend)) + ' ₴' : '') + '</b>'
+    + '<span style="color:var(--gray);font-size:12px">з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (calc ? ' · пропозиції рахуються для ' + calc : '') + '</span></summary>'
+    + '<div style="margin-top:10px">'
+    + '<div style="text-align:right;margin-bottom:6px"><button class="btn btn-secondary btn-xs" ' + (RCP.refreshing ? 'disabled' : '') + ' onclick="rcPendRefresh()">' + (RCP.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>'
+    + (pend.length ? _rcpTableGrouped(pend, 'pending', loc) : '<div class="inv-empty">✅ Усе рознесено.</div>')
+    + '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">🏢 Не платежі батьків: ' + net.length + (net.length ? ' · ' + fmtUah(_rcpSum(net)) + ' ₴' : '') + ' <span style="font-weight:400;color:var(--gray);font-size:12px">перекази між юрособами й ФОПами мережі</span></summary>'
+    + (net.length ? _rcpTableGrouped(net, 'network', loc) : '<div class="inv-empty">Немає.</div>') + '</details>'
+    + '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + skp.length + '</summary>'
+    + (skp.length ? _rcpTableGrouped(skp, 'skipped', loc) : '<div class="inv-empty">Немає.</div>') + '</details>'
+    + '</div></details>';
+  el.innerHTML = h;
+}
+// «Внести»: якщо платіж уже є в нижній звірці — підсвічуємо його рядок (з розбиттям, якщо воно запропоноване);
+//   інакше — звичайне прев'ю звірки саме для цього платежу в нижньому блоці (ті самі рядок, розбиття, кнопка внесення).
+function _rcpFindRow(x){
+  var ok = RC.groups.filter(function(g){ return g.ok; });
+  for (var gi = 0; gi < ok.length; gi++){
+    var p = ok[gi].preview; if (String(p.iban || '').replace(/\s+/g, '').toUpperCase() !== x.iban) continue;
+    for (var k = 0; k < (p.rows || []).length; k++){ var r = p.rows[k];
+      if ((x.ref && r.ref === x.ref) || (!x.ref && r.date === x.date && Number(r.amount) === Number(x.amount))) return {g:gi, i:r.i, row:r}; }
+  }
+  return null;
+}
+function _rcpShowRow(f){
+  setTimeout(function(){
+    var el = document.querySelector('.rc-chk[data-g="' + f.g + '"][data-i="' + f.i + '"]'), tr = el ? el.closest('tr') : null;
+    if (!tr) { var w = document.getElementById('rcWrap'); if (w) w.scrollIntoView({behavior:'smooth', block:'start'}); return; }
+    tr.scrollIntoView({block:'center'});
+    tr.style.transition = 'background .4s'; tr.style.background = '#fff7cc'; setTimeout(function(){ tr.style.background = ''; }, 2500);
+  }, 60);
 }
 async function rcPendDo(key, kind){
-  if (RC.busy) return;
+  if (RC.busy){ showToast('Зачекайте — нижня звірка ще завантажується', 'info', 3500); return; }
   var all = RCP.data ? RCP.data.pending.concat(RCP.data.network) : [];
   var x = all.filter(function(i){ return i.key === key; })[0]; if (!x || !x.p) return;
-  RC.mode = 'income'; RC.onlyPending = false; RC.bankStats = null; RC.bankLoc = '';
+  RCP.open = false;
+  if (RC.mode !== 'income'){ RC.mode = 'income'; }
+  var f = _rcpFindRow(x);
+  if (f){ rcRenderAll(); _rcpShowRow(f); return; }
+  RC.bankStats = null; RC.bankLoc = '';
   RC.parsed = [{fileName:'📌 ' + x.loc + ' · ' + x.date + ' · ' + fmtUah(x.amount) + ' ₴', iban:x.iban, payments:[Object.assign({}, x.p, {internal:false})], expenses:[], source:'bank'}];
   RC.groups = []; rcResetOpexState(); rcResetLogState();
+  $('meta').textContent = 'Залишилось рознести · ' + x.loc + ' · ' + x.date;
   var m = Number(String(x.date || '').slice(3, 5)); if (m >= 1 && m <= 12) RC.incomeMonth = m;
   RC.busy = true;
   try { await rcPreviewAll(); } finally { RC.busy = false; }
-  var w = document.getElementById('rcWrap'); if (w) w.scrollIntoView({behavior:'smooth', block:'start'});
+  f = _rcpFindRow(x); _rcpShowRow(f || {g:-1, i:-1});
 }
 async function rcPendSkip(key){
   var x = (RCP.data && RCP.data.pending || []).filter(function(i){ return i.key === key; })[0]; if (!x) return;
@@ -3185,7 +3229,6 @@ function rcRenderAll(){
       +'<b>Місяць запису:</b>'
       +'<select onchange="rcIncSetMonth(this.value)" style="padding:6px 10px;border-radius:8px">'+_rcMonthOptions(RC.incomeMonth)+'</select>'
       +'<span style="color:var(--gray);font-size:12px">за замовч. для всіх платежів; на рядку можна перевизначити</span>'
-      +'<label style="margin-left:auto;font-size:13px;cursor:pointer"><input type="checkbox" '+(RC.onlyPending?'checked ':'')+'onchange="RC.onlyPending=this.checked;rcRenderAll()"> лише невнесені</label>'   // v7.655
       +'</div>'
     : '';
   $('rcBanner').innerHTML='';
@@ -3387,8 +3430,9 @@ async function rcApply(){
   try { rcBankInit(); } catch(_b){}   // v7.375
   if (location.hash === '#auto'){ try { rcAutoLoad(); } catch(_a){} }   // v7.644: посилання з ранкового підсумку
   if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
+    var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); } catch(_e){} });   // v7.657 фільтр за локацією
     rcPendRender();
-    rcPendLoad().then(function(){ if (location.hash === '#pending'){ var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
+    rcPendLoad().then(function(){ if (location.hash === '#pending'){ RCP.open = true; rcPendRender(); var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
   }
 })();
 </script>

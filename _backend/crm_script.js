@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.657: «З банку» не чекає довше 5 с на запис у «Залишилось рознести» (фронт: список згорнутий, фільтр за локацією, «Внести» відкриває рядок/розбиття нижньої звірки)
 // v7.656: «Залишилось рознести» — реєстр надходжень з 01.12 на Диску (нічне завантаження + «З банку» + «Оновити з банку»), пропозиції у фонових тіках, без внесеного (журнал REF|/розбиття/IBAN+дата+сума), перекази мережі (ЄДРПОУ з «Реквізити_Локацій» + назви) окремо, «Пропустити» з причиною; лічильник у меню; ранковий підсумок — дві цифри й посилання, і при вимкненому автовнесенні
 // v7.655: автовнесення надходжень ВИМКНЕНО (лише RC_AUTO_APPLY=on; недороблена черга теж стоїть); причина вибірковості — рахунок брався в кінці тіку черги, прев'ю великого рахунку (до 2 хв) + внесення виходили за 6 хв, виконання обривалось, решта черги губилась опівночі, виписка черги — у кеші 6 год: тепер файл на Диску, рахунок лише в перші 2 хв виконання, позиція після обробки, до 2 спроб, черга живе 36 год
 // v7.651: фінансовий дашборд власника (finance.html, без посилань у системі) — getFinDash / finDashAudit (GET), finDashRebuild (POST, CFO); доступ лише за дійсним токеном CFO (id 1) або власника (founder); знімок PL/CF 2021–2026 на Диску (FIN_SNAP_FILE), поточний рік — раз на добу піггі-беком на dashSnapshotTick; файли лише читаються; Польща й Управління поза дашбордом
@@ -10698,7 +10699,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.656', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.657', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -22762,7 +22763,7 @@ function _rcNetEdr(){
 // Додати надходження з груп bankFetch (лише рахунки локацій, дата ≥ RC_PEND_FROM). Повертає кількість нових.
 function _rcPendIngest(groups){
   var accs = _rcLocAccounts(), from = _rcPendFrom(), lock = LockService.getScriptLock(), add = 0;
-  try { lock.waitLock(20000); } catch(_l){ return -1; }
+  if (!lock.tryLock(5000)) return -1;   // v7.657: «З банку» не чекає на чужі записи — пропущене підбере нічне завантаження
   try {
     var st = _rcPendRead();
     (groups || []).forEach(function(g){
