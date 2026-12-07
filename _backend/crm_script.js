@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.664: «Боржники» о 13:00 (було 08:00); «Фонд ЗП» — блок минулого місяця: нараховано (Salary, бюджет місяця) / виплачено з виписок з 1-го / залишок; виплачене — лише реальні списання: пакети зарплатного проєкту (ID пакета = №відомості в «Звірка_ЗП_Лог» → локація), без відомості — «не зіставлено»; прямі перекази працівникам (ІПН або ПІБ з HR); податки, позики, фіндопомога — ні. Виписки — нічне завантаження 03:00 складає списання в «Банк_ЗП» (без нових запитів до банку); bankSalaryPreview — перевірка без надсилання (CFO)
 // v7.663: «Боржники» в групи «Банк» — щодня з 6-го числа о 08:00 (після нічного автовнесення 03:00 і ранкових внесень), а не 6/9/12… о 16:00; без нового тригера — на invoiceQueueTick, кілька локацій за тік (до 100 с), вікно 08:00–20:00; прогін 16:00 лишає «Оплатили» / OPEX / перевищення / Фонд ЗП (07.12 він обірвався на 6 хв — Школа Осокорки й «Боржники» Школи Кар'єрної не пішли)
 // v7.662: старт з 07.12 (CFO: 01–06.12 Інна внесла вручну) — «Залишилось рознести» й нічне автовнесення беруть лише надходження з RC_PEND_FROM ≥ 2026-12-07 (нижня межа в коді); нічне завантаження + автовнесення о 03:00 (було 05:00 — черга 23 рахунків закінчувалась ~05:20–05:40, впритул до 06:00); тригер переставляється сам першим тіком після деплою
 // v7.661: перемикач автовнесення на сторінці звірки — getRcAutoStatus (GET) / rcAutoSet (POST) пишуть RC_AUTO_APPLY = on/off; лише CFO з id 1 (перевірка на сервері)
@@ -4945,7 +4946,7 @@ function _invCfoLinkFromMessage(msg){
 var BANK_GROUPS_PROP = 'BANK_GROUPS';
 var BANK_SEND_HOUR   = 16;
 var BANK_DEBT_DAYS   = [6, 9, 12, 15, 18, 21, 24, 27, 30];   // v7.663: лише для ручних дій (1–5 числа — без боржників); розсилка — щодня, див. BANK_DEBT_HOUR
-var BANK_DEBT_HOUR = 8, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 100000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
+var BANK_DEBT_HOUR = 13, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 100000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
 var BANK_QUEUE_DAYS  = 45;
 var BANK_DEBT_MIN    = 10;            // < 10 ₴ — залишки округлення (як на дашборді, v7.500); лише «можливо вигаданий борг»
 var BANK_DEBT_LIST_MIN = 1;           // v7.546: у списку боржників — усі, навіть дрібні суми (≥ 1 ₴ після округлення до гривні)
@@ -5686,7 +5687,10 @@ function _bankDaily__impl(opts){
       // 💼 Фонд ЗП — щопонеділка (v7.548), лише розділи, без сум окремих співробітників
       if (want('salary') && (opts.force || (isMon && st.salarySent !== today))){
         var SD = _bankSalaryData(loc, M);
-        var t5 = SD ? _bankSalaryTexts(_bankLocTitle(loc), mName, SD, dayLabel) : [];
+        var _pv = null;   // v7.664: минулий місяць — виплати з виписок
+        if (SD && M > 1){ try { var _px = _bankSalPayFor(loc, now); _pv = {name:String(MONTHS_CAL[M - 2] || ''), from:'01.' + ('0' + M).slice(-2), pay:_px}; if (opts.dryRun) r.salPay = _px; } catch(_sp){ _tgErr('bank:salpay', loc + ': ' + (_sp && _sp.message || _sp)); } }
+        var t5 = SD ? _bankSalaryTexts(_bankLocTitle(loc), mName, SD, dayLabel, _pv) : [];
+        if (opts.dryRun && SD) r.salPrevPlan = SD.prevPlan || 0;
         r.texts.salary = t5;
         if (!opts.dryRun){ t5.forEach(function(t){ if (_bankSend(loc, t, 'salary').ok) r.sent++; }); st.salarySent = today; }
       }
@@ -5695,6 +5699,122 @@ function _bankDaily__impl(opts){
   });
   return {ok:true, locs:out};
 }
+// ═══ v7.664: «ФОНД ЗП» — ВИПЛАТИ МИНУЛОГО МІСЯЦЯ З ВИПИСОК ═══════════════════════════════════════════════
+//   Нічне завантаження (03:00) складає в CONFIG «Банк_ЗП» списання рахунків (окрім офісних): пакети зарплатного проєкту
+//   («ПОПОВНЕННЯ ЗП/КАРТОК … Пакет:<ID>»), виплати «Заробітна плата …» з рахунків, перекази фізособам / ФОП (ЄДРПОУ з 10 цифр).
+//   Податки, позики, фіндопомога, перекази між рахунками — ні. Salary і Payment не змінюються.
+//   Розрахунок: пакет → локація з «Звірка_ЗП_Лог» (№відомості = ID пакета); без відомості — локація рахунку, з якого пішли гроші,
+//   рядком «не зіставлено»; виплата «Заробітна плата» без пакета — так само; переказ людині — лише якщо ІПН або «Прізвище Ім'я» є в HR.
+//   Місяць: призначення з іншим місяцем (напр. «аванс за грудень») — не за минулий місяць, не рахуємо.
+var BANK_SALPAY_SHEET = 'Банк_ЗП', BANK_SALPAY_HEADER = ['Дата', 'IBAN', 'Тип', 'Сума', 'Контрагент', 'ЄДРПОУ', 'Призначення', 'Пакет', 'bankId', 'Завантажено'];
+var BANK_SAL_PAY_RE = /заробітн\S*\s+плат|зарплат|з\/п\b|аванс|відпускн|лікарнян/i, BANK_SAL_TAX_RE = /пдфо|єсв|військов\S*\s+зб[оі]р|податок|оренд/i;
+var BANK_SAL_EXC_RE = /допомог|кредит|позик|переказ\s+між|повернен|погашен|дивіденд/i;
+var BANK_SAL_MONTH_RE = [/січ/i, /лют/i, /берез/i, /квіт/i, /травн|травен/i, /червн|червен/i, /липн|липен/i, /серпн|серпен/i, /вересн|вересен/i, /жовтн|жовтен/i, /листопад/i, /грудн|грудень/i];
+function _bankSalPayRows(groups){
+  var out = [];
+  (groups || []).forEach(function(g){
+    if (g.office) return;
+    (g.expenses || []).forEach(function(e){
+      var p = String(e.purpose || ''), amt = Number(e.amount) || 0, kind = '', pkg = ''; if (!(amt > 0)) return;
+      var m = /ПОПОВНЕННЯ\s+ЗП[\s\S]*?Пакет:\s*([0-9A-Z]+)/i.exec(p);
+      if (m){ kind = 'package'; pkg = m[1]; }
+      else if (BANK_SAL_TAX_RE.test(p) || BANK_SAL_EXC_RE.test(p)) return;
+      else if (/^\d{10}$/.test(String(e.edrpou || '')) && !e.internal) kind = 'person';   // людина / ФОП (ІПН) — навіть із «зарплата» в призначенні
+      else if (BANK_SAL_PAY_RE.test(p)) kind = 'payroll';
+      else return;
+      out.push([String(e.date || ''), String(g.iban || ''), kind, amt, String(e.counterparty || ''), String(e.edrpou || ''), p.slice(0, 300), pkg, String(e.bankId || e.ref || '')]);
+    });
+  });
+  return out;
+}
+function _bankSalPayIngest(groups){
+  var rows = _bankSalPayRows(groups); if (!rows.length) return 0;
+  var sh = _bankSheet(BANK_SALPAY_SHEET, BANK_SALPAY_HEADER), seen = {};
+  if (sh.getLastRow() >= 2) sh.getRange(2, 9, sh.getLastRow() - 1, 1).getValues().forEach(function(r){ seen[String(r[0])] = 1; });
+  var now = new Date(), add = rows.filter(function(r){ var k = r[8]; if (!k || seen[k]) return false; seen[k] = 1; return true; })
+    .map(function(r){ return ["'" + r[0], "'" + r[1], r[2], r[3], r[4], "'" + r[5], r[6], "'" + r[7], "'" + r[8], now]; });
+  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, BANK_SALPAY_HEADER.length).setValues(add);
+  return add.length;
+}
+function _bankSalMonthOk(p, prevM){ var hit = false; for (var i = 0; i < 12; i++) if (BANK_SAL_MONTH_RE[i].test(String(p || ''))){ if (i + 1 === prevM) return true; hit = true; } return !hit; }
+// Чиста (тест). recs [{date, iban, kind, amount, cp, edrpou, purpose, pkg}]; ctx {from, to, prevM, accLoc{iban:loc}, pkgLoc{pkg:loc}, empIpn{ipn:loc}, empName{'прізвище імʼя':loc}}
+function _bankSalPayCalc(recs, ctx){
+  var by = {}, unassigned = [], used = {};
+  var L = function(l){ return by[l] || (by[l] = {paid:0, pkgN:0, pkgSum:0, direct:0, directN:0, unmatched:[]}); };
+  var r2 = function(x){ return Math.round(x * 100) / 100; };
+  var win = (recs || []).filter(function(r){ var d = _rcPendIso(r.date); return d >= ctx.from && (!ctx.to || d <= ctx.to); });
+  var pay = win.filter(function(r){ return r.kind === 'payroll'; });
+  win.forEach(function(r){
+    if (r.kind !== 'package') return;
+    var pi = -1; pay.forEach(function(q, i){ if (pi < 0 && !used[i] && q.date === r.date && Math.abs(q.amount - r.amount) < 0.01) pi = i; });
+    var pr = pi >= 0 ? pay[pi] : null; if (pi >= 0) used[pi] = 1;
+    if (pr && !_bankSalMonthOk(pr.purpose, ctx.prevM)) return;
+    var loc = (ctx.pkgLoc || {})[r.pkg], al = pr ? (ctx.accLoc || {})[pr.iban] : '';
+    if (loc){ var o = L(loc); o.paid = r2(o.paid + r.amount); o.pkgN++; o.pkgSum = r2(o.pkgSum + r.amount); return; }
+    if (al){ var o2 = L(al); o2.paid = r2(o2.paid + r.amount); o2.unmatched.push({amount:r.amount, why:'пакет ' + r.pkg + ' без відомості', date:r.date}); return; }
+    unassigned.push({amount:r.amount, date:r.date, why:'пакет ' + r.pkg + ' — ні відомості, ні рахунку локації'});
+  });
+  pay.forEach(function(q, i){
+    if (used[i] || !_bankSalMonthOk(q.purpose, ctx.prevM)) return;
+    var al = (ctx.accLoc || {})[q.iban];
+    if (al){ var o = L(al); o.paid = r2(o.paid + q.amount); o.unmatched.push({amount:q.amount, why:'виплата без пакета зарплатного проєкту', date:q.date}); }
+    else unassigned.push({amount:q.amount, date:q.date, why:'«' + String(q.purpose).slice(0, 60) + '» з рахунку не локації (…' + String(q.iban).slice(-4) + ')'});
+  });
+  win.forEach(function(r){
+    if (r.kind !== 'person' || !_bankSalMonthOk(r.purpose, ctx.prevM)) return;
+    var w = _normEmpNm(String(r.cp || '').replace(/\bФОП\b/gi, ' ')).split(' ').filter(Boolean);
+    var emp = (ctx.empIpn || {})[String(r.edrpou || '')] || (w.length >= 2 ? (ctx.empName || {})[w[0] + ' ' + w[1]] : '');
+    var loc = emp ? ((ctx.accLoc || {})[r.iban] || emp) : '';   // працівник → локація рахунку, з якого платили (HR — лише якщо рахунок не локації)
+    if (loc){ var o = L(loc); o.paid = r2(o.paid + r.amount); o.direct = r2(o.direct + r.amount); o.directN++; return; }
+    if (!BANK_SAL_PAY_RE.test(r.purpose)) return;   // звичайний постачальник
+    var al = (ctx.accLoc || {})[r.iban];
+    if (al){ var o3 = L(al); o3.paid = r2(o3.paid + r.amount); o3.unmatched.push({amount:r.amount, why:String(r.cp).slice(0, 40) + ' — немає в HR', date:r.date}); }
+    else unassigned.push({amount:r.amount, date:r.date, why:String(r.cp).slice(0, 40) + ' — немає в HR, рахунок не локації'});
+  });
+  return {byLoc:by, unassigned:unassigned};
+}
+var _BANK_SALPAY_MEMO = null;
+function _bankSalPayAll(now){
+  if (_BANK_SALPAY_MEMO) return _BANK_SALPAY_MEMO;
+  now = now || new Date();
+  var Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
+  var from = Y + '-' + ('0' + M).slice(-2) + '-01', to = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
+  var recs = [], ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(BANK_SALPAY_SHEET);
+  var fd = function(v){ return v instanceof Date ? Utilities.formatDate(v, 'Europe/Kiev', 'dd.MM.yyyy') : String(v || '').trim(); };
+  if (sh && sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, 9).getValues().forEach(function(r){
+    recs.push({date:fd(r[0]), iban:String(r[1]).trim(), kind:String(r[2]), amount:Number(r[3]) || 0, cp:String(r[4] || ''), edrpou:String(r[5]).trim(), purpose:String(r[6] || ''), pkg:String(r[7]).trim()}); });
+  var accLoc = {}, A = _rcLocAccounts(); Object.keys(A).forEach(function(ib){ accLoc[ib] = A[ib].loc; });
+  var pkgLoc = {}, lg = ss.getSheetByName(SALARY_RECON_LOG);
+  if (lg && lg.getLastRow() >= 2) lg.getRange(2, 3, lg.getLastRow() - 1, 2).getValues().forEach(function(r){ var k = String(r[1]).trim(); if (k) pkgLoc[k] = String(r[0]).trim(); });
+  var empIpn = {}, empName = {}, hr = _loadHrReconIndex('');
+  Object.keys(hr.byIpn).forEach(function(k){ empIpn[k] = hr.byIpn[k].loc; });
+  Object.keys(hr.byName).forEach(function(k){ var ls = {}; hr.byName[k].forEach(function(e){ ls[e.loc] = 1; }); var l = Object.keys(ls); if (l.length === 1) empName[k] = l[0]; });
+  var c = _bankSalPayCalc(recs, {from:from, to:to, prevM:M === 1 ? 12 : M - 1, accLoc:accLoc, pkgLoc:pkgLoc, empIpn:empIpn, empName:empName});
+  c.from = from; c.to = to; c.recs = recs.length;
+  _BANK_SALPAY_MEMO = c;
+  return c;
+}
+function _bankSalPayFor(loc, now){ return _bankSalPayAll(now).byLoc[loc] || {paid:0, pkgN:0, pkgSum:0, direct:0, directN:0, unmatched:[]}; }
+// GET ?action=bankSalaryPreview&actorId=[&fetch=1][&loc=] — CFO: таблиця по локаціях (нараховано / виплачено / залишок / не зіставлено)
+//   і тексти «Фонд ЗП» БЕЗ надсилання. fetch=1 — дочитати виписки з 1-го числа до вчора в «Банк_ЗП» (лише читання банку).
+function bankSalaryPreview(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var now = new Date(), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M')), Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), fetched = null;
+  if (String(p.fetch || '') === '1'){
+    var y = Utilities.formatDate(new Date(now.getTime() - 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), f = Y + '-' + ('0' + M).slice(-2) + '-01';
+    if (y >= f){ var fr = _bankFetchCore(f, y); fetched = {from:f, to:y, added:_bankSalPayIngest(fr.groups), errors:fr.errors}; }
+  }
+  var all = _bankSalPayAll(now), only = String(p.loc || '').trim(), out = [];
+  Object.keys(_bankGroups()).filter(function(l){ return _bankLive(l) && (!only || l === only); }).forEach(function(l){
+    var r = _bankDaily__impl({force:true, dryRun:true, loc:l, kinds:['salary'], now:now}).locs[l] || {};
+    var pay = r.salPay || _bankSalPayFor(l, now), plan = Number(r.salPrevPlan) || 0;
+    out.push({loc:l, plan:Math.round(plan), paid:pay.paid, rest:Math.round((plan - pay.paid) * 100) / 100, pkgN:pay.pkgN, direct:pay.direct, unmatched:pay.unmatched,
+              over:plan > 0.5 && pay.paid > plan + 0.5, texts:only ? ((r.texts || {}).salary || []) : undefined, error:r.error || ''});
+  });
+  return {ok:true, month:M - 1, from:all.from, to:all.to, recs:all.recs, fetched:fetched, items:out, unassigned:all.unassigned};
+}
+
 // v7.663: «Боржники» щодня з 6-го о 08:00 — на invoiceQueueTick (новий тригер не потрібен): локації, яким сьогодні ще не пішло, по черзі, до 100 с за тік
 function _bankDebtDue(hour, day, autoBusy){ return hour >= BANK_DEBT_HOUR && hour < BANK_DEBT_UNTIL && day >= BANK_DEBT_FROM_DAY && !autoBusy; }
 function _bankDebtPiggy(){
@@ -6017,34 +6137,53 @@ function _bankSalaryCalc(rows, keep){
     if (r._category === 'section_header' || r._category === 'group_header' || _salaryIsSubtotalRow(r.name)) return;
     if (keep && !keep(r.row)) return;
     var s = S[r._section] || S.main; s.plan += Number(r.mb) || 0; s.paid += Number(r.mf) || 0;
+    if (Number(r.pmb)) S.prevPlan = (S.prevPlan || 0) + Number(r.pmb);   // v7.664: нараховано за минулий місяць (бюджет Salary)
   });
   return S;
 }
 // v7.552: «<b>Розділ</b> — виплачено X з Y, залишок Z», внизу «Разом залишок» жирним.
-function _bankSalaryTexts(loc, monthName, S, dayLabel){
+// v7.664: блок минулого місяця — нараховано / виплачено з банку / залишок + «не зіставлено» (pay = _bankSalPayFor)
+function _bankSalaryPrevLines(prevName, fromLabel, plan, pay){
+  if (!pay || !(Math.abs(plan) >= 0.5 || pay.paid >= 0.5)) return [];
+  var R = [['Нараховано', _bankInt(plan)], ['Виплачено', _bankInt(pay.paid)], ['Залишок', _bankInt(plan - pay.paid)]], W = [0, 0];
+  R.forEach(function(r){ W[0] = Math.max(W[0], r[0].length); W[1] = Math.max(W[1], r[1].length); });
+  var out = ['', '<b>' + _htmlEsc(prevName) + '</b> · виплати з банку з ' + _htmlEsc(fromLabel)].concat(R.map(function(r){ return _bankCode(_bankPadR(r[0], W[0]) + '  ' + _bankPadL(r[1], W[1])); }));
+  var how = [];
+  if (pay.pkgN) how.push('зарплатний проєкт: ' + pay.pkgN + ' ' + (pay.pkgN === 1 ? 'відомість' : pay.pkgN < 5 ? 'відомості' : 'відомостей'));
+  if (pay.directN) how.push('напряму працівникам: ' + pay.directN + ' · ' + _bankInt(pay.direct) + ' ₴');
+  if (how.length) out.push('<i>' + _htmlEsc(how.join('; ')) + '</i>');
+  if (plan > 0.5 && pay.paid > plan + 0.5) out.push('⚠️ виплачено більше за нараховане на ' + _bankInt(pay.paid - plan) + ' ₴');
+  var un = pay.unmatched || [], us = un.reduce(function(a, x){ return a + x.amount; }, 0);
+  if (un.length) out.push('⚠️ <b>Не зіставлено</b>: ' + _bankInt(us) + ' ₴ (' + _htmlEsc(un.map(function(x){ return _bankInt(x.amount) + ' — ' + x.why; }).join('; ')) + ')');
+  return out;
+}
+function _bankSalaryTexts(loc, monthName, S, dayLabel, prev){
   var rows = [], T = {plan:0, paid:0};
   [['main', 'Основні'], ['subjects', 'Предметники'], ['extras', 'Додаткові']].forEach(function(n){
     var s = S && S[n[0]]; if (!s || (Math.abs(s.plan) < 0.5 && Math.abs(s.paid) < 0.5)) return;
     rows.push([n[1], _bankInt(s.plan), _bankInt(s.paid), _bankInt(s.plan - s.paid)]); T.plan += s.plan; T.paid += s.paid;
   });
-  if (!rows.length) return [];
+  var pl = prev ? _bankSalaryPrevLines(prev.name, prev.from, Number(S && S.prevPlan) || 0, prev.pay) : [];   // v7.664
+  if (!rows.length && !pl.length) return [];
   var hdr = ['Розділ', 'План', 'Виплачено', 'Залишок'], W = hdr.map(function(h){ return h.length; });
   rows.forEach(function(r){ r.forEach(function(c, i){ W[i] = Math.max(W[i], c.length); }); });
   var fmt = function(r){ return _bankCode(_bankPadR(r[0], W[0]) + '  ' + _bankPadL(r[1], W[1]) + '  ' + _bankPadL(r[2], W[2]) + '  ' + _bankPadL(r[3], W[3])); };
   var head = '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + '</i>' : '');
-  var lines = [''].concat([fmt(hdr)], rows.map(fmt));
-  return _bankChunks(head, lines, '\n<b>Разом: залишок ' + _bankInt(T.plan - T.paid) + ' ₴</b>', '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + '</b> (продовження)');
+  var lines = pl.length ? pl.concat(rows.length ? ['', '<b>' + _htmlEsc(String(monthName || '').replace(/^./, function(c){ return c.toUpperCase(); })) + '</b>'] : []) : [''];
+  if (rows.length) lines = lines.concat([fmt(hdr)], rows.map(fmt));
+  return _bankChunks(head, lines, rows.length ? '\n<b>Разом: залишок ' + _bankInt(T.plan - T.paid) + ' ₴</b>' : '', '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 // ── з Google / Telegram ──
 function _bankSalaryData(loc, M){
   var reg = _salaryGetRegistry(); if (!reg.ok) return null;
   var e = reg.rows.filter(function(x){ return x.loc === loc; })[0]; if (!e) return null;
   var g = _salaryReadGrids([e], 'old').grids[loc]; if (!g) return null;
-  var fi = (M - 1) * 3 + 1, bi = fi + 1, rows = [];
+  var fi = (M - 1) * 3 + 1, bi = fi + 1, rows = [], pbi = M > 1 ? (M - 2) * 3 + 2 : -1;   // v7.664: бюджет минулого місяця (січень — немає)
   for (var rn = 4; rn <= g.data.length; rn++){
     var a = g.data[rn - 1] || [], yf = 0, yb = 0;
     for (var m = 1; m <= 12; m++){ var f0 = (m - 1) * 3 + 1; if (f0 < g.width) yf += _opexNum(a[f0]); if (f0 + 1 < g.width) yb += _opexNum(a[f0 + 1]); }
-    rows.push({row:rn, name:String(a[0] || '').trim(), fact:yf, budget:yb, mf:fi < g.width ? _opexNum(a[fi]) : 0, mb:bi < g.width ? _opexNum(a[bi]) : 0});
+    rows.push({row:rn, name:String(a[0] || '').trim(), fact:yf, budget:yb, mf:fi < g.width ? _opexNum(a[fi]) : 0, mb:bi < g.width ? _opexNum(a[bi]) : 0,
+               pmb:pbi > 0 && pbi < g.width ? _opexNum(a[pbi]) : 0});
   }
   var ctx = _salarySubContext(loc), keep = null;
   if (ctx){
@@ -10723,7 +10862,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.663', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.664', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10759,6 +10898,7 @@ function doGet(e) {
     else if (action === 'bankFeedbackPreview') result = bankFeedbackPreview(e.parameter || {}); // v7.547 зведення відгуків тестових груп (CFO)
     else if (action === 'getCfoClosed')       result = getCfoClosed();                       // v7.648
     else if (action === 'cfoCloseReport')     result = cfoCloseReport(e.parameter || {});    // v7.648
+    else if (action === 'bankSalaryPreview')  result = bankSalaryPreview(e.parameter || {});  // v7.664 «Фонд ЗП»: нараховано / виплачено з банку / залишок — без надсилання (CFO)
     else if (action === 'bankGroupsPreview')  result = bankGroupsPreview(e.parameter || {}); // v7.536 тексти груп «Банк» без надсилання (CFO)
     else if (action === 'bankDebtComments')   result = bankDebtComments(e.parameter || {});  // v7.536 коментарі до боргів (CFO)
     else if (action === 'invoiceCfoReport')   result = invoiceCfoReport(e.parameter || {}); // v7.535 звіт CFO «оплачено, ще не розписано» (прев'ю; send=1 — надіслати)
@@ -22522,6 +22662,7 @@ function _bankNightly__impl(){
   if (_invAutoOn() && bankDay) { try { r.invoices = _invAutoMatch(r.groups, {period:from + '…' + iso}); } catch(e){ _tgErr('inv:auto', e); } }
   else if (!bankDay) Logger.log('[bankNightly] вихідний — автозвірку перенесено на понеділок');
   try { r.rcPend = _rcPendIngest(r.groups); } catch(e){ _tgErr('rc:pend', e); }   // v7.656 «Залишилось рознести»
+  try { r.salPay = _bankSalPayIngest(r.groups); } catch(e){ _tgErr('bank:salpay', e); }   // v7.664 списання для «Фонд ЗП»
   try { r.rcAuto = _rcAutoQueue(r); } catch(e){ _tgErr('rc:auto', e); }   // v7.644 автовнесення надходжень — у тіках invoiceQueueTick
   return r;
 }

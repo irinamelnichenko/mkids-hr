@@ -2423,8 +2423,42 @@ if (src.indexOf('RC_PEND_FLOOR') >= 0){
 // ── v7.663: «Боржники» щодня з 6-го о 08:00, після автовнесення ──
 if (src.indexOf('function _bankDebtDue(') >= 0){
   const F = new Function(varLine('BANK_DEBT_HOUR') + '\n' + fn('_bankDebtDue') + '\nreturn _bankDebtDue;')();
-  check('«Боржники» щодня v7.663', '08:00–19:59 з 6-го; не 1–5 числа, не вночі, не поки йде автовнесення',
-    [F(8, 6, false), F(19, 31, false), F(7, 10, false), F(20, 10, false), F(9, 5, false), F(9, 7, true)], [true, true, false, false, false, false]);
+  check('«Боржники» щодня v7.664', '13:00–19:59 з 6-го; не 1–5 числа, не зранку, не поки йде автовнесення',
+    [F(13, 6, false), F(19, 31, false), F(12, 10, false), F(20, 10, false), F(14, 5, false), F(14, 7, true)], [true, true, false, false, false, false]);
+}
+
+// ── v7.664: «Фонд ЗП» — виплати минулого місяця з виписок ──
+if (src.indexOf('function _bankSalPayCalc(') >= 0){
+  const env = {Utilities: {formatDate: () => ''}};
+  const K = new Function(['BANK_SALPAY_SHEET','BANK_SAL_PAY_RE','BANK_SAL_EXC_RE','BANK_SAL_MONTH_RE'].map(varLine).join('\n') + '\n' +
+    ['_rcPendIso','_normEmpNm','_lat2cyr','_bankSalPayRows','_bankSalMonthOk','_bankSalPayCalc','_bankInt','_bankPadR','_bankPadL','_bankCode','_htmlEsc','_bankSalaryPrevLines'].map(fn).join('\n') +
+    '\nreturn {rows:_bankSalPayRows, calc:_bankSalPayCalc, lines:_bankSalaryPrevLines};')();
+  const G = [{iban:'UA_LOC', expenses:[
+      {date:'03.12.2026', amount:34326.16, purpose:'Заробітна плата за ІІ половину листопада 2026', counterparty:'Цільові зарах.ЗО', edrpou:'41402064', internal:false, bankId:'b1'},
+      {date:'03.12.2026', amount:11951.49, purpose:'Сплата ПДФО за ІІ половину листопада 2026. Заробітна плата', counterparty:'ГУ ДКСУ', edrpou:'37993783', bankId:'b2'},
+      {date:'04.12.2026', amount:200000, purpose:'НАДАННЯ ПОВОРОТНОЇ ФІНАНСОВОЇ ДОПОМОГИ', counterparty:'Власник Ф.Я.', edrpou:'1111111111', bankId:'b3'},
+      {date:'02.12.2026', amount:831, purpose:'Оплата за товар згідно рахунка № 8159', counterparty:'Постачальник К.М. ФОП', edrpou:'2222222222', bankId:'b4'},
+      {date:'07.12.2026', amount:750, purpose:'101 ВІЙСЬКОВИЙ ЗБІР З ОРЕНДИ ТЕСТ', counterparty:'ОВВ, ГУ ДКСУ', edrpou:'37993783', bankId:'b4a'},
+      {date:'07.12.2026', amount:750, purpose:'101 ПОДАТОК З ДОХОДІВ ІНШИХ НІЖ ЗАРОБІТНА ПЛАТА. ОРЕНДА', counterparty:'ОВВ, ГУ ДКСУ', edrpou:'37993783', bankId:'b4b'},
+      {date:'05.12.2026', amount:6000, purpose:'Оплата послуг за листопад', counterparty:'Тестова Олена Іванівна ФОП', edrpou:'3333333333', bankId:'b5'},
+      {date:'05.12.2026', amount:2000, purpose:'Заробітна плата за листопад', counterparty:'Невідома Ганна Петрівна', edrpou:'4444444444', bankId:'b6'}]},
+    {iban:'UA_SRV', service:true, expenses:[
+      {date:'03.12.2026', amount:34326.16, purpose:'#261203PB000059926324#ПОПОВНЕННЯ ЗП/КАРТОК ПРОМIНЬ. Пакет:261203PB000059926324,реф.проєкту:23C,карток:11', counterparty:'Ціл-ві зарах.', edrpou:'', bankId:'b7'},
+      {date:'03.12.2026', amount:1457.02, purpose:'#261203PB0000599266#ПОПОВНЕННЯ ЗП/КАРТОК ПРОМIНЬ. Пакет:261203PB0000599266,карток:1', counterparty:'Ціл-ві зарах.', edrpou:'', bankId:'b8'}]},
+    {iban:'UA_OFF', office:true, expenses:[{date:'03.12.2026', amount:2035.9, purpose:'Заробітна плата за ІІ половину листопада 2026', counterparty:'x', edrpou:'', bankId:'b9'}]}];
+  const rows = K.rows(G);
+  const recs = rows.map((r) => ({date:r[0], iban:r[1], kind:r[2], amount:r[3], cp:r[4], edrpou:r[5], purpose:r[6], pkg:r[7]}));
+  const C = K.calc(recs.concat([{date:'15.12.2026', iban:'UA_LOC', kind:'payroll', amount:9000, cp:'x', edrpou:'', purpose:'Аванс за грудень 2026', pkg:''},
+                                {date:'28.11.2026', iban:'UA_LOC', kind:'payroll', amount:5000, cp:'x', edrpou:'', purpose:'Заробітна плата за листопад', pkg:''}]),
+    {from:'2026-12-01', to:'2026-12-31', prevM:11, accLoc:{UA_LOC:'Осокорки'}, pkgLoc:{'261203PB000059926324':'Осокорки'}, empIpn:{}, empName:{'тестова олена':'Осокорки'}});
+  const O = C.byLoc['Осокорки'];
+  check('«Фонд ЗП» з виписок v7.664', 'пакет з відомістю → локація; другий пакет без пари й відомості → поза локаціями; податки, фіндопомога, постачальник, офісний рахунок — ні; ФОП з HR за ПІБ → напряму; «зарплата» людині не з HR → «не зіставлено»; аванс за грудень і листопадові списання — ні',
+    {kinds: rows.map((r) => r[2]).join(','), paid: O.paid, pkgN: O.pkgN, direct: O.direct, un: O.unmatched.map((x) => x.amount), unassigned: C.unassigned.map((x) => x.amount)},
+    {kinds: 'payroll,person,person,person,package,package', paid: 42326.16, pkgN: 1, direct: 6000, un: [2000], unassigned: [1457.02]});
+  const LN = K.lines('Листопад', '01.12', 50000, {paid: 52000, pkgN: 1, directN: 0, direct: 0, unmatched: [{amount: 2000, why: 'Невідома Ганна — немає в HR'}]});
+  check('«Фонд ЗП» блок минулого місяця v7.664', 'нараховано / виплачено / залишок у <code>; виплачено більше — ⚠️; не зіставлено — сумою з причиною',
+    LN, ['', '<b>Листопад</b> · виплати з банку з 01.12', '<code>Нараховано  50 000</code>', '<code>Виплачено   52 000</code>', '<code>Залишок     −2 000</code>',
+         '<i>зарплатний проєкт: 1 відомість</i>', '⚠️ виплачено більше за нараховане на 2 000 ₴', '⚠️ <b>Не зіставлено</b>: 2 000 ₴ (2 000 — Невідома Ганна — немає в HR)']);
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
