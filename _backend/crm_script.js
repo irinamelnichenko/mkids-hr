@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.661: перемикач автовнесення на сторінці звірки — getRcAutoStatus (GET) / rcAutoSet (POST) пишуть RC_AUTO_APPLY = on/off; лише CFO з id 1 (перевірка на сервері)
 // v7.660: «Залишилось рознести» — швидке внесення з рядка списку (rcPendApply: дитина/розбиття/стаття, без прев'ю рахунку; сервер перевіряє дубль за референсом, залишок, колонку в межах місячних блоків, закриті місяці, переказ мережі; dryRun), «Внести всі 🟢» (auto: лише однозначні, як автовнесення), getRcRoster (діти локації для пошуку); підпис рахунку (юрособа/ФОП · …4 цифри); пропозиції v2 (кандидати й частини розбиття); автовнесення не бере переказів мережі
 // v7.659: ранковий підсумок звірки о 08:00 вимкнено повністю (CFO) — не надсилається в особисті, повторів до 11:00 немає; нічне завантаження, автовнесення й «Залишилось рознести» без змін
 // v7.658: перевірка перед автовнесенням — ранковий підсумок: позначка «надіслано» лише після успішної відправки (було: ставилась ДО — обрив виконання чи помилка Telegram = підсумку немає до завтра), помилка → TG_Err, повтор до 11:00, не стартує пізніше 2 хв від початку виконання; + рядок про рахунки, що не вклались; пропозиції «Залишилось рознести» — денний ліміт 8 хв (07.12 з'їли 23 хв, квота 92 з 90), не поки йде черга автовнесення, і беруться з прев'ю автовнесення (без повторного прев'ю)
@@ -10702,7 +10703,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.660', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.661', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10715,6 +10716,7 @@ function doGet(e) {
     else if (action === 'getAllPayments')     result = getAllPayments({loc:(e.parameter&&e.parameter.loc)||'', name:(e.parameter&&e.parameter.name)||'', year:(e.parameter&&e.parameter.year)||''}); // v7.108 історія оплат дитини за рік з Payment-файлу
     else if (action === 'getAutoApplied')            result = getAutoApplied(e.parameter || {});
     else if (action === 'getRcPending')              result = getRcPending(e.parameter || {});        // v7.656 «Залишилось рознести» (CFO)
+    else if (action === 'getRcAutoStatus')           result = getRcAutoStatus(e.parameter || {});     // v7.661 стан автовнесення (CFO id 1)
     else if (action === 'getRcRoster')               result = getRcRoster(e.parameter || {});         // v7.660 діти локації для «Залишилось рознести»
     else if (action === 'getRcPendingCount')         result = getRcPendingCount(e.parameter || {});   // v7.656 лічильник у меню   // v7.644 автовнесення надходжень (CFO)
     else if (action === 'getReconcileLog')           result = getReconcileLog({child:e.parameter.child||'', loc:e.parameter.loc||'', from:e.parameter.from||'', to:e.parameter.to||''}); // v7.94
@@ -11086,6 +11088,7 @@ function doPost(e) {
     else if (body.action === 'reconcileUndo'){              result = reconcileUndo(body || {}); try { CacheService.getScriptCache().remove(RC_PEND_CNT_KEY); } catch(_pc){} }
     else if (body.action === 'rcPendSkip')                  result = rcPendSkip(body || {}, false);   // v7.656
     else if (body.action === 'rcPendUnskip')                result = rcPendSkip(body || {}, true);    // v7.656
+    else if (body.action === 'rcAutoSet')                   result = rcAutoSet(body || {});           // v7.661 перемикач автовнесення (CFO id 1)
     else if (body.action === 'rcPendApply')                 result = rcPendApply(body || {});         // v7.660 швидке внесення / «Внести всі 🟢»
     else if (body.action === 'rcPendRefresh')               result = rcPendRefresh(body || {});       // v7.656    // v7.644 скасувати автовнесення (CFO)
     else if (body.action === 'finDashRebuild')            result = finDashRebuild(body || {});  // v7.651 знімок фін. дашборда (лише читання файлів)
@@ -22511,6 +22514,25 @@ var RC_AUTO_KEY = 'RC_AUTO_STATE', RC_AUTO_TOL = 0.10, RC_AUTO_HOUR = 8, RC_AUTO
 var RC_PAGE_URL = 'https://irinamelnichenko.github.io/mkids-hr/reconcile.html#auto';
 // v7.655 (CFO 07.12.2026): автовнесення ВИМКНЕНО за замовчуванням — працює лише при RC_AUTO_APPLY=on (було: усе, крім «off»)
 function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
+// v7.661: перемикач автовнесення — лише CFO з id 1 (у Script Properties понад 50 властивостей — вручну не додати)
+function _rcAutoAdmin(id){ var me = String((_CURRENT_AUTH && _CURRENT_AUTH.id) || id || ''); return me === '1' && _bankCfo(me); }
+// GET getRcAutoStatus&actorId= — поточний стан RC_AUTO_APPLY
+function getRcAutoStatus(p){
+  if (!_rcAutoAdmin((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var v = PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') || '';
+  return {ok:true, on:v === 'on', value:v || '(не задано)'};
+}
+// POST {action:'rcAutoSet', actorId, on:true|false} — RC_AUTO_APPLY = on / off
+function rcAutoSet(body){
+  body = body || {};
+  if (!_rcAutoAdmin(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  if (typeof body.on !== 'boolean') return {ok:false, error:'on має бути true або false'};
+  var P = PropertiesService.getScriptProperties();
+  P.setProperty('RC_AUTO_APPLY', body.on ? 'on' : 'off');
+  Logger.log('[rcAutoSet] RC_AUTO_APPLY=%s', body.on ? 'on' : 'off');
+  var v = P.getProperty('RC_AUTO_APPLY');
+  return {ok:true, on:v === 'on', value:v};
+}
 // Чиста функція (тест): що вносимо автоматично. shared — рахунок і навчання, і допів (колонку не визначити однозначно).
 // v7.658: pays — платежі виписки (призначення): вступний внесок — лише вручну (окрема колонка «Факт вступ»); кілька платежів
 //   на ту саму дитину/клітинку — сума всіх проти залишку (було: кожен окремо — 23 850 + 5 000 вступного при залишку 23 850)

@@ -573,7 +573,7 @@ select,input{font-family:inherit}
   <div id="errBox" class="err hidden"></div>
 
   <div id="content" class="hidden">
-    <div id="rcPend"></div>
+    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div>
     <div id="rcBanner"></div>
     <div id="rcSummary" class="fc-chips"></div>
     <div class="inv-card">
@@ -2114,7 +2114,7 @@ function rcModeSwitchHtml(){
     return '<button onclick="rcSetMode(\''+m+'\')" style="padding:7px 14px;border:1px solid '+(active?'#3b82f6':'#cfe3fb')+';border-radius:10px;'
       +'background:'+(active?'#3b82f6':'#fff')+';color:'+(active?'#fff':'#334')+';font-weight:600;cursor:pointer;margin-right:8px">'+label+'</button>';
   }
-  return '<div style="margin-bottom:12px">'+b('income','⬇️ Надходження',nInc)+b('expenses','⬆️ Витрати',nExp)+bl('log','📒 Журнал витрат')+bl('auto','🤖 Автовнесення')+'</div>';
+  return '<div style="margin-bottom:12px;display:flex;align-items:center;flex-wrap:wrap;gap:6px 0">'+b('income','⬇️ Надходження',nInc)+b('expenses','⬆️ Витрати',nExp)+bl('log','📒 Журнал витрат')+bl('auto','🤖 Автовнесення')+'</div>';
 }
 // v7.655: завантаження виписки завжди показує надходження (раніше режим «auto» з посилання #auto лишався — і виписку не було видно)
 function _rcLeaveAuto(){
@@ -2875,6 +2875,34 @@ function rcExpBuildItems(){
   return {items:items, remember:remember, salItems:salItems, salRemember:salRemember, errors:errors};
 }
 
+// ═══ v7.661: перемикач «🤖 Автовнесення: увімкнено / вимкнено» — лише CFO з id 1 (сервер перевіряє теж); пише RC_AUTO_APPLY = on / off
+var RCS = {on:null, busy:false, err:''};
+function _rcAutoSwitchShow(){ return String((S.user && S.user.id) || '') === '1' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo'; }
+function _rcAutoSwitchHtml(){
+  if (!_rcAutoSwitchShow()) return '';
+  var on = RCS.on === true, txt = RCS.on == null ? (RCS.err ? '⚠️ стан невідомий' : '…') : (on ? 'увімкнено' : 'вимкнено');
+  return '<span id="rcAutoSwitch" style="display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid ' + (on ? '#22a35a' : '#cfd6e0') + ';border-radius:10px;background:' + (on ? '#eafaf0' : '#f6f7f9') + '">'
+    + '<b style="font-size:13px">🤖 Автовнесення: <span id="rcAutoState" style="color:' + (on ? '#1b7a3a' : '#667') + '">' + txt + '</span></b>'
+    + (RCS.on == null ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (RCS.busy ? ' disabled' : '') + ' onclick="rcAutoToggle()">' + (RCS.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
+    + '</span>';
+}
+function rcAutoSwRender(){ var el = document.getElementById('rcAutoSw'); if (el) el.innerHTML = _rcAutoSwitchHtml(); }
+async function rcAutoStatusLoad(){
+  if (!_rcAutoSwitchShow()) return;
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getRcAutoStatus&actorId=' + encodeURIComponent(S.user.id), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка'); RCS.on = !!j.on; RCS.err = ''; }
+  catch(e){ RCS.err = String(e && e.message || e); }
+  rcAutoSwRender();
+}
+async function rcAutoToggle(){
+  if (RCS.busy || RCS.on == null) return; var want = !RCS.on;
+  if (!confirm(want ? 'Увімкнути автовнесення?\nЩоночі після завантаження виписок система сама вноситиме однозначні платежі (усе видно й можна відмінити в «🤖 Автовнесення»).' : 'Вимкнути автовнесення?')) return;
+  RCS.busy = true; rcAutoSwRender();
+  try { var j = await _rcPost({action:'rcAutoSet', actorId:S.user && S.user.id, on:want}); if (!j.ok) throw new Error(j.error || 'помилка');
+    RCS.on = !!j.on; showToast('🤖 Автовнесення ' + (j.on ? 'увімкнено' : 'вимкнено'), 'info', 4000); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  RCS.busy = false; rcAutoSwRender();
+}
 // ═══ v7.644: АВТОВНЕСЕННЯ — після нічного завантаження система вносить лише впевнені 🟢 «авто»; тут — список за 14 днів і скасування.
 var RCA = {busy:false, items:null, err:''};
 async function rcAutoLoad(){
@@ -3217,6 +3245,7 @@ function rcExportExpenses(){
 }
 
 function rcRenderAll(){
+  try { rcAutoSwRender(); } catch(_w){}   // v7.661
   try { rcPendRender(); } catch(_p){}   // v7.656: «Залишилось рознести» — лише на «Надходженнях»
   // v7.75: режим «Витрати» — окремий перегляд (нічого не записується).
   if(RC.mode==='expenses'){
@@ -3502,6 +3531,7 @@ async function rcApply(){
   $('content').classList.remove('hidden');
   try { rcBankInit(); } catch(_b){}   // v7.375
   if (location.hash === '#auto'){ try { rcAutoLoad(); } catch(_a){} }   // v7.644: посилання з ранкового підсумку
+  try { rcAutoStatusLoad(); } catch(_as){}   // v7.661 перемикач автовнесення (CFO id 1)
   if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
     var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); } catch(_e){} });   // v7.657 фільтр за локацією
     rcPendRender();

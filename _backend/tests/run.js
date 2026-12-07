@@ -2399,6 +2399,19 @@ if (src.indexOf('\nfunction rcPendApply(') >= 0){
      all: ['R|G:written', 'R|V:wait', 'R|M:wait'], marta: 1000 + 19000 + 5000, igorDop: 3000, logRefs: ['A', 'B', 'G']});
 }
 
+// ── v7.661: перемикач автовнесення — лише CFO з id 1, пише RC_AUTO_APPLY = on / off ──
+if (src.indexOf('\nfunction rcAutoSet(') >= 0){
+  const props = {}, actors = {1: {role: 'cfo'}, 7: {role: 'cfo'}, 3: {role: 'director'}};
+  const env = {PropertiesService: {getScriptProperties: () => ({getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }})}, Logger: {log(){}},
+    _CURRENT_AUTH: null, _getActor: (id) => actors[id] || null, _roleKey: (r) => r};
+  const F = new Function(...Object.keys(env), ['_bankCfo', '_rcAutoAdmin', 'getRcAutoStatus', 'rcAutoSet'].map(fn).join('\n') + '\nreturn {G:getRcAutoStatus, S:rcAutoSet};')(...Object.values(env));
+  const g0 = F.G({actorId: 1}), d3 = F.S({actorId: 3, on: true}), d7 = F.S({actorId: 7, on: true}), bad = F.S({actorId: 1, on: 'on'});
+  const s1 = F.S({actorId: 1, on: true}), g1 = F.G({actorId: 1}), s2 = F.S({actorId: 1, on: false});
+  check('перемикач автовнесення v7.661', 'стан до — вимкнено; директор і інший CFO — відмова; не булеве — відмова; CFO id 1: on → увімкнено, off → вимкнено',
+    {g0: g0.on, d3: d3.code, d7: d7.code, bad: bad.ok, s1: [s1.on, g1.on, g1.value], s2: [s2.on, props.RC_AUTO_APPLY]},
+    {g0: false, d3: 'PERM_DENIED', d7: 'PERM_DENIED', bad: false, s1: [true, true, 'on'], s2: [false, 'off']});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
