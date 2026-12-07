@@ -2174,11 +2174,11 @@ if (src.indexOf('\nfunction _archiveTabelPrune(') >= 0){
 
 // ── v7.644: автовнесення надходжень ──
 if (src.indexOf('\nfunction _rcAutoPick(') >= 0){
-  const A = new Function('_htmlEsc', '_bankMoney', ['RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_PAGE_URL'].map(varLine).join('\n') + '\n' + ['_rcAutoPick', '_rcBankDaysMissed', '_rcAutoText'].map(fn).join('\n') +
+  const A = new Function('_htmlEsc', '_bankMoney', ['RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_PAGE_URL', 'RC_AUTO_MANUAL_RE'].map(varLine).join('\n') + '\n' + ['_rcAutoPick', '_rcBankDaysMissed', '_rcAutoText'].map(fn).join('\n') +
     '\nreturn {_rcAutoPick, _rcBankDaysMissed, _rcAutoText};')((x) => String(x), (n) => String(Math.round(n)));
   const base = {status: 'auto', candidates: [{childName: 'Коваль Марта', row: 10}], amount: 20000, autoBudget: 20500, existing: 0, ref: 'R1', matchVia: 'payer', date: '01.12.2026', payerRaw: 'Петренко'};
   const rows = [base,
-    Object.assign({}, base, {ref: 'R2', amount: 22000}),                       // 22 000 > 20 500 × 1.1? ні (22 550) → внести
+    Object.assign({}, base, {ref: 'R2', amount: 22000, candidates: [{childName: 'Коваль Ярема', row: 11}]}),   // 22 000 > 20 500 × 1.1? ні (22 550) → внести (v7.658: інша дитина — сума однієї дитини рахується разом)
     Object.assign({}, base, {ref: 'R3', amount: 23000}),                       // > залишку +10% → чекає
     Object.assign({}, base, {ref: 'R4', matchVia: 'amount'}),                  // транзит «за сумою» → чекає
     Object.assign({}, base, {ref: '', amount: 100}),                           // без референсу → чекає
@@ -2310,6 +2310,27 @@ if (src.indexOf('\nfunction _rcPendSplit(') >= 0){
   check('«Залишилось рознести» v7.656', 'внесене (цілим, розбиттям, без референсу) — не показується; мережа окремо; пропущені окремо; сорт за датою',
     {p:r.pending.map(x => x.ref), n:r.network.map(x => x.ref), s:r.skipped.map(x => x.ref + ':' + x.skip.reason)},
     {p:['G','C'], n:['D','E'], s:['F:повернення']});
+}
+
+// ── v7.658: автовнесення — вступний лише вручну, кілька платежів однієї дитини — сума проти залишку ──
+if (src.indexOf('RC_AUTO_MANUAL_RE') >= 0){
+  const F = new Function(varLine('RC_AUTO_BY') + '\n' + varLine('RC_AUTO_KEY') + '\n' + varLine('RC_AUTO_MANUAL_RE') + '\n' + fn('_rcAutoPick') + '\nreturn _rcAutoPick;')();
+  const row = (i, amt, ref) => ({i, status:'auto', amount:amt, ref, candidates:[{row:148, childName:'Тест Лев'}], autoBudget:23850, existing:0, factCol:'BE', month:12, matchVia:'payer'});
+  const r1 = F([row(0, 23850, 'A'), row(1, 5000, 'B')], false, [{purpose:'Оплата за навчання грудень'}, {purpose:'оплата другої частини вступного внеску 5 000 грн'}]);
+  const r2 = F([row(0, 15000, 'A'), row(1, 15000, 'B')], false, [{purpose:'навчання'}, {purpose:'навчання'}]);
+  check('автовнесення v7.658', 'вступний — у «чекають», навчання вноситься; два платежі на ту саму клітинку понад залишок — другий чекає',
+    {r1:r1.items.map(x => x.ref), w1:r1.wait, r2:r2.items.map(x => x.ref), w2:r2.wait}, {r1:['A'], w1:1, r2:['A'], w2:1});
+}
+
+// ── v7.658: ранковий підсумок не губиться; фонові пропозиції — у межах денного ліміту ──
+if (src.indexOf('\nfunction _rcMorningDue(') >= 0){
+  const F = new Function(varLine('RC_AUTO_KEY') + '\n' + varLine('RC_PEND_DAY_MAX_MS') + '\n' + ['_rcMorningDue','_rcPendMayRun'].map(fn).join('\n') + '\nreturn {D:_rcMorningDue, M:_rcPendMayRun};')();
+  check('ранковий підсумок v7.658', '08:00 — так; 07:00 — ні; вже надіслано — ні; черга йде о 08 — чекаємо, о 09 — так; пізно в виконанні — наступний тік; 11:00 — ні',
+    {h8:F.D(8,false,false,true), h7:F.D(7,false,false,true), sent:F.D(8,true,false,true), busy8:F.D(8,false,true,true), busy9:F.D(9,false,true,true), late:F.D(8,false,false,false), h11:F.D(11,false,false,true)},
+    {h8:true, h7:false, sent:false, busy8:false, busy9:true, late:false, h11:false});
+  check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 8 хв на добу і не під час черги автовнесення',
+    {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,8*60000,false), busy:F.M(true,true,0,true)},
+    {ok:true, clean:false, late:false, cap:false, busy:false});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

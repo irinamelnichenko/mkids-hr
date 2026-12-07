@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.658: перевірка перед автовнесенням — ранковий підсумок: позначка «надіслано» лише після успішної відправки (було: ставилась ДО — обрив виконання чи помилка Telegram = підсумку немає до завтра), помилка → TG_Err, повтор до 11:00, не стартує пізніше 2 хв від початку виконання; + рядок про рахунки, що не вклались; пропозиції «Залишилось рознести» — денний ліміт 8 хв (07.12 з'їли 23 хв, квота 92 з 90), не поки йде черга автовнесення, і беруться з прев'ю автовнесення (без повторного прев'ю)
 // v7.657: «З банку» не чекає довше 5 с на запис у «Залишилось рознести» (фронт: список згорнутий, фільтр за локацією, «Внести» відкриває рядок/розбиття нижньої звірки)
 // v7.656: «Залишилось рознести» — реєстр надходжень з 01.12 на Диску (нічне завантаження + «З банку» + «Оновити з банку»), пропозиції у фонових тіках, без внесеного (журнал REF|/розбиття/IBAN+дата+сума), перекази мережі (ЄДРПОУ з «Реквізити_Локацій» + назви) окремо, «Пропустити» з причиною; лічильник у меню; ранковий підсумок — дві цифри й посилання, і при вимкненому автовнесенні
 // v7.655: автовнесення надходжень ВИМКНЕНО (лише RC_AUTO_APPLY=on; недороблена черга теж стоїть); причина вибірковості — рахунок брався в кінці тіку черги, прев'ю великого рахунку (до 2 хв) + внесення виходили за 6 хв, виконання обривалось, решта черги губилась опівночі, виписка черги — у кеші 6 год: тепер файл на Диску, рахунок лише в перші 2 хв виконання, позиція після обробки, до 2 спроб, черга живе 36 год
@@ -10699,7 +10700,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.657', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.658', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16100,7 +16101,7 @@ function tgSlaCheck(e){ var _t = Date.now(); try { return _tgSlaCheck__impl(e); 
 function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTick__impl(e); } finally { _trigAcc('invoiceQueueTick', _t);
   var _t3 = Date.now(); try { _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
-  var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc('пропозиції «Залишилось рознести» (на invoiceQueueTick)', _t5);
+  var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }
@@ -22507,17 +22508,22 @@ var RC_PAGE_URL = 'https://irinamelnichenko.github.io/mkids-hr/reconcile.html#au
 // v7.655 (CFO 07.12.2026): автовнесення ВИМКНЕНО за замовчуванням — працює лише при RC_AUTO_APPLY=on (було: усе, крім «off»)
 function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
 // Чиста функція (тест): що вносимо автоматично. shared — рахунок і навчання, і допів (колонку не визначити однозначно).
-function _rcAutoPick(rows, shared){
-  var items = [], wait = 0, none = 0;
+// v7.658: pays — платежі виписки (призначення): вступний внесок — лише вручну (окрема колонка «Факт вступ»); кілька платежів
+//   на ту саму дитину/клітинку — сума всіх проти залишку (було: кожен окремо — 23 850 + 5 000 вступного при залишку 23 850)
+var RC_AUTO_MANUAL_RE = /вступн|реєстрац|повернен|депозит/i;
+function _rcAutoPick(rows, shared, pays){
+  var items = [], wait = 0, none = 0, used = {};
   (rows || []).forEach(function(x){
     if (!x || x.status === 'dup') return;
     if (x.status === 'none'){ none++; return; }
     if (x.status !== 'auto'){ wait++; return; }
     var c = (x.candidates || [])[0], amt = Number(x.amount) || 0;
     var rem = (x.autoBudget == null) ? null : (Number(x.autoBudget) || 0) - (Number(x.existing) || 0);
-    var ok = !shared && (x.candidates || []).length === 1 && c && c.row >= 0 && !x.noRow && x.matchVia !== 'amount' &&
-             String(x.ref || '').trim() && rem != null && rem > 0 && amt > 0 && amt <= rem * (1 + RC_AUTO_TOL) + 0.005;
+    var pur = String(((pays || [])[x.i] || {}).purpose || ''), ck = c ? c.row + '|' + (x.factCol || '') + '|' + (x.month || '') : '', prev = used[ck] || 0;
+    var ok = !shared && (x.candidates || []).length === 1 && c && c.row >= 0 && !x.noRow && x.matchVia !== 'amount' && !RC_AUTO_MANUAL_RE.test(pur) &&
+             String(x.ref || '').trim() && rem != null && rem > 0 && amt > 0 && prev + amt <= rem * (1 + RC_AUTO_TOL) + 0.005;
     if (!ok){ wait++; return; }
+    used[ck] = prev + amt;
     items.push({childRow:c.row, childName:c.childName, amount:amt, date:x.date, ref:x.ref, payerRaw:x.payerRaw});
   });
   return {items:items, wait:wait, none:none};
@@ -22586,7 +22592,8 @@ function _rcAutoPiggy(){
             if (!raw || !raw.length){ st.failed.push(ib.slice(-4) + ': дані виписки не знайдено'); continue; }
             var pv = reconcilePreview({iban:ib, payments:raw});
             if (!pv.ok){ st.failed.push(ib.slice(-4) + ': ' + pv.error); continue; }
-            var a = accs[ib] || {types:{}}, pk = _rcAutoPick(pv.rows, !!(a.types.studies && a.types.extras));
+            try { _rcPendPropsFromPreview(ib, raw, pv); } catch(_pp){}   // v7.658: пропозиції «Залишилось рознести» — з цього ж прев'ю
+            var a = accs[ib] || {types:{}}, pk = _rcAutoPick(pv.rows, !!(a.types.studies && a.types.extras), raw);
             st.wait += pk.wait; st.none += pk.none;
             if (pk.items.length && (Date.now() - _EXEC_T0) > RC_AUTO_APPLY_MAX_MS){   // v7.655: на внесення не лишилось часу — наступний тік (без зарахування спроби)
               done = false; st.tries[ib]--; st.wait -= pk.wait; st.none -= pk.none; break; }
@@ -22605,11 +22612,21 @@ function _rcAutoPiggy(){
   }
   // підсумок: з 08:00, коли черга пройдена (або з 09:00 — як є); раз на день
   // v7.656: підсумок щодня (і при вимкненому автовнесенні) — дві цифри й посилання на «Залишилось рознести»
-  if (hour >= RC_AUTO_HOUR && P.getProperty('RC_AUTO_SENT') !== day && (!st || st.day !== day || st.pos >= st.queue.length || hour >= RC_AUTO_HOUR + 1)){
-    P.setProperty('RC_AUTO_SENT', day);
-    var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId());
-    if (to) _invSend(to, _rcMorningText(day));
+  if (_rcMorningDue(hour, P.getProperty('RC_AUTO_SENT') === day, !!(st && st.day === day && st.pos < st.queue.length), _rcAutoCanStart(_EXEC_T0, Date.now()))){
+    // v7.658: позначка — лише після успішної відправки; помилка → TG_Err і повтор наступним тіком (до 11:00)
+    var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()), res = null;
+    if (!to){ _tgErr('rc:morning', 'особистий чат CFO не підключено (invoiceCfoLink)'); P.setProperty('RC_AUTO_SENT', day); }
+    else {
+      try { res = _invSend(to, _rcMorningText(day, st && st.day === day ? st : null)); } catch(e2){ res = {ok:false, description:String(e2 && e2.message || e2)}; }
+      if (res && res.ok) P.setProperty('RC_AUTO_SENT', day);
+      else _tgErr('rc:morning', String((res && res.description) || 'не надіслано'));
+    }
   }
+}
+// v7.658: чиста функція (тест) — чи надсилати ранковий підсумок у цьому тіку: з 08:00 до 11:00, ще не надіслано,
+//   черга автовнесення пройдена (або вже 09:00+), і від старту виконання минуло мало часу (інакше обрив лімітом 6 хв)
+function _rcMorningDue(hour, sent, queueBusy, canStart){
+  return hour >= RC_AUTO_HOUR && hour < RC_AUTO_HOUR + 3 && !sent && !!canStart && (!queueBusy || hour >= RC_AUTO_HOUR + 1);
 }
 // Незавантажені рахунки локацій (2+ банківські дні) — з «Банк_Покриття».
 function _rcStaleAccounts(now){
@@ -22819,10 +22836,32 @@ function _rcPendProposeOne(lst){
   } finally { try { lock.releaseLock(); } catch(_r){} }
   return true;
 }
+// v7.658: пропозиції з уже порахованого прев'ю (автовнесення) — ключі за тими ж платежами, без нового reconcilePreview
+function _rcPendPropsFromPreview(ib, pays, pv){
+  if (!pv || !pv.ok) return 0;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return 0;
+  try {
+    var st = _rcPendRead(), n = 0;
+    (pays || []).forEach(function(p, i){
+      var k = _rcPendKey(ib, p); if (!st.items[k]) return;
+      var x = (pv.rows || []).filter(function(r){ return r.i === i; })[0];
+      st.items[k].prop = _rcPendProp(x) || {status:'none', text:'—'}; st.items[k].propAt = Date.now(); n++;
+    });
+    if (n) _rcPendWrite(st);
+    return n;
+  } finally { try { lock.releaseLock(); } catch(_r){} }
+}
 // Фоново (на invoiceQueueTick): пропозиції для нових надходжень — 1 рахунок за тік, лише на початку виконання.
+var RC_PEND_DAY_MAX_MS = 8 * 60000, RC_PEND_TRIG_NAME = 'пропозиції «Залишилось рознести» (на invoiceQueueTick)';
+// v7.658: чиста функція (тест) — чи рахувати пропозиції у фоні: є нові, мало часу від старту, денний ліміт не вичерпано, черга автовнесення не йде
+function _rcPendMayRun(dirty, canStart, usedMs, autoBusy){ return !!dirty && !!canStart && !autoBusy && (Number(usedMs) || 0) < RC_PEND_DAY_MAX_MS; }
+function _rcPendUsedMs(P){
+  try { var o = JSON.parse(P.getProperty('trigstat_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd')) || '{}') || {}; return Number((o[RC_PEND_TRIG_NAME] || {}).ms) || 0; } catch(_e){ return 0; }
+}
 function _rcPendPiggy(){
-  var P = PropertiesService.getScriptProperties();
-  if (P.getProperty('RC_PEND_DIRTY') !== '1' || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
+  var P = PropertiesService.getScriptProperties(), ast = _rcAutoOn() ? _rcAutoLoad() : null;
+  var autoBusy = !!(ast && ast.pos < (ast.queue || []).length && (Date.now() - (ast.at || 0)) < 36 * 3600000);
+  if (!_rcPendMayRun(P.getProperty('RC_PEND_DIRTY') === '1', _rcAutoCanStart(_EXEC_T0, Date.now()), _rcPendUsedMs(P), autoBusy)) return;
   var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
   try { if (!_rcPendProposeOne(_rcPendList())) P.deleteProperty('RC_PEND_DIRTY'); }
   finally { lk.releaseLock(); }
@@ -22878,7 +22917,7 @@ function rcPendRefresh(body){
   return {ok:true, added:add, accounts:n, errors:r.errors || []};
 }
 // Ранковий підсумок (без переліків): внесено автоматично за добу + залишилось рознести
-function _rcMorningText(day){
+function _rcMorningText(day, st){
   var v = _getReconcileLogSheet().getDataRange().getValues(), from = Date.now() - 86400000, n = 0, s = 0;
   for (var r = 1; r < v.length; r++){
     if (String(v[r][1] || '') !== RC_AUTO_BY || String(v[r][14] || '').indexOf('UNDO|') === 0) continue;
@@ -22886,7 +22925,9 @@ function _rcMorningText(day){
   }
   try { CacheService.getScriptCache().remove(RC_PEND_CNT_KEY); } catch(_c){}
   var c = _rcPendCount(), dd = day.split('-').reverse().join('.');
-  return '🤖 <b>Звірка надходжень ' + dd + '</b>\nВнесено автоматично: <b>' + n + '</b> (' + _bankMoney(s) + ' ₴)\nЗалишилось рознести: <b>' + c.n + '</b> (' + _bankMoney(c.sum) + ' ₴)\n\n<a href="' + RC_PEND_URL + '">Відкрити список</a>';
+  var f = (st && st.failed || []).length;   // v7.658: рахунки, що не вклались у час — їх платежі лишились у списку
+  return '🤖 <b>Звірка надходжень ' + dd + '</b>\nВнесено автоматично: <b>' + n + '</b> (' + _bankMoney(s) + ' ₴)\nЗалишилось рознести: <b>' + c.n + '</b> (' + _bankMoney(c.sum) + ' ₴)' +
+    (f ? '\n⚠️ Рахунків не оброблено автоматично: ' + f + ' — їхні платежі в списку' : '') + '\n\n<a href="' + RC_PEND_URL + '">Відкрити список</a>';
 }
 // Запустити ОДИН РАЗ (з редактора або POST bankNightlySetup): нічний прогін о 05:00 (v7.405; було 06:30).
 function setupBankNightly(){
