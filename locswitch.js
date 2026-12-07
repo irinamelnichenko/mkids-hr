@@ -56,3 +56,25 @@
   var n = 0, t = setInterval(function(){ ui(); if (++n > 20) clearInterval(t); }, 1500);
   window.mkidsLocSwitchUi = ui;
 })();
+
+// v7.656: лічильник «Залишилось рознести» біля «💳 Звірка платежів» (лише CFO; кеш у вкладці 3 хв)
+(function(){
+  var URL = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec';
+  function sess(){ try { return JSON.parse(localStorage.getItem('mkids_session') || 'null'); } catch(e){ return null; } }
+  function paint(n){
+    var nav = document.getElementById('navReconcile'); if (!nav) return;
+    var b = document.getElementById('navReconcileBadge');
+    if (!b){ b = document.createElement('span'); b.id = 'navReconcileBadge'; b.title = 'Залишилось рознести';
+      b.style.cssText = 'margin-left:6px;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;line-height:18px;display:inline-block'; nav.appendChild(b); }
+    n = Number(n) || 0; b.textContent = n > 99 ? '99+' : String(n); b.style.display = n > 0 ? 'inline-block' : 'none';
+  }
+  window.mkidsRcBadge = paint;
+  function run(){
+    var s = sess(), u = s && s.user; if (!u || String(u.role || '').toLowerCase() !== 'cfo' || !document.getElementById('navReconcile')) return;
+    try { var c = JSON.parse(sessionStorage.getItem('rc_pend_cnt') || 'null'); if (c && Date.now() - c.at < 180000){ paint(c.n); return; } } catch(e){}
+    fetch(URL + '?action=getRcPendingCount&actorId=' + encodeURIComponent(u.id || '') + (s.token ? '&token=' + encodeURIComponent(s.token) : ''), {redirect:'follow'})
+      .then(function(r){ return r.json(); }).then(function(j){ if (!j || !j.ok) return;
+        try { sessionStorage.setItem('rc_pend_cnt', JSON.stringify({n:j.n, at:Date.now()})); } catch(e){} paint(j.n); }).catch(function(){});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+})();

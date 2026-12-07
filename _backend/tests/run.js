@@ -2290,6 +2290,28 @@ if (src.indexOf('\nfunction _rcAutoCanStart(') >= 0){
     {none: on(null), off: on('off'), on: on('on'), early: A(0, 60000), late: A(0, 130000)}, {none: false, off: false, on: true, early: true, late: false});
 }
 
+// ── v7.656: «Залишилось рознести» — внесене/мережа/пропущене розходяться правильно ──
+if (src.indexOf('\nfunction _rcPendSplit(') >= 0){
+  const F = new Function(varLine('RC_NET_RE') + '\n' + ['_rcPendIso','_rcPendKey','_rcIsNetPay','_rcPendIsApplied','_rcPendSplit'].map(fn).join('\n') + '\nreturn {S:_rcPendSplit, K:_rcPendKey};')();
+  const IB = 'UA00TEST1';
+  const mk = (ref, date, amount, cp, edr, extra) => Object.assign({iban:IB, loc:'Тест', p:{ref, date, amount, counterparty:cp, edrpou:edr, purpose:'x'}}, extra || {});
+  const items = {
+    'R|A': mk('A', '05.12.2026', 1000, 'Транзит', '14360570'),          // уже внесено цілим
+    'R|B': mk('B', '04.12.2026', 2000, 'Транзит', '14360570'),          // уже внесено розбиттям
+    'R|C': mk('C', '06.12.2026', 3000, 'Батьки Тестові', '1111111111'), // чекає
+    'R|D': mk('D', '02.12.2026', 4000, 'СОЛОМЕНКА ТОВ', '37210243'),    // мережа за назвою
+    'R|E': mk('E', '03.12.2026', 5000, 'ФОП Хтось', '2222222222'),      // мережа за ЄДРПОУ з реквізитів
+    'R|F': mk('F', '01.12.2026', 6000, 'Транзит', '14360570'),          // пропущено
+    'R|G': mk('G', '01.12.2026', 7000, 'Транзит', '14360570'),          // чекає (раніше за датою)
+  };
+  const keyN = F.K(IB, {date:'02.12.2026', amount:500, counterparty:'Без реф'});
+  items[keyN] = mk('', '02.12.2026', 500, 'Без реф', '');               // без референсу, внесено (IBAN+дата+сума)
+  const r = F.S(items, {'R|F':{reason:'повернення'}}, {'REF|A':1}, {'REF|B':1}, {[IB + '|02.12.2026|500']:1}, {'2222222222':1});
+  check('«Залишилось рознести» v7.656', 'внесене (цілим, розбиттям, без референсу) — не показується; мережа окремо; пропущені окремо; сорт за датою',
+    {p:r.pending.map(x => x.ref), n:r.network.map(x => x.ref), s:r.skipped.map(x => x.ref + ':' + x.skip.reason)},
+    {p:['G','C'], n:['D','E'], s:['F:повернення']});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.516"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.656"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Звірка платежів</title>
 <link rel="manifest" href="manifest.json">
@@ -573,6 +573,7 @@ select,input{font-family:inherit}
   <div id="errBox" class="err hidden"></div>
 
   <div id="content" class="hidden">
+    <div id="rcPend"></div>
     <div id="rcBanner"></div>
     <div id="rcSummary" class="fc-chips"></div>
     <div class="inv-card">
@@ -1550,6 +1551,7 @@ async function rcFromBank(){
     await rcPreviewAll();
     if (RC.mode === 'expenses') await rcExpLoad();
     else if (RC.mode === 'log') await rcLogLoad();
+    try { if (RCP.data) rcPendLoad(); } catch(_p){}   // v7.656: «З банку» поповнює «Залишилось рознести»
   } catch(e){
     $('rcWrap').innerHTML = '<div class="err">❌ ' + String(e && e.message || e) + '</div>';
   } finally { RC.busy = false; btn.disabled = false; btn.textContent = '🏦 З банку'; }
@@ -2891,8 +2893,8 @@ function rcRenderAuto(){
   var head='<div class="inv-card" style="margin-bottom:10px;font-size:13px">🤖 Щоранку після завантаження виписок система сама вносить лише впевнені збіги 🟢 «авто» '
     +'(дитина й рядок однозначно, сума ≤ залишку до сплати + 10%). «Відмінити» — віднімає суму з «Факту» і звільняє платіж для ручного внесення.</div>';
   head+='<div class="inv-card" style="margin-bottom:10px;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
-    +'<button class="btn btn-primary" onclick="rcPendingSince()">📥 Невнесені надходження з 01.'+('0'+(new Date().getMonth()+1)).slice(-2)+'</button>'
-    +'<span style="color:var(--gray)">виписка всіх локацій з 1-го числа — показуються лише ще не внесені платежі, для ручного рознесення</span></div>';   // v7.655
+    +'<button class="btn btn-primary" onclick="rcSetMode(\'income\');setTimeout(function(){var c=document.getElementById(\'rcPend\');if(c)c.scrollIntoView({behavior:\'smooth\'});},50)">📌 Залишилось рознести</button>'
+    +'<span style="color:var(--gray)">усі ще не внесені надходження з 01.12 — на вкладці «Надходження»</span></div>';   // v7.656
   if(!it.length) return head+'<div class="inv-empty">За 14 днів автовнесень немає.</div>';
   var sum=0; it.forEach(function(x){ if(!x.undone) sum+=x.amount||0; });
   var h='<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Внесено</th><th>Локація</th><th>Дитина</th><th>Сума</th><th>Місяць · клітинка</th><th>Платник · дата</th><th></th></tr></thead><tbody>';
@@ -2924,6 +2926,92 @@ async function rcAutoUndo(key){
   rcAutoLoad();
 }
 
+// ═══ v7.656: «ЗАЛИШИЛОСЬ РОЗНЕСТИ» — надходження з 01.12 на рахунки локацій, ще не внесені ні автоматично, ні вручну.
+//   Перекази між юрособами/ФОПами мережі — у згорнутому «Не платежі батьків»; «Пропустити» — з причиною, назавжди (можна повернути).
+//   «Внести» — звичайне прев'ю звірки саме для цього платежу (усі перевірки й дедуп за референсом — як при ручному внесенні).
+var RCP = {busy:false, data:null, err:'', refreshing:false};
+function _rcpUid(){ return encodeURIComponent((S.user && S.user.id) || ''); }
+async function rcPendLoad(){
+  if (!RCP.data) { RCP.busy = true; rcPendRender(); }
+  try {
+    var r = await fetch(CFG.SCRIPT_URL + '?action=getRcPending&actorId=' + _rcpUid(), {redirect:'follow'});
+    var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка');
+    RCP.data = j; RCP.err = '';
+    try { sessionStorage.setItem('rc_pend_cnt', JSON.stringify({n:j.pending.length, at:Date.now()})); window.mkidsRcBadge && window.mkidsRcBadge(j.pending.length); } catch(_s){}
+  } catch(e){ RCP.err = String(e && e.message || e); }
+  RCP.busy = false; rcPendRender();
+}
+function _rcpDT(ms){ if (!ms) return '—'; var d = new Date(ms), p = function(n){ return n < 10 ? '0' + n : '' + n; }; return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+function _rcpRow(x, kind){
+  var prop = x.prop ? escapeHtml(x.prop.text || '') : '<span style="color:var(--gray)">⏳ рахується…</span>';
+  var k = escapeHtml(x.key).replace(/'/g, "\\'");
+  var act = kind === 'pending'
+    ? '<button class="btn btn-primary btn-xs" onclick="rcPendDo(\'' + k + '\')">Внести</button> <button class="btn btn-secondary btn-xs" onclick="rcPendSkip(\'' + k + '\')">Пропустити</button>'
+    : kind === 'skipped'
+      ? '<div style="font-size:12px;color:var(--gray)">' + escapeHtml((x.skip && x.skip.reason) || '') + '<br>' + escapeHtml(((x.skip && x.skip.by) || '') + ' ' + ((x.skip && x.skip.at) || '')) + '</div><button class="btn btn-secondary btn-xs" onclick="rcPendUnskip(\'' + k + '\')">Повернути</button>'
+      : '<button class="btn btn-secondary btn-xs" onclick="rcPendDo(\'' + k + '\',\'network\')" title="Якщо це все ж платіж батьків">Внести</button>';
+  return '<tr><td style="white-space:nowrap">' + escapeHtml(x.date) + '</td><td>' + escapeHtml(x.loc) + '</td>'
+    + '<td style="text-align:right;white-space:nowrap"><b>' + fmtUah(x.amount) + ' ₴</b></td>'
+    + '<td style="font-size:12px;max-width:180px">' + escapeHtml(x.payer) + '</td>'
+    + '<td style="font-size:12px;max-width:320px">' + escapeHtml(x.purpose) + '</td>'
+    + (kind === 'network' ? '' : '<td style="font-size:12px;max-width:220px">' + prop + '</td>')
+    + '<td style="white-space:nowrap">' + act + '</td></tr>';
+}
+function _rcpTable(list, kind){
+  return '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Локація</th><th>Сума</th><th>Платник</th><th>Призначення</th>'
+    + (kind === 'network' ? '' : '<th>Пропозиція системи</th>') + '<th></th></tr></thead><tbody>' + list.map(function(x){ return _rcpRow(x, kind); }).join('') + '</tbody></table></div>';
+}
+function rcPendRender(){
+  var el = document.getElementById('rcPend'); if (!el) return;
+  if (RC.mode !== 'income' || String((S.user && S.user.role) || '').toLowerCase() !== 'cfo'){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (RCP.busy && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px"><div class="inv-loading">⏳ Залишилось рознести — завантаження…</div></div>'; return; }
+  if (RCP.err && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести: ' + escapeHtml(RCP.err) + ' <button class="btn btn-secondary btn-xs" onclick="rcPendLoad()">ще раз</button></div>'; return; }
+  var d = RCP.data || {pending:[], network:[], skipped:[]}, sum = d.sum || 0, from = String(d.from || '').split('-').reverse().join('.');
+  var h = '<div class="inv-card" id="rcPendCard" style="margin-bottom:14px;border:2px solid #3b82f6">'
+    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">'
+    + '<h3 style="margin:0">📌 Залишилось рознести: ' + d.pending.length + (d.pending.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</h3>'
+    + '<span style="color:var(--gray);font-size:12px">надходження з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (d.calc ? ' · пропозиції рахуються для ' + d.calc : '') + '</span>'
+    + '<button class="btn btn-secondary btn-xs" style="margin-left:auto" ' + (RCP.refreshing ? 'disabled' : '') + ' onclick="rcPendRefresh()">' + (RCP.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>';
+  h += d.pending.length ? _rcpTable(d.pending, 'pending') : '<div class="inv-empty">✅ Усе рознесено.</div>';
+  h += '<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">🏢 Не платежі батьків: ' + d.network.length + (d.network.length ? ' · ' + fmtUah(d.netSum || 0) + ' ₴' : '') + ' <span style="font-weight:400;color:var(--gray);font-size:12px">перекази між юрособами й ФОПами мережі</span></summary>'
+    + (d.network.length ? _rcpTable(d.network, 'network') : '<div class="inv-empty">Немає.</div>') + '</details>';
+  h += '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + d.skipped.length + '</summary>'
+    + (d.skipped.length ? _rcpTable(d.skipped, 'skipped') : '<div class="inv-empty">Немає.</div>') + '</details>';
+  el.innerHTML = h + '</div>';
+}
+async function rcPendDo(key, kind){
+  if (RC.busy) return;
+  var all = RCP.data ? RCP.data.pending.concat(RCP.data.network) : [];
+  var x = all.filter(function(i){ return i.key === key; })[0]; if (!x || !x.p) return;
+  RC.mode = 'income'; RC.onlyPending = false; RC.bankStats = null; RC.bankLoc = '';
+  RC.parsed = [{fileName:'📌 ' + x.loc + ' · ' + x.date + ' · ' + fmtUah(x.amount) + ' ₴', iban:x.iban, payments:[Object.assign({}, x.p, {internal:false})], expenses:[], source:'bank'}];
+  RC.groups = []; rcResetOpexState(); rcResetLogState();
+  var m = Number(String(x.date || '').slice(3, 5)); if (m >= 1 && m <= 12) RC.incomeMonth = m;
+  RC.busy = true;
+  try { await rcPreviewAll(); } finally { RC.busy = false; }
+  var w = document.getElementById('rcWrap'); if (w) w.scrollIntoView({behavior:'smooth', block:'start'});
+}
+async function rcPendSkip(key){
+  var x = (RCP.data && RCP.data.pending || []).filter(function(i){ return i.key === key; })[0]; if (!x) return;
+  var reason = prompt('Пропустити ' + fmtUah(x.amount) + ' ₴ · ' + x.payer + ' (' + x.date + ')?\nКоротка причина:');
+  if (reason == null) return; reason = reason.trim(); if (!reason){ showToast('Вкажіть причину', 'error'); return; }
+  try { var j = await _rcPost({action:'rcPendSkip', actorId:S.user && S.user.id, key:key, reason:reason}); if (!j.ok) throw new Error(j.error || 'помилка'); showToast('Пропущено', 'info', 2500); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  rcPendLoad();
+}
+async function rcPendUnskip(key){
+  try { var j = await _rcPost({action:'rcPendUnskip', actorId:S.user && S.user.id, key:key}); if (!j.ok) throw new Error(j.error || 'помилка'); showToast('Повернуто до списку', 'info', 2500); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  rcPendLoad();
+}
+async function rcPendRefresh(){
+  if (RCP.refreshing) return; RCP.refreshing = true; rcPendRender();
+  try { var j = await _rcPost({action:'rcPendRefresh', actorId:S.user && S.user.id}); if (!j.ok) throw new Error(j.error || 'помилка');
+    showToast('Нових надходжень: ' + j.added + ((j.errors || []).length ? ' · ⚠️ ' + j.errors[0] : ''), (j.errors || []).length ? 'error' : 'info', 6000); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  RCP.refreshing = false; rcPendLoad();
+}
 async function _rcPost(body){
   var r=await fetch(CFG.SCRIPT_URL,{ method:'POST', redirect:'follow',
     headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body) });
@@ -3012,6 +3100,7 @@ function rcExportExpenses(){
 }
 
 function rcRenderAll(){
+  try { rcPendRender(); } catch(_p){}   // v7.656: «Залишилось рознести» — лише на «Надходженнях»
   // v7.75: режим «Витрати» — окремий перегляд (нічого не записується).
   if(RC.mode==='expenses'){
     $('rcSummary').innerHTML='';
@@ -3227,6 +3316,7 @@ async function rcSpApply(g, i){
   showToast(msg.replace(/^\S+\s/, ''), /^❌/.test(msg)?'error':'info', 6000);
   await rcPreviewAll();
   $('rcWrap').insertAdjacentHTML('afterbegin','<div class="inv-card" style="margin-bottom:12px"><b>Результат запису:</b><br>'+escapeHtml(msg)+'</div>');
+  rcPendLoad();   // v7.656
 }
 
 // Збір обраних рядків по групах і запис через reconcileApply.
@@ -3277,6 +3367,7 @@ async function rcApply(){
   // оновлюємо прев'ю (свіжі existing + processedDates), потім показуємо підсумок
   await rcPreviewAll();
   $('rcWrap').insertAdjacentHTML('afterbegin','<div class="inv-card" style="margin-bottom:12px"><b>Результат запису:</b><br>'+msgs.map(escapeHtml).join('<br>')+'</div>');
+  if (W) rcPendLoad();   // v7.656
 }
 
 (async function bootstrap(){
@@ -3295,6 +3386,10 @@ async function rcApply(){
   $('content').classList.remove('hidden');
   try { rcBankInit(); } catch(_b){}   // v7.375
   if (location.hash === '#auto'){ try { rcAutoLoad(); } catch(_a){} }   // v7.644: посилання з ранкового підсумку
+  if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
+    rcPendRender();
+    rcPendLoad().then(function(){ if (location.hash === '#pending'){ var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
+  }
 })();
 </script>
 <script>
