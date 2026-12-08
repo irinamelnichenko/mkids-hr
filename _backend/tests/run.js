@@ -2648,6 +2648,16 @@ if (src.indexOf('function _salaryYearFileId(') >= 0){
   }
 }
 
+// v7.680: повний режим груп «Банк» — відповіді директорів у «Банк_Відгуки»
+if (src.indexOf('\nfunction _bankOnGroupMessage(') >= 0 && /v7\.680/.test(src)){
+  const g = fn('_bankOnGroupMessage');
+  check('банк: повний режим — відповіді у відгуки v7.680', 'не-боржники → _bankOnTestReply (Оплатили/OPEX/перевищення/Фонд ЗП); Боржники — рядок відгуку + коментар як раніше; catQ і перевірка боржників без змін',
+    {other: /String\(rec\[4\]\) !== 'debt'\)\{\s*if \(!_bankThreadOk\(inT, th, \['paid', 'debt', 'opex', 'salary'\]\)\)[^\n]*\n\s*return _bankOnTestReply\(loc, rec, msg, chatId\);/.test(g),
+     debtFb: /BANK_FB_SHEET, BANK_FB_HEADER\)\.appendRow\(\[new Date\(\), loc, tg \? tg\.child : '', who, String\(msg\.text\), '🔴 Боржники', ''\]\)/.test(g),
+     cmt: /BANK_CMT_SHEET, BANK_CMT_HEADER\)\.appendRow/.test(g), catQ: /_catOnAnswer\(loc, rec, msg, chatId\)/.test(g), noIgnore: !/bank-reply-other/.test(g)},
+    {other: true, debtFb: true, cmt: true, catQ: true, noIgnore: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

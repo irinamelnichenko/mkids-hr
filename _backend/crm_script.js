@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.680: групи «Банк» у повному режимі — відповіді директорів теж у «Банк_Відгуки» (зведення CFO о 18:00); Боржники — коментар до дитини як раніше + відгук; 12 груп переведено в повний режим
 // v7.679: групи «Банк» — прибрано шапку «🧪 Тестовий режим. Перевірте список…» з усіх повідомлень (Оплатили, Боржники, OPEX/Ліміти, Фонд ЗП); решта логіки тестового режиму без змін
 // v7.678: Salary 2027 — план замінюється фактом: допи — рядок плану CFO за місяць першого факту очищається; предметники — формула плану → факт; журнал «Salary_План_Журнал»; утримання лютого знято
 // v7.677: Salary 2027 — формули підсумку CFO не змінюються (v7.676 скасовано); нові рядки допів — у діапазон підсумку нижче плану; лютий 2027 при рядку плану не пишеться; salaryRevXlsx
@@ -6020,12 +6021,18 @@ function _bankOnGroupMessage(loc, msg, chatId){
   if (rec && String(rec[4]) === 'debtCheck')   // v7.561: «перевірте список» — відповіді у вечірнє зведення CFO
     return _bankThreadOk(inT, th, ['debt']) ? _bankOnTestReply(String(rec[1]), rec, msg, chatId) : {ok:true, ignored:'bank-topic'};
   if (rec && String(rec[4]) === 'catQ') return _bankThreadOk(inT, th, ['opex']) ? _catOnAnswer(loc, rec, msg, chatId) : {ok:true, ignored:'bank-topic'};   // v7.544: «❓ … — X чи Y?»
-  if (!rec || String(rec[4]) !== 'debt') return {ok:true, ignored:'bank-reply-other'};
+  // v7.680 (CFO 08.12): повний режим — відповіді директорів так само збираються в «Банк_Відгуки» (зведення CFO о 18:00):
+  //   на Оплатили / OPEX / перевищення / Фонд ЗП — як у тестовому режимі; на Боржники — коментар до дитини, як і раніше, + рядок відгуку
+  if (!rec || String(rec[4]) !== 'debt'){
+    if (!_bankThreadOk(inT, th, ['paid', 'debt', 'opex', 'salary'])) return {ok:true, ignored:'bank-topic'};
+    return _bankOnTestReply(loc, rec, msg, chatId);
+  }
   if (!_bankThreadOk(inT, th, ['debt'])) return {ok:true, ignored:'bank-topic'};
   var kids = []; try { kids = JSON.parse(rec[5] || '[]'); } catch(_k){}
   var tg = _bankCommentTarget(kids, msg.text);
-  if (!tg){ _invSend(chatId, 'Не зрозумів, про кого. Почніть із прізвища дитини, напр. «Абраменко: обіцяли до 15-го».', _bankReplyExtra(msg)); return {ok:true, ambiguous:true}; }
   var who = [msg.from && msg.from.first_name, msg.from && msg.from.last_name].filter(Boolean).join(' ') || (msg.from && msg.from.username) || '';
+  _bankSheet(BANK_FB_SHEET, BANK_FB_HEADER).appendRow([new Date(), loc, tg ? tg.child : '', who, String(msg.text), '🔴 Боржники', '']);   // v7.680
+  if (!tg){ _invSend(chatId, 'Не зрозумів, про кого. Почніть із прізвища дитини, напр. «Абраменко: обіцяли до 15-го».', _bankReplyExtra(msg)); return {ok:true, ambiguous:true}; }
   _bankSheet(BANK_CMT_SHEET, BANK_CMT_HEADER).appendRow([new Date(), loc, tg.child, tg.text, who, _bankYM(new Date())]);
   _invSend(chatId, '💬 Збережено для ' + _htmlEsc(tg.child) + '.', _bankReplyExtra(msg));
   return {ok:true, comment:tg.child};
@@ -10950,7 +10957,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.679', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.680', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
