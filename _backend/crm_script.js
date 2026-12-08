@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.679: групи «Банк» — прибрано шапку «🧪 Тестовий режим. Перевірте список…» з усіх повідомлень (Оплатили, Боржники, OPEX/Ліміти, Фонд ЗП); решта логіки тестового режиму без змін
 // v7.678: Salary 2027 — план замінюється фактом: допи — рядок плану CFO за місяць першого факту очищається; предметники — формула плану → факт; журнал «Salary_План_Журнал»; утримання лютого знято
 // v7.677: Salary 2027 — формули підсумку CFO не змінюються (v7.676 скасовано); нові рядки допів — у діапазон підсумку нижче плану; лютий 2027 при рядку плану не пишеться; salaryRevXlsx
 // (скасовано) v7.676: експорт допів — після вставки рядків у «Додаткові заняття» SUM заголовка тягнеться до заголовок+1 (_salaryExtrasSumStart)
@@ -5458,10 +5459,10 @@ function _bankSheet(name, header){
 }
 function _bankLive(loc){ return PropertiesService.getScriptProperties().getProperty('BANK_LIVE_' + loc) === '1'; }
 function _bankMode(loc){ return PropertiesService.getScriptProperties().getProperty('BANK_MODE_' + loc) === 'test' ? 'test' : 'full'; }
-// Тестовий режим: лише дозволені типи, кожне повідомлення — з рядка-позначки.
+// Тестовий режим: лише дозволені типи; v7.679 — без рядка-позначки (BANK_TEST_LINE більше не додається).
 function _bankTestText(mode, type, text){
   if (mode !== 'test') return text;
-  return BANK_TEST_TYPES.indexOf(type) >= 0 ? BANK_TEST_LINE + '\n\n' + text : null;
+  return BANK_TEST_TYPES.indexOf(type) >= 0 ? text : null;   // v7.679 (CFO 08.12): розсилки справжні — без шапки «🧪 Тестовий режим…»
 }
 function _bankSend(loc, text, type, children, key){
   if (!_bankLive(loc)) return {ok:false, description:'група «Банк — ' + loc + '» ще не ввімкнена (bankGroupsGo)'};
@@ -10949,7 +10950,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.678', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.679', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
