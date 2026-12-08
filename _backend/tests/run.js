@@ -2297,6 +2297,31 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
 }
 
+// ── v7.682: фін. дашборд — грудень ≠ річний підсумок; один файл — один раз; аномалії ──
+if (src.indexOf('\nfunction _finAnomalies(') >= 0){
+  const FD = new Function(['FIN_MON_EN', 'FIN_MON_UA', 'FIN_MON_RU'].map(varLine).join('\n') + '\n' + varBlock('FIN_PL_RE') + '\nvar FIN_LOC_EXCLUDE = /управл/i;\n' +
+    ['_finMonthOf', '_finMonthCols', '_finNum', '_finFindRow', '_finParsePL', '_finDedupFiles', '_finMedian', '_finAnomalies'].map(fn).join('\n') + '\nreturn {pl:_finParsePL, dd:_finDedupFiles, an:_finAnomalies};')();
+  // форма PL 2021 (Тичини): Декабрь 21 | Q4 | Итого 12 месяцев (над ним «Факт+Бюджет»)
+  const ru = ['Январь 21','Февраль 21','Март 21','Q1','Апрель 21','Май 21','Июнь 21','Q2','Июль 21','Август 21','Сентябрь 21','Q3','Октябрь 21','Ноябрь 21','Декабрь 21','Q4','Итого 12 месяцев'];
+  const fk = ['Факт','Факт','Факт','Итого','Факт','План','План','Итого','План','План','План','Итого','План','План','План','Итого','Факт+Бюджет'];
+  const rr = (lab, f) => ['', lab].concat(ru.map((m, i) => /^Q|Итого/.test(m) ? 5000000 : f(i)));
+  const P21 = FD.pl([[], rr('Students', () => 40), [], ['', ''].concat(fk), ['', 'PL, UAH'].concat(ru), rr('TOTAL GROSS REVENUES', (i) => 400000 + i), rr('TOTAL EXPENCES', () => 300000), rr('EBITDA', () => 100000)]);
+  // форма PL 2024 (Бровари): Dec 24 | (порожньо, «Итого») | Year 24 (над ним «Факт+Бюджет»)
+  const en = ['Jan 24','Feb 24','Mar 24','','Apr 24','May 24','Jun 24','','Jul 24','Aug 24','Sep 24','','Oct 24','Nov 24','Dec 24','','Year 24'];
+  const fe = ['План','План','План','Итого','План','План','План','Итого','План','План','План','Итого','План','План','План','Итого','Факт+Бюджет'];
+  const re = (lab, f) => ['', lab].concat(en.map((m, i) => (!m || /^Year/.test(m)) ? 10000000 : f(i)));
+  const P24 = FD.pl([[], re('Students', () => 60), [], ['', ''].concat(fe), ['', 'PL, UAH'].concat(en), re('TOTAL GROSS REVENUES', () => 866000), re('TOTAL EXPENCES', () => 680000), re('EBITDA', () => 1)]);
+  const dups = [], files = FD.dd({"Кар'єрна": 'K', "Школа Кар'єрна": 'K', 'Позняки': 'P'}, dups);
+  const mk = (v) => Array.from({length: 12}, (_, i) => [i === 11 ? v : 1000000, 800000, 1, 1, 1, 40]);
+  const an = FD.an({'Тичини': {pl: mk(4608523)}, 'Позняки': {pl: mk(1000000), file: 'A'}, 'Оранж': {pl: mk(1000000), file: 'B'}});
+  check('фін. дашборд v7.682: грудень, дублі файлів, аномалії', 'грудень = колонка грудня (не «Итого 12 месяцев»/«Year»); файл однієї локації — один раз; > 3× медіани і ідентичні цифри → у список',
+    [P21.months[11].rev, P21.months[10].rev, P24.months[11].rev, Object.keys(files).sort(), dups, an.length, /грудень = 4608523/.test(an[0].err), /ідентичні/.test(an[1].err) && an[1].loc],
+    [400014, 400013, 866000, ["Кар'єрна", 'Позняки'], [{loc: "Школа Кар'єрна", id: 'K', same: "Кар'єрна"}], 2, true, 'Оранж']);
+  check('фін. дашборд v7.682: перебудова старого знімка', 'рік версії < 2 перебудовується; піггі дозбирує, поки всі роки не нової версії; разом із тіком < 6 хв',
+    {ver: /var FIN_SNAP_VER = 2;/.test(src), stale: /\(Number\(snap\.years\[y\]\.ver\) \|\| 1\) < FIN_SNAP_VER/.test(src), budget: /_finSnapBuild\(null, 300000 - tickMs\)/.test(src)},
+    {ver: true, stale: true, budget: true});
+}
+
 // ── v7.655: автовнесення — вимкнено за замовчуванням; рахунок береться лише на початку виконання ──
 if (src.indexOf('\nfunction _rcAutoCanStart(') >= 0){
   const A = new Function(varLine('RC_AUTO_START_MAX_MS') + '\n' + fn('_rcAutoCanStart') + '\nreturn _rcAutoCanStart;')();

@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.682: фін. дашборд — грудень більше не бере колонку річного підсумку («Итого 12 месяцев»/«Year», над ними «Факт+Бюджет»); один файл рахується один раз (2026: «Школа Кар'єрна» = файл Кар'єрної); аномалії (> 3× медіани, ідентичні цифри) → «Що не зчиталось»; знімок версії 2 перебудовується сам
 // v7.681: зведення відгуків о 18:00 — заголовок «📝 Відгуки груп «Банк»» (без «тестових»)
 // v7.680: групи «Банк» у повному режимі — відповіді директорів теж у «Банк_Відгуки» (зведення CFO о 18:00); Боржники — коментар до дитини як раніше + відгук; 12 груп переведено в повний режим
 // v7.679: групи «Банк» — прибрано шапку «🧪 Тестовий режим. Перевірте список…» з усіх повідомлень (Оплатили, Боржники, OPEX/Ліміти, Фонд ЗП); решта логіки тестового режиму без змін
@@ -10958,7 +10959,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.681', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.682', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32114,7 +32115,9 @@ function _finMonthCols(v, maxRow){
     for (var c2 = jan; c2 < v[r].length; c2++){
       var m = _finMonthOf(v[r][c2]); if (m < 0 || col[m] != null) continue;
       var cc = c2;
-      if (!/факт/i.test(String(prev[c2] || ''))){ for (var k = c2 + 1; k < Math.min(c2 + 3, v[r].length); k++){ if (/факт/i.test(String(prev[k] || '')) && _finMonthOf(v[r][k]) < 0){ cc = k; break; } } }
+      // v7.682: сусідня «Факт» — лише підколонка ЦЬОГО місяця: мітка рівно «Факт» і порожня клітинка місяця.
+      //   Раніше грудень брав «Итого 12 месяцев» / «Year 24» (над ними «Факт+Бюджет») — річний підсумок замість грудня.
+      if (!/факт/i.test(String(prev[c2] || ''))){ for (var k = c2 + 1; k < Math.min(c2 + 3, v[r].length); k++){ if (/^\s*факт\s*$/i.test(String(prev[k] || '')) && String(v[r][k] == null ? '' : v[r][k]).trim() === ''){ cc = k; break; } } }
       col[m] = cc; n++;
     }
     if (n >= 10) return {row:r, col:col};
@@ -32200,15 +32203,52 @@ function _finLocs2026(){
   }
   return out;
 }
-function _finFilesFor(y){
-  if (Number(y) === 2026) return _finLocs2026();
-  var m = FIN_FILES_HIST[y] || {}, out = {};
-  Object.keys(m).forEach(function(l){ if (m[l] && !FIN_LOC_EXCLUDE.test(l)) out[l] = m[l]; });
+function _finFilesFor(y, dups){
+  var m = Number(y) === 2026 ? _finLocs2026() : (FIN_FILES_HIST[y] || {});
+  return _finDedupFiles(m, dups);
+}
+// v7.682: один файл рахується ОДИН раз (у 2026 «Школа Кар'єрна» в реєстрі = файл Кар'єрної → мережа +1,35 млн).
+//   Лишається локація з найкоротшою назвою (головна), решта — у dups [{loc, id, same}] → «Що не зчиталось».
+function _finDedupFiles(m, dups){
+  var byId = {}, out = {};
+  Object.keys(m || {}).forEach(function(l){ var id = m[l]; if (!id || FIN_LOC_EXCLUDE.test(l)) return; (byId[id] = byId[id] || []).push(l); });
+  Object.keys(byId).forEach(function(id){
+    var ls = byId[id].slice().sort(function(a, b){ return a.length - b.length || (a < b ? -1 : 1); });
+    out[ls[0]] = id;
+    ls.slice(1).forEach(function(l){ if (dups) dups.push({loc:l, id:id, same:ls[0]}); });
+  });
+  return out;
+}
+var FIN_SNAP_VER = 2;   // v7.682: знімки старішої версії перебудовуються (грудень = річний підсумок, дубль Кар'єрної)
+// v7.682: аномалії знімка — місяць > 3× медіани інших місяців (виручка, витрати, надходження) і ідентичні цифри двох локацій
+function _finMedian(a){ var b = a.filter(function(x){ return x != null && x !== 0; }).map(Math.abs).sort(function(p, q){ return p - q; }); if (!b.length) return 0; var h = Math.floor(b.length / 2); return b.length % 2 ? b[h] : (b[h - 1] + b[h]) / 2; }
+function _finAnomalies(locs){
+  var out = [], MN = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
+  var met = [['pl', 0, 'виручка'], ['pl', 1, 'витрати'], ['cf', 0, 'надходження']];
+  Object.keys(locs || {}).forEach(function(l){
+    var L = locs[l];
+    met.forEach(function(mt){
+      var arr = L[mt[0]]; if (!arr) return;
+      var vals = arr.map(function(x){ return x ? x[mt[1]] : null; });
+      vals.forEach(function(x, i){
+        if (x == null || !x) return;
+        var med = _finMedian(vals.filter(function(_, j){ return j !== i; }));
+        if (med && Math.abs(x) > 3 * med) out.push({loc:l, err:'аномалія: ' + mt[2] + ' ' + MN[i] + ' = ' + Math.round(x) + ' (> 3× медіани ' + Math.round(med) + ')'});
+      });
+    });
+  });
+  var ks = Object.keys(locs || {});
+  for (var a = 0; a < ks.length; a++) for (var b = a + 1; b < ks.length; b++){
+    var A = locs[ks[a]], B = locs[ks[b]];
+    if (A.pl && B.pl && A.pl.some(function(x){ return x && x[0]; }) && JSON.stringify(A.pl) === JSON.stringify(B.pl))
+      out.push({loc:ks[b], err:'ідентичні цифри PL з «' + ks[a] + '» (файли ' + (A.file || '') + ' / ' + (B.file || '') + ')'});
+  }
   return out;
 }
 // Один рік: {locs:{loc:{pl:[12], cf:[12], file, miss}}, errors:[...], builtAt}
 function _finBuildYear(y, deadline){
-  var files = _finFilesFor(y), res = {year:y, locs:{}, errors:[], builtAt:new Date().toISOString(), partial:false};
+  var _dups = [], files = _finFilesFor(y, _dups), res = {year:y, locs:{}, errors:[], builtAt:new Date().toISOString(), partial:false, ver:FIN_SNAP_VER};
+  _dups.forEach(function(d){ res.errors.push({loc:d.loc, id:d.id, err:'той самий файл, що й «' + d.same + '» — не рахується двічі'}); });   // v7.682
   Object.keys(files).forEach(function(loc){
     if (deadline && Date.now() > deadline){ res.partial = true; res.errors.push({loc:loc, err:'не встигли (ліміт часу)'}); return; }
     try {
@@ -32228,6 +32268,7 @@ function _finBuildYear(y, deadline){
       res.locs[loc] = L;
     } catch(e){ res.errors.push({loc:loc, id:files[loc], err:String(e && e.message || e)}); }
   });
+  _finAnomalies(res.locs).forEach(function(a){ res.errors.push({loc:a.loc, id:(res.locs[a.loc] || {}).id || '', err:a.err}); });   // v7.682
   return res;
 }
 function _finSnapRead(){
@@ -32242,19 +32283,19 @@ function _finSnapWrite(snap){
   P.setProperty('FIN_SNAP_FILE', f.getId()); return f.getId();
 }
 // Побудова знімка. years — масив років (за замовчуванням: поточний + відсутні). Ліміт ~4,5 хв.
-function _finSnapBuild(years){
-  var t0 = Date.now(), deadline = t0 + 270000, snap = _finSnapRead(), done = [], left = [];
+function _finSnapBuild(years, budgetMs){
+  var t0 = Date.now(), deadline = t0 + Math.min(270000, budgetMs || 270000), snap = _finSnapRead(), done = [], left = [];
   snap.years = snap.years || {};
   var curY = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy'));
   if (!years || !years.length){
-    years = FIN_YEARS.filter(function(y){ return y >= curY || !snap.years[y] || snap.years[y].partial; });
+    years = FIN_YEARS.filter(function(y){ return y >= curY || !snap.years[y] || snap.years[y].partial || (Number(snap.years[y].ver) || 1) < FIN_SNAP_VER; });   // v7.682: + стара версія
     if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M')) === 1 && FIN_YEARS.indexOf(curY - 1) !== -1 && years.indexOf(curY - 1) === -1) years.push(curY - 1);   // січень — дочитати грудень минулого
   }
   years.forEach(function(y){
     if (Date.now() > deadline){ left.push(y); return; }
     snap.years[y] = _finBuildYear(y, deadline); done.push(y);
   });
-  snap.builtAt = new Date().toISOString(); snap.ver = 1;
+  snap.builtAt = new Date().toISOString(); snap.ver = FIN_SNAP_VER;
   _finSnapWrite(snap);
   try { CacheService.getScriptCache().remove('fin_snap'); } catch(_c){}
   return {ok:true, done:done, left:left, ms:Date.now() - t0};
@@ -32264,9 +32305,13 @@ function _finSnapPiggy(tickMs){
   try {
     if (tickMs > 120000) return;
     var P = PropertiesService.getScriptProperties(), day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
-    if (P.getProperty('FIN_SNAP_DAY') === day || !P.getProperty('FIN_SNAP_FILE')) return;
+    if (!P.getProperty('FIN_SNAP_FILE')) return;
+    // v7.682: знімок старої версії — дозбирується на кожному короткому тіку (по кілька років), поки всі роки не стануть FIN_SNAP_VER
+    var stale = P.getProperty('FIN_SNAP_VER_OK') !== String(FIN_SNAP_VER);
+    if (!stale && P.getProperty('FIN_SNAP_DAY') === day) return;
     P.setProperty('FIN_SNAP_DAY', day);
-    var t = Date.now(); _finSnapBuild(); _trigAcc('finDashSnapshot', t);   // рахується в загальну квоту
+    var t = Date.now(), r = _finSnapBuild(null, 300000 - tickMs); _trigAcc('finDashSnapshot', t);   // рахується в загальну квоту; разом із тіком < 6 хв
+    if (stale && r && r.ok && !(r.left || []).length){ var sn = _finSnapRead(); if (FIN_YEARS.every(function(y){ return sn.years && sn.years[y] && (Number(sn.years[y].ver) || 1) >= FIN_SNAP_VER && !sn.years[y].partial; })) P.setProperty('FIN_SNAP_VER_OK', String(FIN_SNAP_VER)); }
   } catch(e){ try { _tgErr('finSnap', e); } catch(_e){} }
 }
 // GET getFinDash — знімок (лише CFO / власник)
