@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.675: salary2027Move — повтори з паузою при 429 (ліміт експорту версій Google), кеш версій 6 год; F не перевірено — пропуск клітинки, C — далі
 // v7.674: salary2027Move — відновлює лише клітинки, записані експортом і не змінені після нього (C = сума журналу; F — значення з першої версії після 01.12); решта — у списку пропусків; Управління теж
 // v7.673: ЗП допів і предметників — у Salary року ЦІЛЬОВОГО місяця (_salaryEntryFor: 2026 — реєстр CONFIG, 2027 — аркуш Salary файлу _27); грудень 2026 більше не пише в січень/лютий Salary 2026; salary2027Move — відновлення Salary 2026 з версії до 01.12 і перезапис грудня у 2027
 // v7.672: автовнесення витрат — 🟢 лише якщо контрагент уже щонайменше двічі вносився в ту саму статтю локації з тим самим розбиттям; заявка без такої історії — у список Інни з пропозицією
@@ -10945,7 +10946,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.674', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.675', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24608,10 +24609,19 @@ function _sal27Revs(ss){
 }
 function _sal27Csv(ss, sh, rev, cache){
   if (cache[rev.id]) return cache[rev.id];
-  var e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=csv&gid=' + sh.getSheetId() + '&revision=' + encodeURIComponent(rev.id),
-    {headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
+  var ck = 'sal27_' + ss.getId().slice(0, 20) + '_' + rev.id, sc = CacheService.getScriptCache(), hit = null;   // v7.675: версія не змінюється — кеш 6 год
+  try { hit = sc.get(ck); } catch(_g){}
+  if (hit){ var csv0 = Utilities.parseCsv(hit); return (cache[rev.id] = {csv:csv0, ix:_sal27RowIndex(csv0.map(function(x){ return x[0]; }), _journalNormName)}); }
+  var e = null;
+  for (var t = 0; t < 6; t++){   // v7.675: 429 — ліміт Google на експорт версій; чекаємо й повторюємо
+    e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=csv&gid=' + sh.getSheetId() + '&revision=' + encodeURIComponent(rev.id),
+      {headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
+    if (e.getResponseCode() !== 429) break;
+    Utilities.sleep(8000 * (t + 1));
+  }
   if (e.getResponseCode() !== 200) throw new Error('export версії HTTP ' + e.getResponseCode());
-  var csv = Utilities.parseCsv(e.getContentText());
+  var txt = e.getContentText(), csv = Utilities.parseCsv(txt);
+  try { if (txt.length < 95000) sc.put(ck, txt, 21600); } catch(_p){}
   return (cache[rev.id] = {csv:csv, ix:_sal27RowIndex(csv.map(function(x){ return x[0]; }), _journalNormName)});
 }
 // Перша версія після 01.12, де клітинка (рядок за назвою, колонка c) заповнена → її значення (бінарний пошук; null — не знайдено)
@@ -24665,7 +24675,7 @@ function salary2027Move(body){
         if (fm[rn][5] || nowF == null || nowF === 0) return;
         if (fb && was(6) === nowF){ skip(cF, 'у найранішій доступній версії вже ' + nowF + ' — невідомо, що було'); return; }
         if (was(6)) { if (was(6) !== nowF) skip(cF, 'до 01.12 було ' + was(6) + ' — експорт тут не писав, змінено вручну'); return; }
-        var fs = _sal27FirstSet(ss, sh, revs.after, cache, nk, it.kind, 6);
+        var fs; try { fs = _sal27FirstSet(ss, sh, revs.after, cache, nk, it.kind, 6); } catch(_fe){ skip(cF, 'не вдалося перевірити версії (' + String(_fe && _fe.message || _fe) + ') — не чіпаю'); return; }
         if (!fs) skip(cF, 'не знайшла версію, де експорт поставив план');
         else if (fs.value !== nowF) skip(cF, 'змінено після експорту: зараз ' + nowF + ', експорт поставив ' + fs.value + ' (' + fs.time.slice(0, 16) + ')');
         else writes.push({row:rn + 1, col:6, cell:cF, now:nowF, to:null, name:it.name});
