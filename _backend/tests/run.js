@@ -2540,13 +2540,14 @@ if (src.indexOf('function _opxClassify(') >= 0){
     L('Позняки', '10.11.2026', 'B2-split-0', '22222222', 1600, 'СНІДАНКИ'), L('Позняки', '10.11.2026', 'B2-split-1', '22222222', 400, 'Персонал'),
     L('Позняки', '04.11.2026', 'C1', '33333333', 4000, '→Salary: Театр'),
     L('Позняки', '05.11.2026', 'D1', '44444444', 300, 'КАНЦТОВАРИ'), L('Позняки', '12.11.2026', 'D2', '44444444', 300, 'ІГРАШКИ'),
-    L('Позняки', '06.11.2026', 'E1', '55555555', 50, '— не вносити —', 'пропущено')];
+    L('Позняки', '06.11.2026', 'E1', '55555555', 50, '— не вносити —', 'пропущено'), L('Позняки', '07.11.2026', 'F1', '12121212', 100, 'Вода')];
   const H = O.hist(log, 0), cats = {'Позняки': ['Вода', 'СНІДАНКИ', 'Персонал', 'КАНЦТОВАРИ', 'ІГРАШКИ', 'КОМУНАЛЬНІ ПОСЛУГИ']};
   const ctx = {hist:H, netEdr:{'43038598':1}, cats, invByRef:{}, invs:[{id:'9', loc:'Позняки', status:'розпізнано', amount:777, edrpou:'66666666', cat:'КОМУНАЛЬНІ ПОСЛУГИ', src:'правило: постачальник (контрагенти)', createdMs:Date.UTC(2026, 11, 1)},
     {id:'10', loc:'Позняки', status:'розпізнано', amount:999, edrpou:'77777777', cat:'КАНЦТОВАРИ', src:'ШІ', createdMs:Date.UTC(2026, 11, 1)}]};
   const X = (o) => O.cls(Object.assign({loc:'Позняки', date:'02.12.2026', ms:Date.UTC(2026, 11, 2), purpose:'оплата за товар', counterparty:'ТОВ Тест'}, o), ctx);
   const r = {
     hist: X({ref:'Z1', edrpou:'11111111', amount:700}),
+    once: X({ref:'Z15', edrpou:'12121212', amount:100}),
     big: X({ref:'Z2', edrpou:'11111111', amount:1500}),
     split: X({ref:'Z3', edrpou:'22222222', amount:3000}),
     sal: X({ref:'Z4', edrpou:'33333333', amount:4000}),
@@ -2562,11 +2563,11 @@ if (src.indexOf('function _opxClassify(') >= 0){
     skip: X({ref:'Z13', edrpou:'55555555', amount:50}),
     exc: X({ref:'Z14', edrpou:'98765432', amount:2000, purpose:'Оплата за екскурсію 4 грудня'}),
   };
-  check('Автовнесення витрат v7.671', 'історія/заявка правила → 🟢 (розбиття як раніше); > 2×, Salary, різні статті, новий, мережа, Метро, податки, ЗП, ШІ-стаття без історії, «не вносити», екскурсія → не авто',
-    [r.hist.status, r.hist.parts, r.big.status, r.split.status, r.split.parts, r.sal.status, r.mixed.status, r.neu.status, r.net.status, r.done.status,
+  check('Автовнесення витрат v7.672', 'історія ≥2 → 🟢; заявка без історії → вручну (заявку видно) (розбиття як раніше); > 2×, Salary, різні статті, новий, мережа, Метро, податки, ЗП, ШІ-стаття без історії, «не вносити», екскурсія → не авто',
+    [r.once.status, r.once.reason, r.once.sug, r.hist.status, r.hist.parts, r.big.status, r.split.status, r.split.parts, r.sal.status, r.mixed.status, r.neu.status, r.net.status, r.done.status,
      r.inv.status, r.inv.invId, r.invAi.status, r.metro.status, r.tax.status, r.zp.status, r.skip.status, r.exc.status],
-    ['auto', [{loc:'Позняки', cat:'Вода', amount:700}], 'manual', 'auto', [{loc:'Позняки', cat:'Персонал', amount:600}, {loc:'Позняки', cat:'СНІДАНКИ', amount:2400}], 'manual', 'manual', 'manual', 'net', 'done',
-     'auto', '9', 'manual', 'manual', 'manual', 'payroll', 'manual', 'manual']);
+    ['manual', 'контрагент вносився лише 1 раз', 'Вода', 'auto', [{loc:'Позняки', cat:'Вода', amount:700}], 'manual', 'auto', [{loc:'Позняки', cat:'Персонал', amount:600}, {loc:'Позняки', cat:'СНІДАНКИ', amount:2400}], 'manual', 'manual', 'manual', 'net', 'done',
+     'manual', '9', 'manual', 'manual', 'manual', 'payroll', 'manual', 'manual']);
   check('Автовнесення витрат: вимкнено за замовчуванням', 'OPX_AUTO_APPLY лише "on"; тік — лише 🟢 від дня ввімкнення; нічне завантаження кладе списання у список',
     {on: /function _opxAutoOn\(\)\{[^\n]*=== 'on'/.test(src), from: /_rcPendIso\(row\.p\.date\) < from\) return/.test(src), night: /r\.opxPend = _opxPendIngest\(r\.groups\)/.test(src),
      tick: /_opxAutoPiggy\(\);/.test(src), admin: /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin/.test(src)},

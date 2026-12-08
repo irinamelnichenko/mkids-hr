@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.672: автовнесення витрат — 🟢 лише якщо контрагент уже щонайменше двічі вносився в ту саму статтю локації з тим самим розбиттям; заявка без такої історії — у список Інни з пропозицією
 // v7.671: автовнесення витрат (OPEX) — як оплати батьків: нічне завантаження кладе списання у «📌 Залишилось рознести — витрати»; 🟢 — той самий контрагент уже вносився в цю статтю локації (OPEX_Витрати_Лог, розбиття як раніше) або заявка з групи рахунків (правило постачальника / підтверджена історією) → opexAddExpenses + заявка «оплачено»; не вносяться перекази мережі, ЗП/Salary, податки, Метро/кухня/пальне, нові контрагенти, суми > 2× звичних; перемикач OPX_AUTO_APPLY (CFO id 1, за замовчуванням вимкнено)
 // v7.670: групи «Банк» — «⏳ очікує оплати» без квитанцій («сплачено» в підписі, PDF банку без постачальника), сум з дати (2,12…), повторних файлів і заявок, оплачених за випискою (OPEX_Витрати_Лог); розсилка 16:00 по локаціях: тригер до 4 хв + invoiceQueueTick до 20:00 (dailySent), як «Боржники»
 // v7.668: розклад додаткових — аркуш «Додаткові_Розклад» (одноразовий імпорт з «Гуртки по локаціях», джерело більше не читаємо); GET getDopSchedule, POST dopScheduleSave (лише CFO, журнал «Додаткові_Розклад_Журнал»); каталоги/відмітки/Payment/Salary не чіпає
@@ -10942,7 +10943,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.671', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.672', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23326,7 +23327,7 @@ function getRcRoster(p){
 //   Не вносяться автоматично: перекази між юрособами/ФОПами мережі, ЗП і все, що йде в Salary (історія «→Salary», театр,
 //   екскурсії), податки, мережеві витрати (Метро, кухня, пальне), нові контрагенти, суми, що відрізняються від звичних > 2×.
 var OPX_AUTO_BY = 'авто (нічна звірка витрат)';
-var OPX_PEND_FROM_DEF = '2026-12-01', OPX_X_RATIO = 2, OPX_INV_DAYS = 45;
+var OPX_PEND_FROM_DEF = '2026-12-01', OPX_X_RATIO = 2, OPX_INV_DAYS = 45, OPX_HIST_MIN = 2;   // v7.672: 🟢 лише після ≥2 однакових внесень
 var OPX_NET_SPEND_RE = /метро\s*кеш|metro\s*cash|\bwog\b|\bокко\b|\bokko\b|socar|укрнафт|авіас|\bbrsm\b|\bshell\b|\bамік\b|\bupg\b|\bупг\b|кухн/i;
 var OPX_NONOPEX_RE = /за\s+дебетування\s+рахунк|обслуг\S*\s+пот\S*\s+рахунк|обсл\.?\s+рахунку|приватбанк|тр\.?\s*рахунок|цільові\s+зарах|ціл-ві\s+зарах|кредит|позик|відсотк|\bвідс\.|погашенн|депозит|зняття\s+готівк|видача\s+готівк|комісі|обслуговування\s+рахунк|еквайр|переказ\s+між\s+власн|власних\s+коштів/i;
 var OPX_PAYROLL_RE = /поповнення\s+зп|зарплатн\S*\s+проєкт|заробітн\S*\s+плат|зарплат|з\/п\b|відпускн|лікарнян/i;
@@ -23421,21 +23422,20 @@ function _opxClassify(x, ctx){
     var med = _opxMedian(hin.map(function(p){ return p.total; }));
     if (!same) why = 'різні статті / розбиття в історії';
     else if (med > 0 && (amt > med * OPX_X_RATIO || amt < med / OPX_X_RATIO)) why = 'сума незвична (звично ~' + Math.round(med) + ')';
+    else if (hin.length < OPX_HIST_MIN) why = 'контрагент вносився лише 1 раз';
     else histParts = _opxSplitBy(sh, amt);
   }
-  // стаття заявки від директора / ШІ — лише якщо її підтверджує історія; правило постачальника чи CFO — і без історії
-  if (invParts && !histParts && !/^(правило|CFO)/i.test(String(inv.src || '')))
-    return R('manual', 'стаття заявки #' + inv.id + ' не підтверджена (' + (inv.src ? String(inv.src).split(':')[0] : 'без джерела') + ')', {invId:inv.id, sug:invParts[0].cat});
-  var parts = invParts || histParts;
+  // v7.672 (CFO): 🟢 — лише за історією (≥2 однакові внесення); заявка лише закривається й має збігатися з історією
+  var parts = histParts;
   if (invParts && histParts && !_opxSameShape(_opxShape({parts:invParts, total:amt}), _opxShape({parts:histParts, total:amt})))
     return R('manual', 'стаття заявки ≠ попередніх внесень', {invId:inv.id, sug:invParts[0].cat});
   if (!parts){
-    var sg = hin.length ? (hin[hin.length - 1].parts[0] || {}).cat : (invParts ? invParts[0].cat : ((ctx.contractors || {})[ck] || {}).category || '');
-    return R('manual', why || (inv ? 'заявка без статті' : 'новий контрагент'), {invId:inv ? inv.id : '', sug:sg || ''});
+    var sg = invParts ? invParts[0].cat : hin.length ? (hin[hin.length - 1].parts[0] || {}).cat : ((ctx.contractors || {})[ck] || {}).category || '';
+    return R('manual', why || (inv && !invParts ? 'заявка без статті' : 'новий контрагент' + (inv ? ' (є заявка #' + inv.id + ')' : '')), {invId:inv ? inv.id : '', sug:sg || ''});
   }
   for (var i = 0; i < parts.length; i++) if (!catOk(parts[i].loc, parts[i].cat) || /^→Salary|не вносити/.test(parts[i].cat))
     return R('manual', 'статті «' + parts[i].cat + '» немає в OPEX ' + parts[i].loc, {sug:parts[i].cat});
-  return R('auto', invParts ? 'заявка #' + inv.id : 'як ' + hin.length + ' попередн' + (hin.length === 1 ? 'є внесення' : 'і внесення'), {parts:parts, invId:inv ? inv.id : '', sug:parts[0].cat});
+  return R('auto', 'як ' + hin.length + ' попередні внесення' + (inv ? ' · заявка #' + inv.id : ''), {parts:parts, invId:inv ? inv.id : '', sug:parts[0].cat});
 }
 // ── сховище «📌 Залишилось рознести — витрати» (файл на Диску; рішення приймаються наживо з журналом) ──
 function _opxAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('OPX_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
