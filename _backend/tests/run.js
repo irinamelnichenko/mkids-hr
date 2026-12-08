@@ -2574,6 +2574,24 @@ if (src.indexOf('function _opxClassify(') >= 0){
     {on: true, from: true, night: true, tick: true, admin: true});
 }
 
+// ── v7.673: ЗП допів і предметників — у Salary року цільового місяця; перенесення грудня з Salary 2026 ──
+if (src.indexOf('function _salaryYearFileId(') >= 0){
+  const Y = new Function('PAY_FILES_BY_YEAR', '_locClosed', '_subLocOf', fn('_salaryYearFileId') + '\nreturn _salaryYearFileId;')(
+    {2027: {'Осокорки': 'OSO27', "Кар'єрна": 'KAR27'}}, (l) => l === 'Борщагівка', (l) => l === "Школа Кар'єрна" ? {host:"Кар'єрна"} : null);
+  const S = new Function([fn('_sal27Num'), fn('_sal27RowIndex'), fn('_sal27Pick'), 'return {num:_sal27Num, ix:_sal27RowIndex, pick:_sal27Pick};'].join('\n'))();
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  const ix = S.ix(['', 'Логопед', 'Додаткові заняття', 'Логопед', 'm.Gym', 'Арт', 'Арт'], norm);
+  check('Salary 2027 v7.673', 'файл року: садок/під-локація → файл _27, немає/закрита → порожньо; CSV-числа; рядок за назвою з урахуванням розділу',
+    [Y('Осокорки', 2027), Y("Школа Кар'єрна", 2027), Y('Тичини', 2027), Y('Борщагівка', 2027),
+     S.num('  6 900 '), S.num('  -   '), S.num(''), S.num(500), S.num('1 250,5'),
+     S.pick(ix, 'логопед', 'salary'), S.pick(ix, 'логопед', 'predmetnyky'), S.pick(ix, 'm.gym', 'salary'), S.pick(ix, 'театр', 'salary'), S.pick(ix, 'арт', 'salary')],
+    ['OSO27', 'KAR27', '', '', 6900, null, null, 500, 1250.5, 3, 1, 4, -1, -2]);
+  check('Salary 2027: експорти за роком цілі', 'допи, предметники й старий експорт предметників відкривають Salary через _salaryEntryFor(рік цільового місяця)',
+    {dop: /_salaryEntryFor\(loc, nextM\.year\);   \/\/ v7\.673/.test(src), pred: /_salaryEntryFor\(loc, _nextMonth\(month, year\)\.year\)/.test(src),
+     legacy: /3\. Salary-файл локації \(v7\.673[\s\S]{0,80}_salaryEntryFor\(loc, nextM\.year\)/.test(src), route: /'salary2027Move'\)\s+result = salary2027Move/.test(src)},
+    {dop: true, pred: true, legacy: true, route: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

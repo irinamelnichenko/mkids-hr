@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.673: ЗП допів і предметників — у Salary року ЦІЛЬОВОГО місяця (_salaryEntryFor: 2026 — реєстр CONFIG, 2027 — аркуш Salary файлу _27); грудень 2026 більше не пише в січень/лютий Salary 2026; salary2027Move — відновлення Salary 2026 з версії до 01.12 і перезапис грудня у 2027
 // v7.672: автовнесення витрат — 🟢 лише якщо контрагент уже щонайменше двічі вносився в ту саму статтю локації з тим самим розбиттям; заявка без такої історії — у список Інни з пропозицією
 // v7.671: автовнесення витрат (OPEX) — як оплати батьків: нічне завантаження кладе списання у «📌 Залишилось рознести — витрати»; 🟢 — той самий контрагент уже вносився в цю статтю локації (OPEX_Витрати_Лог, розбиття як раніше) або заявка з групи рахунків (правило постачальника / підтверджена історією) → opexAddExpenses + заявка «оплачено»; не вносяться перекази мережі, ЗП/Salary, податки, Метро/кухня/пальне, нові контрагенти, суми > 2× звичних; перемикач OPX_AUTO_APPLY (CFO id 1, за замовчуванням вимкнено)
 // v7.670: групи «Банк» — «⏳ очікує оплати» без квитанцій («сплачено» в підписі, PDF банку без постачальника), сум з дати (2,12…), повторних файлів і заявок, оплачених за випискою (OPEX_Витрати_Лог); розсилка 16:00 по локаціях: тригер до 4 хв + invoiceQueueTick до 20:00 (dailySent), як «Боржники»
@@ -10943,7 +10944,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.672', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.673', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11441,6 +11442,7 @@ function doPost(e) {
     else if (body.action === 'clearAllPredmetnykyLessons')  result = clearAllPredmetnykyLessons(Number(body.actorId || 0), body.location || body.loc || '', body); // v7.149 +confirm
     else if (body.action === 'importPredmetnykyLessons')    result = importPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 імпорт уроків
     else if (body.action === 'repairPredmetnykyLessons')    result = repairPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 дедуп + перенумерація
+    else if (body.action === 'salary2027Move')              result = salary2027Move(body || {});      // v7.673 грудень → Salary 2027 (CFO)
     else if (body.action === 'exportPredmetnykyToSalary')   result = exportPredmetnykyToSalary(body || {});
     else if (body.action === 'purgeAutoDraftCards')         result = purgeAutoDraftCards(body || {});  // v7.209
     else if (body.action === 'savePredLocNorms')       result = savePredLocNorms(body || {});         // v7.236 норми локації (dryRun за замовч.)
@@ -24536,6 +24538,120 @@ function _salaryIsSubtotalRow(name) {
   return false;
 }
 
+// v7.673: Salary-файл за роком ЦІЛЬОВОГО місяця. PAY_BASE_YEAR — реєстр CONFIG «Salary»; інший рік — аркуш «Salary» у файлі
+//   того року (PAY_FILES_BY_YEAR — ті самі файли _27, що й Payment; Управління — теж, як для експорту допів, v7.639).
+//   Було: експорт відміток грудня (ЗП у бюджет січня) писав у січень файлу 2026 — від 01.12.2026.
+function _salaryEntryFor(loc, year){
+  var reg = _salaryGetRegistry(); if (!reg.ok) return reg;
+  var entry = null;
+  for (var j = 0; j < reg.rows.length; j++){ if (reg.rows[j].loc === loc){ entry = reg.rows[j]; break; } }
+  if (!entry) return {ok:false, error:'Локація "' + loc + '" не знайдена у Salary-реєстрі'};
+  var y = Number(year) || PAY_BASE_YEAR;
+  if (y === PAY_BASE_YEAR) return {ok:true, entry:entry, year:y};
+  var id = _salaryYearFileId(loc, y);
+  if (!id) return {ok:false, code:'NO_YEAR_FILE', error:'Salary ' + y + ': файлу для «' + loc + '» немає (PAY_FILES_BY_YEAR)'};
+  return {ok:true, year:y, entry:{typ:entry.typ, loc:entry.loc, sheetId:id, listName:'Salary', virtual:entry.virtual}};
+}
+// Чиста частина (тест): id файлу року для локації (під-локація — файл хоста; закрита — немає)
+function _salaryYearFileId(loc, y){
+  if (_locClosed(loc)) return '';
+  var sub = _subLocOf(loc), host = sub ? sub.host : loc, map = PAY_FILES_BY_YEAR[Number(y)];
+  return (map && map[host]) || '';
+}
+// ═══ v7.673: ПЕРЕНЕСЕННЯ «грудень → січень» З SALARY 2026 У SALARY 2027 ═════════════════════════════════════════════════
+// До v7.673 експорт ЗП допів і предметників за грудень 2026 (ціль — бюджет січня 2027) писав у Salary 2026: бюджет січня (кол. C)
+//   перезаписувався сумою грудня, порожній бюджет лютого (кол. F) отримував план. Журнал «Експорт_Журнал» має ці записи з роком 2027.
+// POST {action:'salary2027Move', dryRun:true|false, locs?:[…], withUpr?:false} (CFO):
+//   1) Salary 2026: кол. C і F цих рядків → значення з версії файлу до 01.12.2026 (за назвою рядка; рядка не було — порожньо).
+//      Формули не чіпаються (експорт їх і не змінював). Рядки, додані експортом, лишаються порожніми (не видаляються).
+//   2) Журнал: рік цих записів → «2027 (у Salary 2026, v7.673)» — щоб експорт писав у 2027 з нуля, як перший раз.
+//   3) Експорт грудня (допи + предметники) вже у Salary 2027.  Управління — лише з withUpr:true.
+var SAL27_MOVE_BEFORE = '2026-11-30T22:00:00Z';   // 01.12.2026 00:00 Київ
+// Чиста (тест): значення клітинки / CSV → число або null (порожньо, «-»)
+function _sal27Num(v){
+  if (v === '' || v == null) return null;
+  if (typeof v === 'number') return v;
+  var s = String(v).replace(/[\s ]/g, '').replace(',', '.');
+  if (!s || /^-+$/.test(s)) return null;
+  var n = Number(s); return isFinite(n) ? n : null;
+}
+// Чиста (тест): індекс рядків за нормалізованою назвою; dop — рядок заголовка «Додаткові заняття»
+function _sal27RowIndex(colA, norm){
+  var by = {}, dop = -1;
+  colA.forEach(function(v, i){ var t = String(v == null ? '' : v).trim(); if (/^додаткові\s+заняття$/i.test(t) && dop < 0) dop = i; var k = norm(t); if (k) (by[k] = by[k] || []).push(i); });
+  return {by:by, dop:dop};
+}
+// Чиста (тест): рядок для запису журналу; -1 — немає, -2 — неоднозначно (допи — нижче «Додаткові заняття», предметники — вище)
+function _sal27Pick(ix, nk, kind){
+  var a = ix.by[nk] || []; if (a.length <= 1) return a.length ? a[0] : -1;
+  var f = a.filter(function(i){ return kind === 'salary' ? (ix.dop >= 0 && i > ix.dop) : (ix.dop < 0 || i < ix.dop); });
+  return f.length === 1 ? f[0] : -2;
+}
+function _sal27RevCsv(ss, sh){
+  var tok = ScriptApp.getOAuthToken(), id = ss.getId(), pt = '', best = null;
+  do {
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=200&fields=nextPageToken,revisions(id,modifiedTime)' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''),
+      {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+    if (r.getResponseCode() !== 200) throw new Error('Drive revisions HTTP ' + r.getResponseCode());
+    var j = JSON.parse(r.getContentText()); pt = j.nextPageToken || '';
+    (j.revisions || []).forEach(function(x){ if (String(x.modifiedTime) < SAL27_MOVE_BEFORE && (!best || String(x.modifiedTime) > best.time)) best = {id:x.id, time:String(x.modifiedTime)}; });
+  } while (pt);
+  if (!best) throw new Error('немає версії файлу до 01.12.2026');
+  var e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=csv&gid=' + sh.getSheetId() + '&revision=' + encodeURIComponent(best.id),
+    {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+  if (e.getResponseCode() !== 200) throw new Error('export версії HTTP ' + e.getResponseCode());
+  return {rev:best, csv:Utilities.parseCsv(e.getContentText())};
+}
+function salary2027Move(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var dry = body.dryRun !== false, only = (body.locs || []).map(String), out = {ok:true, dryRun:dry, locs:[]};
+  var jsh = _getExportJournalSheet(), jv = jsh.getDataRange().getValues(), byLoc = {};
+  for (var r = 1; r < jv.length; r++){
+    var k = trim(String(jv[r][1])); if (k !== 'salary' && k !== 'predmetnyky') continue;
+    if (Number(jv[r][3]) !== 2027 || Number(jv[r][4]) !== 1) continue;
+    var loc = trim(String(jv[r][0])); if (only.length && only.indexOf(loc) < 0) continue;
+    (byLoc[loc] = byLoc[loc] || []).push({jr:r + 1, kind:k, name:String(jv[r][2]), sum:Number(jv[r][5]) || 0});
+  }
+  var reg = _salaryGetRegistry(), typOf = {}; (reg.rows || []).forEach(function(e){ typOf[e.loc] = e.typ; });
+  Object.keys(byLoc).forEach(function(loc){
+    var L = {loc:loc, items:[], restored:0, journal:0, export:null};
+    out.locs.push(L);
+    if (/управл/i.test(typOf[loc] || '') && !body.withUpr){ L.skipped = 'Управління — лише з withUpr:true'; return; }
+    try {
+      var se = _salaryEntryFor(loc, 2026); if (!se.ok) throw new Error(se.error);
+      var ss = SpreadsheetApp.openById(se.entry.sheetId), sh = ss.getSheetByName(se.entry.listName); if (!sh) throw new Error('аркуш Salary 2026 не знайдено');
+      var n = Math.max(sh.getLastRow(), 1), cur = sh.getRange(1, 1, n, 6).getValues(), fm = sh.getRange(1, 1, n, 6).getFormulas();
+      var rv = _sal27RevCsv(ss, sh); L.revision = rv.rev.time;
+      var ixNow = _sal27RowIndex(cur.map(function(x){ return x[0]; }), _journalNormName), ixOld = _sal27RowIndex(rv.csv.map(function(x){ return x[0]; }), _journalNormName);
+      byLoc[loc].forEach(function(it){
+        var nk = _journalNormName(it.name), rn = _sal27Pick(ixNow, nk, it.kind), ro = _sal27Pick(ixOld, nk, it.kind);
+        var o = {kind:it.kind, name:it.name, sum:it.sum, row:rn >= 0 ? rn + 1 : null, cells:[]};
+        L.items.push(o);
+        if (rn < 0){ o.note = rn === -2 ? 'рядків з такою назвою кілька — не чіпаю' : 'рядка немає в Salary 2026'; return; }
+        if (ro === -2){ o.note = 'у версії до 01.12 рядків кілька — не чіпаю'; return; }
+        [[3, 'C (бюджет січня)'], [6, 'F (бюджет лютого)']].forEach(function(cc){
+          var c = cc[0]; if (fm[rn][c - 1]) return;
+          var now = _sal27Num(cur[rn][c - 1]), was = ro >= 0 ? _sal27Num((rv.csv[ro] || [])[c - 1]) : null;
+          if ((now || 0) === (was || 0)) return;
+          o.cells.push({cell:String.fromCharCode(64 + c) + (rn + 1), what:cc[1], now:now, restore:was});
+          if (!dry) sh.getRange(rn + 1, c).setValue(was == null ? '' : was);
+          L.restored++;
+        });
+        if (ro < 0) o.note = 'рядка не було до 01.12 (додав експорт) — лишається порожнім';
+      });
+      if (!dry){
+        byLoc[loc].forEach(function(it){ jsh.getRange(it.jr, 4).setValue('2027 (у Salary 2026, v7.673)'); L.journal++; });
+        SpreadsheetApp.flush();
+        try { _salaryBump(loc); } catch(_b){}
+        var d = exportToSalaryExtras({loc:loc, month:12, year:2026}), p = exportPredmetnykyToSalary({loc:loc, month:12, year:2026});
+        L.export = {dop:{ok:!!(d && d.ok), cells:(d && d.cellsWritten) || 0, rows:(d && d.rowsAdded) || 0, error:(d && d.ok) ? '' : String((d && (d.error || d.code)) || '')},
+                    pred:{ok:!!(p && p.ok), cells:(p && p.cellsWritten) || 0, error:(p && p.ok) ? '' : String((p && (p.error || p.code)) || '')}};
+      }
+    } catch(e){ L.error = String(e && e.message || e); }
+  });
+  return out;
+}
 function _salaryGetRegistry() {
   var configSS = SpreadsheetApp.openById(CONFIG_SHEET_ID);
   var regSheet = configSS.getSheetByName('Salary');
@@ -34407,13 +34523,9 @@ function _exportToSalaryExtrasCore(params){
     Logger.log('[exportToSalaryExtras] factByActivity (ЗП по заняттях): %s', JSON.stringify(factByActivity));
 
     // === 3. Відкриваємо Salary файл локації ===
-    var reg = _salaryGetRegistry();
-    if (!reg.ok) return reg;
-    var entry = null;
-    for (var j = 0; j < reg.rows.length; j++){
-      if (reg.rows[j].loc === loc){ entry = reg.rows[j]; break; }
-    }
-    if (!entry) return {ok: false, error: 'Локація "' + loc + '" не знайдена у Salary-реєстрі'};
+    var _se = _salaryEntryFor(loc, nextM.year);   // v7.673: файл року ЦІЛЬОВОГО місяця (грудень → Salary 2027)
+    if (!_se.ok) return _se;
+    var entry = _se.entry;
 
     var locSS = SpreadsheetApp.openById(entry.sheetId);
     var sheet = locSS.getSheetByName(entry.listName);
@@ -41416,14 +41528,10 @@ function exportPredmetnyToSalary(params){
       lessonsBySubj[rec.subjectId][rec.group + '|' + rec.date] = true;
     }
 
-    // 3. Salary-файл локації.
-    var reg = _salaryGetRegistry();
-    if (!reg.ok) return reg;
-    var entry = null;
-    for (var j = 0; j < reg.rows.length; j++){
-      if (reg.rows[j].loc === loc){ entry = reg.rows[j]; break; }
-    }
-    if (!entry) return {ok: false, error: 'Локація "' + loc + '" не знайдена у Salary-реєстрі'};
+    // 3. Salary-файл локації (v7.673: року цільового місяця).
+    var _se = _salaryEntryFor(loc, nextM.year);
+    if (!_se.ok) return _se;
+    var entry = _se.entry;
     var locSS = SpreadsheetApp.openById(entry.sheetId);
     var sheet = locSS.getSheetByName(entry.listName);
     if (!sheet) return {ok: false, error: 'Salary sheet "' + entry.listName + '" не знайдено'};
@@ -46222,13 +46330,9 @@ function exportPredmetnykyToSalary(params){
     var predSplitsMap = _loadPredSplitsMap(loc, predDateFrom, predDateTo);
 
     // 3. Salary registry → файл локації
-    var reg = _salaryGetRegistry();
-    if (!reg.ok) return reg;
-    var entry = null;
-    for (var j = 0; j < reg.rows.length; j++){
-      if (reg.rows[j].loc === loc){ entry = reg.rows[j]; break; }
-    }
-    if (!entry) return {ok:false, error:'Локація "' + loc + '" не знайдена у Salary-реєстрі'};
+    var _se = _salaryEntryFor(loc, _nextMonth(month, year).year);   // v7.673: файл року ЦІЛЬОВОГО місяця (грудень → Salary 2027)
+    if (!_se.ok) return _se;
+    var entry = _se.entry;
     var locSS = SpreadsheetApp.openById(entry.sheetId);
     var sheet = locSS.getSheetByName(entry.listName);
     if (!sheet) return {ok:false, error:'Salary sheet "' + entry.listName + '" не знайдено'};
