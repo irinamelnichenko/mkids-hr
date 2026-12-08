@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
-// v7.676: експорт допів — після вставки рядків у «Додаткові заняття» SUM заголовка тягнеться до заголовок+1 (_salaryExtrasSumStart)
+// v7.677: Salary 2027 — формули підсумку CFO не змінюються (v7.676 скасовано); нові рядки допів — у діапазон підсумку нижче плану; лютий 2027 при рядку плану не пишеться; salaryRevXlsx
+// (скасовано) v7.676: експорт допів — після вставки рядків у «Додаткові заняття» SUM заголовка тягнеться до заголовок+1 (_salaryExtrasSumStart)
 // v7.675: salary2027Move — повтори з паузою при 429 (ліміт експорту версій Google), кеш версій 6 год; F не перевірено — пропуск клітинки, C — далі
 // v7.674: salary2027Move — відновлює лише клітинки, записані експортом і не змінені після нього (C = сума журналу; F — значення з першої версії після 01.12); решта — у списку пропусків; Управління теж
 // v7.673: ЗП допів і предметників — у Salary року ЦІЛЬОВОГО місяця (_salaryEntryFor: 2026 — реєстр CONFIG, 2027 — аркуш Salary файлу _27); грудень 2026 більше не пише в січень/лютий Salary 2026; salary2027Move — відновлення Salary 2026 з версії до 01.12 і перезапис грудня у 2027
@@ -10947,7 +10948,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.676', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.677', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11445,6 +11446,7 @@ function doPost(e) {
     else if (body.action === 'clearAllPredmetnykyLessons')  result = clearAllPredmetnykyLessons(Number(body.actorId || 0), body.location || body.loc || '', body); // v7.149 +confirm
     else if (body.action === 'importPredmetnykyLessons')    result = importPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 імпорт уроків
     else if (body.action === 'repairPredmetnykyLessons')    result = repairPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 дедуп + перенумерація
+    else if (body.action === 'salaryRevXlsx')               result = salaryRevXlsx(body || {});       // v7.677 формули з версії (CFO)
     else if (body.action === 'salary2027Move')              result = salary2027Move(body || {});      // v7.673 грудень → Salary 2027 (CFO)
     else if (body.action === 'exportPredmetnykyToSalary')   result = exportPredmetnykyToSalary(body || {});
     else if (body.action === 'purgeAutoDraftCards')         result = purgeAutoDraftCards(body || {});  // v7.209
@@ -34463,16 +34465,49 @@ function _salaryPlanMonth(nextM){
 }
 
 function exportToSalaryExtras(params){ return _dopExpLocked(params, _exportToSalaryExtrasCore); }   // v7.563
-// v7.676: прості =SUM(Xa:Xb) у рядку заголовка «Додаткові заняття», що починаються НИЖЧЕ за заголовок+1, — тягнемо початок до заголовок+1.
-//   Між заголовком і старим початком лежать лише рядки секції (вставлені експортом), тож підсумок їх і має охоплювати.
-function _salaryExtrasSumStart(sheet, hdr){
-  var lc = Math.min(sheet.getLastColumn(), 60), F = sheet.getRange(hdr, 1, 1, lc).getFormulas()[0], fixed = 0;
-  for (var c = 1; c < lc; c++){
-    var m = /^=SUM\(\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$/i.exec(String(F[c] || '').replace(/\s+/g, ''));
-    if (!m || m[1] !== m[3] || Number(m[2]) <= hdr + 1 || Number(m[2]) > Number(m[4])) continue;
-    sheet.getRange(hdr, c + 1).setFormula('=SUM(' + m[1] + (hdr + 1) + ':' + m[1] + m[4] + ')'); fixed++;
+// v7.677 (CFO 08.12): ФОРМУЛИ ПІДСУМКУ CFO НЕ ЗМІНЮЮТЬСЯ. Діапазон =SUM(Ca:Cb) заголовка «Додаткові заняття» і рядок плану CFO
+//   (бюджетна клітинка з формулою, що посилається на CF!). Нові рядки занять у Salary 2027 — ВСЕРЕДИНУ діапазону, нижче плану:
+//   спершу порожні рядки діапазону після останнього заповненого, а коли їх нема — вставка перед останнім рядком діапазону
+//   (Sheets сам розширює діапазон, рядок усередині). Лютий 2027 (кол. F) там, де є рядок плану, експорт не пише — до рішення CFO.
+function _salaryExtrasSpan(sheet, hdr, lastCol){
+  var f = String(sheet.getRange(hdr, 3).getFormula() || '').replace(/\s+/g, '');
+  var m = /^=SUM\(\$?C\$?(\d+):\$?C\$?(\d+)\)$/i.exec(f);
+  if (!m) return null;
+  var a = Number(m[1]), b = Number(m[2]); if (!(a > hdr && b >= a)) return null;
+  var n = b - hdr, F = sheet.getRange(hdr + 1, 1, n, lastCol).getFormulas(), V = sheet.getRange(hdr + 1, 1, n, lastCol).getValues();
+  var plan = 0, used = 0;
+  for (var i = 0; i < n; i++){
+    var r = hdr + 1 + i, any = false;
+    for (var c = 0; c < lastCol; c++){
+      if (F[i][c] || String(V[i][c]).trim() !== '') any = true;
+      if (!plan && c >= 2 && (c - 2) % 3 === 0 && /CF!/i.test(String(F[i][c] || ''))) plan = r;
+    }
+    if (any && r >= a) used = r;
   }
-  return fixed;
+  var empty = [];
+  for (var r2 = Math.max(used + 1, a); r2 <= b; r2++) empty.push(r2);
+  return {start:a, end:b, planRow:plan, lastUsed:used, empty:empty};
+}
+function _salaryHoldFeb27(span, year, col){ return !!(span && span.planRow && Number(year) === 2027 && col === _salaryBudgetCol(2)); }
+// v7.677: формули рядків аркуша з версії файлу (xlsx-експорт версії Drive) — для повернення формул CFO. POST salaryRevXlsx {fileId, revision} (CFO) → base64.
+function salaryRevXlsx(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var id = String(body.fileId || ''), rev = String(body.revision || '');
+  if (!id) return {ok:false, error:'fileId'};
+  var tok = ScriptApp.getOAuthToken();
+  if (!rev){
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=200&fields=revisions(id,modifiedTime)', {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+    return {ok:r.getResponseCode() === 200, revisions:r.getResponseCode() === 200 ? JSON.parse(r.getContentText()).revisions : [], code:r.getResponseCode()};
+  }
+  var e = null;
+  for (var t = 0; t < 5; t++){
+    e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx&revision=' + encodeURIComponent(rev), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+    if (e.getResponseCode() !== 429) break;
+    Utilities.sleep(8000 * (t + 1));
+  }
+  if (e.getResponseCode() !== 200) return {ok:false, error:'export HTTP ' + e.getResponseCode()};
+  return {ok:true, fileId:id, revision:rev, b64:Utilities.base64Encode(e.getBlob().getBytes())};
 }
 function _exportToSalaryExtrasCore(params){
   try {
@@ -34651,6 +34686,13 @@ function _exportToSalaryExtrasCore(params){
       });
     }
     Logger.log('[exportToSalaryExtras] actRowByLname (тільки extras-секція): %s', JSON.stringify(actRowByLname));
+    // v7.677: діапазон підсумку CFO і рядок плану (лише файли не базового року — Salary 2027)
+    var _xSpan = (_extrasHdr && Number(nextM.year) !== PAY_BASE_YEAR) ? _salaryExtrasSpan(sheet, _extrasHdr, lastCol) : null;
+    if (_salaryHoldFeb27(_xSpan, nextM.year, budgetCol)){
+      Logger.log('[exportToSalaryExtras] %s: лютий 2027 — рядок плану CFO, не пишемо (v7.677)', loc);
+      return {ok:true, held:true, loc:loc, dryRun:dryRun, cellsWritten:0, rowsAdded:0, updated:0, totalFact:0,
+              message:'Лютий 2027: у «Додаткових» є рядок плану CFO — експорт не пише до рішення CFO (v7.677)'};
+    }
     var _salaryFoldedRowMap = {};
     Object.keys(actRowByLname).forEach(function(k){
       var ff = _salaryFold2(k);
@@ -34678,6 +34720,7 @@ function _exportToSalaryExtrasCore(params){
     var p7queue = [];                                     // v7.305 (1)
     var planM = planNext ? _salaryPlanMonth(nextM) : null;   // v7.305 (3)
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
+    if (planCol && _salaryHoldFeb27(_xSpan, planM.year, planCol)) planCol = 0;   // v7.677: план N+2 у лютий 2027 не ставимо
     var planned = 0;
     allActive.forEach(function(a){
       var lname = _journalNormName(a.name);
@@ -34770,8 +34813,9 @@ function _exportToSalaryExtrasCore(params){
         if (cr._category === 'section_header'){ if (!extrasHeader) extrasHeader = cr.row; return; }
         if (cr.row > lastExtras) lastExtras = cr.row;
       });
-      var anchor, mode;
-      if (lastExtras > 0){ anchor = lastExtras; mode = 'before-last';      // всередину SUM секції
+      var anchor, mode, _xEmpty = (_xSpan && _xSpan.planRow) ? _xSpan.empty.slice() : null, _xEnd = _xSpan ? _xSpan.end : 0;
+      if (_xEmpty){ anchor = 0; mode = 'in-range';                         // v7.677: Salary 2027 — у діапазон підсумку CFO, нижче плану
+      } else if (lastExtras > 0){ anchor = lastExtras; mode = 'before-last';      // всередину SUM секції
       } else if (extrasHeader > 0){ anchor = extrasHeader + 1; mode = 'after-header';
       } else { anchor = sheet.getLastRow() + 2; mode = 'append'; }
       p7info = {mode: mode, anchor: anchor, header: extrasHeader, lastExtras: lastExtras};
@@ -34779,9 +34823,13 @@ function _exportToSalaryExtrasCore(params){
         sheet.getRange(anchor - 1, 1).setValue('Додаткові заняття');
       }
       p7queue.forEach(function(p){
+        if (mode === 'in-range'){
+          if (_xEmpty.length) anchor = _xEmpty.shift();
+          else { anchor = _xEnd; if (!dryRun) sheet.insertRowsBefore(_xEnd, 1); _xEnd++; }
+        }
         var newRow = anchor;
         if (!dryRun){
-          if (mode === 'append') { /* порожній рядок у кінці — вставляти не треба */ }
+          if (mode === 'append' || mode === 'in-range') { /* порожній рядок / вже вставлено */ }
           else sheet.insertRowsBefore(anchor, 1);
           sheet.getRange(newRow, 1).setValue(p.name);
           sheet.getRange(newRow, budgetCol).setValue(p.fact);
@@ -34796,9 +34844,6 @@ function _exportToSalaryExtrasCore(params){
                       planNext: (planCol && p.fact > 0) ? 'planned' : null});
         Logger.log('[exportToSalaryExtras] P7 row=%s "%s" fact=%s (%s)', newRow, p.name, p.fact, mode);
       });
-      // v7.676: вставка ПЕРЕД першим рядком діапазону SUM заголовка (режим after-header — у Salary 2027 перший рядок секції —
-      //   безіменний план) зсуває початок =SUM(X40:X52) → X41… і новий рядок випадає з підсумку (Позняки/Тичини/Оранж/Бровари 08.12).
-      if (!dryRun && extrasHeader > 0 && rowsAdded) { try { p7info.sumFixed = _salaryExtrasSumStart(sheet, extrasHeader); } catch(_sf){ p7info.sumFixErr = String(_sf); } }
     }
     Logger.log('[exportToSalaryExtras] точковий запис%s: %s клітинок змінено, %s формульних рядків пропущено, рядків додано %s, план N+2: %s', (dryRun ? ' (DRY-RUN, нічого не записано)' : ''), cellsWritten, formulaRowsSkipped, rowsAdded, planned);
 

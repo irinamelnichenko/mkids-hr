@@ -2590,6 +2590,30 @@ if (src.indexOf('function _salaryYearFileId(') >= 0){
     {dop: /_salaryEntryFor\(loc, nextM\.year\);   \/\/ v7\.673/.test(src), pred: /_salaryEntryFor\(loc, _nextMonth\(month, year\)\.year\)/.test(src),
      legacy: /3\. Salary-файл локації \(v7\.673[\s\S]{0,80}_salaryEntryFor\(loc, nextM\.year\)/.test(src), route: /'salary2027Move'\)\s+result = salary2027Move/.test(src)},
     {dop: true, pred: true, legacy: true, route: true});
+  // v7.677: діапазон підсумку CFO і рядок плану; лютий 2027 утримується; формули підсумку не змінюються
+  const mkSheet = (rows) => ({   // rows[r-1] = [{v, f}, ...] (1-based)
+    getRange: (r, c, nr, nc) => ({
+      getFormula: () => String(((rows[r-1] || [])[c-1] || {}).f || ''),
+      getFormulas: () => Array.from({length: nr || 1}, (_, i) => Array.from({length: nc || 1}, (_, j) => String(((rows[r-1+i] || [])[c-1+j] || {}).f || ''))),
+      getValues: () => Array.from({length: nr || 1}, (_, i) => Array.from({length: nc || 1}, (_, j) => { const x = ((rows[r-1+i] || [])[c-1+j] || {}); return x.v == null ? '' : x.v; })),
+    }),
+  });
+  const X = new Function([fn('_salaryBudgetCol'), fn('_salaryExtrasSpan'), fn('_salaryHoldFeb27'), 'return {span:_salaryExtrasSpan, hold:_salaryHoldFeb27};'].join('\n'))();
+  const R = [];
+  R[9] = [{v:'Додаткові заняття'}, {f:'=SUM(B12:B16)'}, {f:'=SUM(C12:C16)'}];   // рядок 10 — заголовок, діапазон 12..16
+  R[10] = [{v:'Лего'}, {}, {v:500}];                                         // 11 — над діапазоном (вставлено раніше)
+  R[11] = [{}, {}, {f:'=CF!D37/2'}, {}, {}, {f:'=CF!G37/2'}];                 // 12 — план CFO
+  R[12] = [{v:'Арт'}, {}, {v:300}];                                          // 13
+  const sp = X.span(mkSheet(R), 10, 8);
+  const noSum = X.span(mkSheet([[], [{v:'Додаткові заняття'}, {}, {v:5}]]), 2, 8);
+  check('Salary 2027 v7.677: діапазон підсумку', 'нові рядки — порожні рядки діапазону нижче останнього заповненого; план CFO; лютий 2027 не пишеться',
+    [sp.start, sp.end, sp.planRow, sp.lastUsed, sp.empty.join(','), noSum, X.hold(sp, 2027, 6), X.hold(sp, 2027, 3), X.hold(sp, 2026, 6), X.hold({planRow:0}, 2027, 6)],
+    [12, 16, 12, 13, '14,15,16', null, true, false, false, false]);
+  check('Salary 2027 v7.677: формули CFO не чіпаються', 'v7.676 (_salaryExtrasSumStart) прибрано; P7 «in-range»; утримання лютого й плану N+2; роут salaryRevXlsx',
+    {noFix: !/function _salaryExtrasSumStart|_salaryExtrasSumStart\(sheet/.test(src), inRange: /mode = 'in-range'/.test(src),
+     hold: /_salaryHoldFeb27\(_xSpan, nextM\.year, budgetCol\)/.test(src) && /_salaryHoldFeb27\(_xSpan, planM\.year, planCol\)\) planCol = 0/.test(src),
+     route: /'salaryRevXlsx'\)\s+result = salaryRevXlsx/.test(src)},
+    {noFix: true, inRange: true, hold: true, route: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
