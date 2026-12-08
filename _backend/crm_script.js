@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.683: ЗП допів «За заняття» = кількість проведених занять (дат) × ставка, незалежно від кількості дітей і груп (було група × дата: Бігова футбол 16 100 замість 5 600); dopSalaryAudit — звірка Salary з каталогом, виправлення лише клітинок експорту
 // v7.682: фін. дашборд — грудень більше не бере колонку річного підсумку («Итого 12 месяцев»/«Year», над ними «Факт+Бюджет»); один файл рахується один раз (2026: «Школа Кар'єрна» = файл Кар'єрної); аномалії (> 3× медіани, ідентичні цифри) → «Що не зчиталось»; знімок версії 2 перебудовується сам
 // v7.681: зведення відгуків о 18:00 — заголовок «📝 Відгуки груп «Банк»» (без «тестових»)
 // v7.680: групи «Банк» у повному режимі — відповіді директорів теж у «Банк_Відгуки» (зведення CFO о 18:00); Боржники — коментар до дитини як раніше + відгук; 12 груп переведено в повний режим
@@ -10959,7 +10960,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.682', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.683', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11458,6 +11459,7 @@ function doPost(e) {
     else if (body.action === 'importPredmetnykyLessons')    result = importPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 імпорт уроків
     else if (body.action === 'repairPredmetnykyLessons')    result = repairPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 дедуп + перенумерація
     else if (body.action === 'salaryRevXlsx')               result = salaryRevXlsx(body || {});       // v7.677 формули з версії (CFO)
+    else if (body.action === 'dopSalaryAudit')              result = dopSalaryAudit(body || {});      // v7.683 звірка ЗП допів з каталогом (CFO; apply — лише клітинки експорту)
     else if (body.action === 'salary2027Move')              result = salary2027Move(body || {});      // v7.673 грудень → Salary 2027 (CFO)
     else if (body.action === 'exportPredmetnykyToSalary')   result = exportPredmetnykyToSalary(body || {});
     else if (body.action === 'purgeAutoDraftCards')         result = purgeAutoDraftCards(body || {});  // v7.209
@@ -27854,7 +27856,21 @@ function _loadDopMergesMap(loc, dateFrom, dateTo){
 // пінну вечірку навпіл не можна — вона одна.
 function _dopCountUnits(model, groupsByDate, mergesForAct, splitsForAct){
   if (model === 'За захід') return Object.keys(groupsByDate || {}).length;
+  if (model === 'За заняття') return _dopCountLessons(groupsByDate, splitsForAct);   // v7.683
   return _dopCountSessions(groupsByDate, mergesForAct, splitsForAct);
+}
+// v7.683 (CFO 08.12): «За заняття» — ЗП = кількість ПРОВЕДЕНИХ занять × ставка, незалежно від кількості дітей і груп.
+//   Заняття = дата з відмітками (діти з кількох груп на одному занятті — одне заняття). Раніше рахувалось група × дата:
+//   Бігова, Футбол, листопад — 8 дат, діти з 3 груп → 23 «сесії» × 700 = 16 100 замість 8 × 700 = 5 600.
+//   Поділ групи на підгрупи (викладач провів заняття двічі) лишається: дата = найбільша кількість частин серед груп дня.
+function _dopCountLessons(groupsByDate, splitsForAct){
+  var total = 0;
+  Object.keys(groupsByDate || {}).forEach(function(date){
+    var splits = (splitsForAct && splitsForAct[date]) || {}, n = 1;
+    Object.keys(groupsByDate[date] || {}).forEach(function(g){ n = Math.max(n, _splitPartsOf(splits[g])); });
+    total += n;
+  });
+  return total;
 }
 
 function _dopCountSessions(groupsByDate, mergesForAct, splitsForAct){
@@ -34595,6 +34611,51 @@ function salaryRevXlsx(body){
   if (e.getResponseCode() !== 200) return {ok:false, error:'export HTTP ' + e.getResponseCode()};
   return {ok:true, fileId:id, revision:rev, b64:Utilities.base64Encode(e.getBlob().getBytes())};
 }
+// v7.683: POST {action:'dopSalaryAudit', actorId, year, month (місяць ВІДМІТОК), apply:false|true, locs?} (CFO) — звірка ЗП допів
+//   у Salary (бюджет місяця N+1) з каталогом. Нараховане ≠ правильне: export (клітинку писав експорт — значення = журнал) →
+//   apply виправляє клітинку й журнал; manual (ручне значення / формула CFO) — лише в список. Формули підсумків, бюджети, Payment
+//   не чіпаються. Закритий місяць не блокує (правка за словом CFO). Управління (Житомир / Благо) — поза звіркою.
+function dopSalaryAudit(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var month = Number(body.month), year = Number(body.year), apply = body.apply === true;
+  if (!(month >= 1 && month <= 12) || !year) return {ok:false, error:'year і month обовʼязкові'};
+  var reg = _salaryGetRegistry(); if (!reg.ok) return reg;
+  var locs = (body.locs && body.locs.length) ? body.locs : [];
+  if (!locs.length) reg.rows.forEach(function(r){ if (!/управл/i.test(r.typ) && !/житомир|благо|хіміків|манхетен|нац\.?\s*гвард/i.test(r.loc) && !_locClosed(r.loc) && locs.indexOf(r.loc) < 0) locs.push(r.loc); });
+  var nm = _nextMonth(month, year), col = _salaryBudgetCol(nm.month), out = {ok:true, year:year, month:month, target:nm.year + '-' + ('0' + nm.month).slice(-2), apply:apply, rows:[], manual:[], fixed:0, errors:[]};
+  locs.forEach(function(loc){
+    try {
+      var r = _exportToSalaryExtrasCore({loc:loc, month:month, year:year, dryRun:true, planNext:false});
+      if (!r.ok){ if (r.code !== 'NO_MARKS') out.errors.push({loc:loc, err:r.error || r.code}); return; }
+      var fix = [];
+      (r.details || []).forEach(function(d){
+        if (d.status === 'formula-skipped'){
+          out.manual.push({loc:loc, activity:d.activity, row:d.row, cur:d.formula, should:d.fact, why:'формула в клітинці'}); return;
+        }
+        if (d.status !== 'updated') return;
+        var cur = Number(d.currentBefore) || 0, should = Number(d.fact) || 0;
+        if (cur === should) return;
+        var x = {loc:loc, activity:d.activity, teacher:d.teacher || '', model:d.model || '', lessons:d.lessons, marks:d.marks, rate:d.rate, cur:cur, should:should, row:d.row, lastWritten:d.lastWritten};
+        if (d.lastWritten === cur && cur !== 0){ x.kind = 'export'; out.rows.push(x); fix.push(x); }
+        else { x.kind = 'manual'; x.why = d.lastWritten ? ('журнал ' + d.lastWritten + ' ≠ клітинка') : 'експорт не писав'; out.manual.push(x); }
+      });
+      if (apply && fix.length){
+        var se = _salaryEntryFor(loc, nm.year); if (!se.ok){ out.errors.push({loc:loc, err:se.error}); return; }
+        var sh = SpreadsheetApp.openById(se.entry.sheetId).getSheetByName(se.entry.listName);
+        var jr = _readJournalForTarget(loc, 'salary', nm.year, nm.month), ops = [];
+        fix.forEach(function(x){
+          var rg = sh.getRange(x.row, col);
+          if (rg.getFormula() || (Number(rg.getValue()) || 0) !== x.cur){ x.kind = 'changed'; return; }   // змінилось після прев'ю — не чіпаю
+          rg.setValue(x.should); x.done = true; out.fixed++;
+          ops.push({nk:_journalNormName(x.activity), loc:loc, kind:'salary', name:x.activity, year:nm.year, month:nm.month, newSum:x.should});
+        });
+        if (ops.length){ _commitJournalUpdates(jr, ops); _salaryBump(loc); }
+      }
+    } catch(e){ out.errors.push({loc:loc, err:String(e && e.message || e)}); }
+  });
+  return out;
+}
 function _exportToSalaryExtrasCore(params){
   try {
     var loc = String(params.loc || '').trim();
@@ -34687,7 +34748,8 @@ function _exportToSalaryExtrasCore(params){
                               mergesMap[a.id] || {}, splitsMap[a.id] || {}) * a.teacherRate;
       }
       // Ключ — нормалізована назва (lowercase + без whitespace), як у Payment.
-      factByName[_journalNormName(a.name)] = {fact: fact, name: a.name, hasMarks: stat.count > 0};
+      factByName[_journalNormName(a.name)] = {fact: fact, name: a.name, hasMarks: stat.count > 0,
+        marks: stat.count, lessons: Object.keys(stat.groupsByDate || {}).length, model: a.teacherModel, rate: a.teacherRate, teacher: a.teacher || ''};   // v7.683: для звірки
     });
 
     var factByActivity = {};
@@ -34877,7 +34939,8 @@ function _exportToSalaryExtrasCore(params){
         details.push({
           activity: info.name, fact: newFact,
           currentBefore: currentValue, lastWritten: lastWritten,
-          newCell: newValue, row: rowFound, status: 'updated', planNext: planSt
+          newCell: newValue, row: rowFound, status: 'updated', planNext: planSt,
+          marks: info.marks, lessons: info.lessons, model: info.model, rate: info.rate, teacher: info.teacher   // v7.683
         });
         Logger.log('[exportToSalaryExtras] WRITE row=%s "%s" cur=%s last=%s newFact=%s → %s', rowFound, a.name, currentValue, lastWritten, newFact, newValue);
       } else if (lastWritten !== 0){

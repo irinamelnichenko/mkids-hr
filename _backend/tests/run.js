@@ -2297,6 +2297,19 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
 }
 
+// ── v7.683: ЗП допів «За заняття» = проведені заняття × ставка (незалежно від дітей і груп) ──
+if (src.indexOf('\nfunction _dopCountLessons(') >= 0){
+  const U = new Function('SPLIT_MAX_PARTS', ['_splitPartsOf', '_dopCountSessions', '_dopCountLessons', '_dopCountUnits'].map(fn).join('\n') + '\nreturn _dopCountUnits;')(4);
+  // Бігова, Футбол, листопад: 8 дат, діти з 3 груп (на 05.11 — з двох) → 23 група×дата
+  const G3 = {'Baby-ki': true, 'Findi-Ki': true, 'Preschool': true}, G2 = {'Baby-ki': true, 'Findi-Ki': true};
+  const gbd = {'2026-11-03': G3, '2026-11-05': G2, '2026-11-12': G3, '2026-11-17': G3, '2026-11-19': G3, '2026-11-24': G3, '2026-11-26': G3, '2026-11-27': G3};
+  check('ЗП допів v7.683: «За заняття» = заняття × ставка', 'Бігова футбол: 8 занять × 700 = 5 600 (не 23 × 700 = 16 100); поділ групи — заняття двічі; «За захід» = дати; «За дитину» не змінюється (інша гілка)',
+    {fb: U('За заняття', gbd, {}, {}) * 700, old: Object.keys(gbd).reduce((t, d) => t + Object.keys(gbd[d]).length, 0) * 700,
+     split: U('За заняття', {'2026-11-03': G3}, {}, {'2026-11-03': {'Preschool': 2}}), event: U('За захід', gbd, {}, {}),
+     route: /'dopSalaryAudit'\)\s+result = dopSalaryAudit/.test(src), onlyExport: /if \(d\.lastWritten === cur && cur !== 0\)\{ x\.kind = 'export'/.test(src)},
+    {fb: 5600, old: 16100, split: 2, event: 8, route: true, onlyExport: true});
+}
+
 // ── v7.682: фін. дашборд — грудень ≠ річний підсумок; один файл — один раз; аномалії ──
 if (src.indexOf('\nfunction _finAnomalies(') >= 0){
   const FD = new Function(['FIN_MON_EN', 'FIN_MON_UA', 'FIN_MON_RU'].map(varLine).join('\n') + '\n' + varBlock('FIN_PL_RE') + '\nvar FIN_LOC_EXCLUDE = /управл/i;\n' +
