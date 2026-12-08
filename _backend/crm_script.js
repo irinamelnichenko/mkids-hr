@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.674: salary2027Move — відновлює лише клітинки, записані експортом і не змінені після нього (C = сума журналу; F — значення з першої версії після 01.12); решта — у списку пропусків; Управління теж
 // v7.673: ЗП допів і предметників — у Salary року ЦІЛЬОВОГО місяця (_salaryEntryFor: 2026 — реєстр CONFIG, 2027 — аркуш Salary файлу _27); грудень 2026 більше не пише в січень/лютий Salary 2026; salary2027Move — відновлення Salary 2026 з версії до 01.12 і перезапис грудня у 2027
 // v7.672: автовнесення витрат — 🟢 лише якщо контрагент уже щонайменше двічі вносився в ту саму статтю локації з тим самим розбиттям; заявка без такої історії — у список Інни з пропозицією
 // v7.671: автовнесення витрат (OPEX) — як оплати батьків: нічне завантаження кладе списання у «📌 Залишилось рознести — витрати»; 🟢 — той самий контрагент уже вносився в цю статтю локації (OPEX_Витрати_Лог, розбиття як раніше) або заявка з групи рахунків (правило постачальника / підтверджена історією) → opexAddExpenses + заявка «оплачено»; не вносяться перекази мережі, ЗП/Salary, податки, Метро/кухня/пальне, нові контрагенти, суми > 2× звичних; перемикач OPX_AUTO_APPLY (CFO id 1, за замовчуванням вимкнено)
@@ -10944,7 +10945,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.673', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.674', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24565,7 +24566,7 @@ function _salaryYearFileId(loc, y){
 //   1) Salary 2026: кол. C і F цих рядків → значення з версії файлу до 01.12.2026 (за назвою рядка; рядка не було — порожньо).
 //      Формули не чіпаються (експорт їх і не змінював). Рядки, додані експортом, лишаються порожніми (не видаляються).
 //   2) Журнал: рік цих записів → «2027 (у Salary 2026, v7.673)» — щоб експорт писав у 2027 з нуля, як перший раз.
-//   3) Експорт грудня (допи + предметники) вже у Salary 2027.  Управління — лише з withUpr:true.
+//   3) Експорт грудня (допи + предметники) вже у Salary 2027.  v7.674: Управління — теж (рішення CFO 08.12).
 var SAL27_MOVE_BEFORE = '2026-11-30T22:00:00Z';   // 01.12.2026 00:00 Київ
 // Чиста (тест): значення клітинки / CSV → число або null (порожньо, «-»)
 function _sal27Num(v){
@@ -24587,25 +24588,43 @@ function _sal27Pick(ix, nk, kind){
   var f = a.filter(function(i){ return kind === 'salary' ? (ix.dop >= 0 && i > ix.dop) : (ix.dop < 0 || i < ix.dop); });
   return f.length === 1 ? f[0] : -2;
 }
-function _sal27RevCsv(ss, sh){
-  var tok = ScriptApp.getOAuthToken(), id = ss.getId(), pt = '', best = null;
+// v7.674 (CFO): відновлюються ЛИШЕ клітинки, які записав експорт, і лише якщо їх після експорту ніхто не змінив:
+//   C (бюджет січня) — поточне значення = сума з журналу експорту (останнє, що він записав); відновлюється значення з версії до 01.12.
+//   F (бюджет лютого, план) — до 01.12 була порожня; значення, яке поставив експорт, — з першої версії після 01.12, де клітинка
+//   заповнена (пошук по версіях Drive); поточне = тому значенню → порожньо. Інакше — пропуск з причиною.
+function _sal27Revs(ss){
+  var tok = ScriptApp.getOAuthToken(), id = ss.getId(), pt = '', all = [];
   do {
     var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=200&fields=nextPageToken,revisions(id,modifiedTime)' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''),
       {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
     if (r.getResponseCode() !== 200) throw new Error('Drive revisions HTTP ' + r.getResponseCode());
     var j = JSON.parse(r.getContentText()); pt = j.nextPageToken || '';
-    (j.revisions || []).forEach(function(x){ if (String(x.modifiedTime) < SAL27_MOVE_BEFORE && (!best || String(x.modifiedTime) > best.time)) best = {id:x.id, time:String(x.modifiedTime)}; });
+    (j.revisions || []).forEach(function(x){ all.push({id:x.id, time:String(x.modifiedTime)}); });
   } while (pt);
-  if (!best) throw new Error('немає версії файлу до 01.12.2026');
-  var e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=csv&gid=' + sh.getSheetId() + '&revision=' + encodeURIComponent(best.id),
-    {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+  all.sort(function(a, b){ return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+  var before = null, after = [];
+  all.forEach(function(x){ if (x.time < SAL27_MOVE_BEFORE) before = x; else after.push(x); });
+  return {before:before, after:after};
+}
+function _sal27Csv(ss, sh, rev, cache){
+  if (cache[rev.id]) return cache[rev.id];
+  var e = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=csv&gid=' + sh.getSheetId() + '&revision=' + encodeURIComponent(rev.id),
+    {headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
   if (e.getResponseCode() !== 200) throw new Error('export версії HTTP ' + e.getResponseCode());
-  return {rev:best, csv:Utilities.parseCsv(e.getContentText())};
+  var csv = Utilities.parseCsv(e.getContentText());
+  return (cache[rev.id] = {csv:csv, ix:_sal27RowIndex(csv.map(function(x){ return x[0]; }), _journalNormName)});
+}
+// Перша версія після 01.12, де клітинка (рядок за назвою, колонка c) заповнена → її значення (бінарний пошук; null — не знайдено)
+function _sal27FirstSet(ss, sh, revs, cache, nk, kind, c){
+  var lo = 0, hi = revs.length - 1, hit = -1;
+  var val = function(i){ var d = _sal27Csv(ss, sh, revs[i], cache), r = _sal27Pick(d.ix, nk, kind); return r >= 0 ? _sal27Num((d.csv[r] || [])[c - 1]) : null; };
+  while (lo <= hi){ var mid = (lo + hi) >> 1; if (val(mid) != null){ hit = mid; hi = mid - 1; } else lo = mid + 1; }
+  return hit < 0 ? null : {value:val(hit), time:revs[hit].time};
 }
 function salary2027Move(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  var dry = body.dryRun !== false, only = (body.locs || []).map(String), out = {ok:true, dryRun:dry, locs:[]};
+  var dry = body.dryRun !== false, only = (body.locs || []).map(String), out = {ok:true, dryRun:dry, locs:[]}, t0 = Date.now();
   var jsh = _getExportJournalSheet(), jv = jsh.getDataRange().getValues(), byLoc = {};
   for (var r = 1; r < jv.length; r++){
     var k = trim(String(jv[r][1])); if (k !== 'salary' && k !== 'predmetnyky') continue;
@@ -24613,33 +24632,45 @@ function salary2027Move(body){
     var loc = trim(String(jv[r][0])); if (only.length && only.indexOf(loc) < 0) continue;
     (byLoc[loc] = byLoc[loc] || []).push({jr:r + 1, kind:k, name:String(jv[r][2]), sum:Number(jv[r][5]) || 0});
   }
-  var reg = _salaryGetRegistry(), typOf = {}; (reg.rows || []).forEach(function(e){ typOf[e.loc] = e.typ; });
   Object.keys(byLoc).forEach(function(loc){
-    var L = {loc:loc, items:[], restored:0, journal:0, export:null};
+    var L = {loc:loc, restored:[], skipped:[], journal:0, export:null};
     out.locs.push(L);
-    if (/управл/i.test(typOf[loc] || '') && !body.withUpr){ L.skipped = 'Управління — лише з withUpr:true'; return; }
+    if (Date.now() - t0 > 240000){ L.error = 'не встигло — запустіть для цієї локації окремо'; return; }
     try {
       var se = _salaryEntryFor(loc, 2026); if (!se.ok) throw new Error(se.error);
       var ss = SpreadsheetApp.openById(se.entry.sheetId), sh = ss.getSheetByName(se.entry.listName); if (!sh) throw new Error('аркуш Salary 2026 не знайдено');
+      L.file = ss.getName();
       var n = Math.max(sh.getLastRow(), 1), cur = sh.getRange(1, 1, n, 6).getValues(), fm = sh.getRange(1, 1, n, 6).getFormulas();
-      var rv = _sal27RevCsv(ss, sh); L.revision = rv.rev.time;
-      var ixNow = _sal27RowIndex(cur.map(function(x){ return x[0]; }), _journalNormName), ixOld = _sal27RowIndex(rv.csv.map(function(x){ return x[0]; }), _journalNormName);
+      // версій до 01.12 Drive може вже не мати (старі злито) — тоді найраніша доступна, але лише якщо в ній клітинка ще не та, що записав експорт
+      var revs = _sal27Revs(ss), cache = {}, fb = !revs.before && revs.after.length, baseRev = revs.before || (fb ? revs.after[0] : null);
+      var pre = baseRev ? _sal27Csv(ss, sh, baseRev, cache) : null;
+      L.revision = baseRev ? baseRev.time + (fb ? ' (найраніша доступна)' : '') : '';
+      var ixNow = _sal27RowIndex(cur.map(function(x){ return x[0]; }), _journalNormName), writes = [];
       byLoc[loc].forEach(function(it){
-        var nk = _journalNormName(it.name), rn = _sal27Pick(ixNow, nk, it.kind), ro = _sal27Pick(ixOld, nk, it.kind);
-        var o = {kind:it.kind, name:it.name, sum:it.sum, row:rn >= 0 ? rn + 1 : null, cells:[]};
-        L.items.push(o);
-        if (rn < 0){ o.note = rn === -2 ? 'рядків з такою назвою кілька — не чіпаю' : 'рядка немає в Salary 2026'; return; }
-        if (ro === -2){ o.note = 'у версії до 01.12 рядків кілька — не чіпаю'; return; }
-        [[3, 'C (бюджет січня)'], [6, 'F (бюджет лютого)']].forEach(function(cc){
-          var c = cc[0]; if (fm[rn][c - 1]) return;
-          var now = _sal27Num(cur[rn][c - 1]), was = ro >= 0 ? _sal27Num((rv.csv[ro] || [])[c - 1]) : null;
-          if ((now || 0) === (was || 0)) return;
-          o.cells.push({cell:String.fromCharCode(64 + c) + (rn + 1), what:cc[1], now:now, restore:was});
-          if (!dry) sh.getRange(rn + 1, c).setValue(was == null ? '' : was);
-          L.restored++;
-        });
-        if (ro < 0) o.note = 'рядка не було до 01.12 (додав експорт) — лишається порожнім';
+        var nk = _journalNormName(it.name), rn = _sal27Pick(ixNow, nk, it.kind);
+        var skip = function(cell, why){ L.skipped.push({name:it.name, cell:cell, why:why}); };
+        if (rn < 0) return skip('', rn === -2 ? 'рядків з такою назвою кілька' : 'рядка немає в Salary 2026');
+        if (!pre) return skip('C' + (rn + 1) + ', F' + (rn + 1), 'немає версії файлу до 01.12 — невідомо, що було');
+        var ro = _sal27Pick(pre.ix, nk, it.kind);
+        if (ro === -2) return skip('C' + (rn + 1) + ', F' + (rn + 1), 'у версії до 01.12 рядків з такою назвою кілька');
+        var was = function(c){ return ro >= 0 ? _sal27Num((pre.csv[ro] || [])[c - 1]) : null; };
+        // C — бюджет січня: експорт записав it.sum
+        var cC = 'C' + (rn + 1), nowC = _sal27Num(cur[rn][2]);
+        if (fm[rn][2]) skip(cC, 'формула — експорт її не змінював');
+        else if ((nowC || 0) !== it.sum) skip(cC, 'змінено після експорту: зараз ' + (nowC == null ? 'порожньо' : nowC) + ', експорт записав ' + it.sum);
+        else if (fb && (was(3) || 0) === (nowC || 0)) skip(cC, 'у найранішій доступній версії (' + baseRev.time.slice(0, 16) + ') вже ' + nowC + ' — невідомо, що було');
+        else if ((was(3) || 0) !== (nowC || 0)) writes.push({row:rn + 1, col:3, cell:cC, now:nowC, to:was(3), name:it.name});
+        // F — план лютого: експорт ставить лише в порожню клітинку
+        var cF = 'F' + (rn + 1), nowF = _sal27Num(cur[rn][5]);
+        if (fm[rn][5] || nowF == null || nowF === 0) return;
+        if (fb && was(6) === nowF){ skip(cF, 'у найранішій доступній версії вже ' + nowF + ' — невідомо, що було'); return; }
+        if (was(6)) { if (was(6) !== nowF) skip(cF, 'до 01.12 було ' + was(6) + ' — експорт тут не писав, змінено вручну'); return; }
+        var fs = _sal27FirstSet(ss, sh, revs.after, cache, nk, it.kind, 6);
+        if (!fs) skip(cF, 'не знайшла версію, де експорт поставив план');
+        else if (fs.value !== nowF) skip(cF, 'змінено після експорту: зараз ' + nowF + ', експорт поставив ' + fs.value + ' (' + fs.time.slice(0, 16) + ')');
+        else writes.push({row:rn + 1, col:6, cell:cF, now:nowF, to:null, name:it.name});
       });
+      writes.forEach(function(w){ L.restored.push({name:w.name, cell:w.cell, from:w.now, to:w.to}); if (!dry) sh.getRange(w.row, w.col).setValue(w.to == null ? '' : w.to); });
       if (!dry){
         byLoc[loc].forEach(function(it){ jsh.getRange(it.jr, 4).setValue('2027 (у Salary 2026, v7.673)'); L.journal++; });
         SpreadsheetApp.flush();
