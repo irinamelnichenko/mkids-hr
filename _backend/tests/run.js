@@ -2609,11 +2609,43 @@ if (src.indexOf('function _salaryYearFileId(') >= 0){
   check('Salary 2027 v7.677: діапазон підсумку', 'нові рядки — порожні рядки діапазону нижче останнього заповненого; план CFO; лютий 2027 не пишеться',
     [sp.start, sp.end, sp.planRow, sp.lastUsed, sp.empty.join(','), noSum, X.hold(sp, 2027, 6), X.hold(sp, 2027, 3), X.hold(sp, 2026, 6), X.hold({planRow:0}, 2027, 6)],
     [12, 16, 12, 13, '14,15,16', null, true, false, false, false]);
-  check('Salary 2027 v7.677: формули CFO не чіпаються', 'v7.676 (_salaryExtrasSumStart) прибрано; P7 «in-range»; утримання лютого й плану N+2; роут salaryRevXlsx',
+  check('Salary 2027 v7.677: формули CFO не чіпаються', 'v7.676 (_salaryExtrasSumStart) прибрано; P7 «in-range»; v7.678: утримання лютого знято, план N+2 не ставиться при плані CFO; роут salaryRevXlsx',
     {noFix: !/function _salaryExtrasSumStart|_salaryExtrasSumStart\(sheet/.test(src), inRange: /mode = 'in-range'/.test(src),
-     hold: /_salaryHoldFeb27\(_xSpan, nextM\.year, budgetCol\)/.test(src) && /_salaryHoldFeb27\(_xSpan, planM\.year, planCol\)\) planCol = 0/.test(src),
+     hold: !/_salaryHoldFeb27\(_xSpan/.test(src) && /var _pc = sheet\.getRange\(_xSpan\.planRow, planCol\)/.test(src),
      route: /'salaryRevXlsx'\)\s+result = salaryRevXlsx/.test(src)},
     {noFix: true, inRange: true, hold: true, route: true});
+
+  // v7.678: план — попередні дані, факт їх ЗАМІНЮЄ. Тестові дані у формі Осокорків (без запису в живі файли).
+  if (src.indexOf('\nfunction _salaryPlanReplace(') >= 0){
+    const P = new Function([fn('_salaryBudgetCol'), fn('_salaryExtrasSpan'), fn('_salaryIsPlanFormula'), fn('_salaryPlanReplace'),
+      'return {span:_salaryExtrasSpan, isPlan:_salaryIsPlanFormula, dec:_salaryPlanReplace};'].join('\n'))();
+    const O = [];                                   // Осокорки (тест): заголовок 39, діапазон 48..67, план CFO у 48
+    O[38] = [{v:'Додаткові заняття'}, {f:'=SUM(B48:B67)'}, {f:'=SUM(C48:C67)'}, {}, {}, {f:'=SUM(F48:F67)'}];
+    O[47] = [{}, {}, {}, {}, {}, {f:'=CF!G37/2', v:142334}, {}, {}, {f:'=CF!J37/2', v:150000}];
+    const acts = [['Лего', 2100], ['Арт', 2400], ['m.Dance', 4100], ['Логопед', 1900], ['Гончарство', 2000], ['Англійська групові', 1500], ['Нейрофітнес', 800], ['m.Gym', 400]];
+    acts.forEach((a, i) => { O[48 + i] = [{v:a[0]}, {}, {v:1000}]; });
+    const sp = P.span(mkSheet(O), 39, 37);
+    const F = 6, sumF = () => { let t = 0; for (let r = 48; r <= 67; r++) t += Number(((O[r-1] || [])[F-1] || {}).v) || 0; return t; };
+    const before = sumF();
+    acts.forEach((a, i) => { O[48 + i][F-1] = {v:a[1]}; });            // експорт пише факт лютого в рядки занять
+    const mid = sumF();                                                // без правила: план + факт
+    const fact = acts.reduce((t, a) => t + a[1], 0);
+    const d = P.dec('extras-plan-row', O[47][F-1].f, O[47][F-1].v, fact);
+    if (d.act === 'clear') O[47][F-1] = {};                            // рядок плану за лютий — очищено
+    const after = sumF();
+    check('Salary 2027 v7.678: факт замінює план (Осокорки, лютий)', 'рядок плану 142 334 очищається, підсумок F = лише факт; березень плану не чіпається; без факту план лишається',
+      [sp.planRow, before, mid, d.act, after, after === fact, O[47][8].f, P.dec('extras-plan-row', '=CF!G37/2', 142334, 0).act, P.dec('extras-plan-row', '', '', 500).act],
+      [48, 142334, 142334 + fact, 'clear', fact, true, '=CF!J37/2', 'keep', 'keep']);
+    check('Salary 2027 v7.678: предметники — формула плану → факт', 'план (=290*12*OPEX!C37, =CF!…) у місяці факту → значення; арифметика, порожньо, нуль факту — без змін',
+      [P.dec('pred', '=290*12*OPEX!C37', 3480, 1800).act, P.dec('pred', '=CF!G40', 5000, 1200).act, P.dec('pred', '=1500+300', 1800, 2000).act,
+       P.dec('pred', '', 900, 1000).act, P.dec('pred', '=290*12*OPEX!C37', 3480, 0).act, P.isPlan('=SUM(C40:C52)'), P.isPlan('=1200')],
+      ['value', 'value', 'keep', 'keep', 'keep', true, false]);
+    check('Salary 2027 v7.678: підключено в експорти', 'допи: очищення рядка плану після запису + журнал; предметники: заміна формули плану лише в Salary 2027; журнал «Salary_План_Журнал»',
+      {dop: /_salaryPlanReplace\('extras-plan-row', _pf, _pv, totalFact\)/.test(src) && /_prg\.clearContent\(\)/.test(src),
+       pred: /_pred27 && _salaryPlanReplace\('pred', fP/.test(src) && /_salaryPlanLog\(planReplaced\)/.test(src),
+       log: /var SALARY_PLAN_LOG_SHEET = 'Salary_План_Журнал'/.test(src)},
+      {dop: true, pred: true, log: true});
+  }
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

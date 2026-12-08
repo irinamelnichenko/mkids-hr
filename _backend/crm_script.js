@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.678: Salary 2027 — план замінюється фактом: допи — рядок плану CFO за місяць першого факту очищається; предметники — формула плану → факт; журнал «Salary_План_Журнал»; утримання лютого знято
 // v7.677: Salary 2027 — формули підсумку CFO не змінюються (v7.676 скасовано); нові рядки допів — у діапазон підсумку нижче плану; лютий 2027 при рядку плану не пишеться; salaryRevXlsx
 // (скасовано) v7.676: експорт допів — після вставки рядків у «Додаткові заняття» SUM заголовка тягнеться до заголовок+1 (_salaryExtrasSumStart)
 // v7.675: salary2027Move — повтори з паузою при 429 (ліміт експорту версій Google), кеш версій 6 год; F не перевірено — пропуск клітинки, C — далі
@@ -10948,7 +10949,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.677', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.678', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -34488,7 +34489,38 @@ function _salaryExtrasSpan(sheet, hdr, lastCol){
   for (var r2 = Math.max(used + 1, a); r2 <= b; r2++) empty.push(r2);
   return {start:a, end:b, planRow:plan, lastUsed:used, empty:empty};
 }
-function _salaryHoldFeb27(span, year, col){ return !!(span && span.planRow && Number(year) === 2027 && col === _salaryBudgetCol(2)); }
+function _salaryHoldFeb27(span, year, col){ return !!(span && span.planRow && Number(year) === 2027 && col === _salaryBudgetCol(2)); }   // v7.678: більше не викликається (лишено для історії)
+// v7.678 (CFO 08.12): у Salary 2027 план — попередні дані, факт їх ЗАМІНЮЄ (ніколи не план + факт).
+//   Формула плану = формула з посиланням на клітинку/аркуш (=CF!G37/2, =290*12*OPEX!C37); чиста арифметика (=1500+300) — не план.
+function _salaryIsPlanFormula(f){
+  f = String(f || '').trim();
+  if (!f || f.charAt(0) !== '=') return false;
+  if (/^=[\s0-9.,+\-*\/()]+$/.test(f)) return false;
+  return /[A-Za-zА-Яа-яІіЇїЄєҐґ_']+!|\$?[A-Z]{1,3}\$?\d+/.test(f);
+}
+// Рішення для клітинки плану в місяці, за який прийшов факт. kind: 'extras-plan-row' (рядок плану «Додаткових» — очистити)
+//   | 'pred' (рядок предметника — формулу плану замінити фактом). Повертає {act:'clear'|'value'|'keep', why}.
+function _salaryPlanReplace(kind, formula, value, fact){
+  var f = String(formula || ''), has = !!f || String(value == null ? '' : value).trim() !== '';
+  if (!(Number(fact) > 0)) return {act:'keep', why:'факту немає'};
+  if (kind === 'extras-plan-row') return has ? {act:'clear', why:'факт місяця прийшов'} : {act:'keep', why:'план порожній'};
+  if (kind === 'pred') return _salaryIsPlanFormula(f) ? {act:'value', why:'формула плану → факт'} : {act:'keep', why:'не формула плану'};
+  return {act:'keep', why:'?'};
+}
+// Журнал змін плану Salary 2027 (CONFIG, аркуш «Salary_План_Журнал»): дата, локація, файл, клітинка, було, стало, розділ, місяць.
+var SALARY_PLAN_LOG_SHEET = 'Salary_План_Журнал';
+function _salaryPlanLog(entries){
+  if (!entries || !entries.length) return 0;
+  try {
+    var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(SALARY_PLAN_LOG_SHEET);
+    if (!sh){ sh = ss.insertSheet(SALARY_PLAN_LOG_SHEET); sh.getRange(1, 1, 1, 8).setValues([['at','loc','file','cell','was','now','section','month']]); sh.setFrozenRows(1); }
+    var now = new Date();
+    sh.getRange(sh.getLastRow() + 1, 1, entries.length, 8).setValues(entries.map(function(e){
+      return [now, e.loc, e.file, e.cell, "'" + String(e.was), (e.now === '' ? '' : e.now), e.section, e.month];
+    }));
+    return entries.length;
+  } catch(err){ Logger.log('[_salaryPlanLog] %s', err); return 0; }
+}
 // v7.677: формули рядків аркуша з версії файлу (xlsx-експорт версії Drive) — для повернення формул CFO. POST salaryRevXlsx {fileId, revision} (CFO) → base64.
 function salaryRevXlsx(body){
   body = body || {};
@@ -34688,11 +34720,7 @@ function _exportToSalaryExtrasCore(params){
     Logger.log('[exportToSalaryExtras] actRowByLname (тільки extras-секція): %s', JSON.stringify(actRowByLname));
     // v7.677: діапазон підсумку CFO і рядок плану (лише файли не базового року — Salary 2027)
     var _xSpan = (_extrasHdr && Number(nextM.year) !== PAY_BASE_YEAR) ? _salaryExtrasSpan(sheet, _extrasHdr, lastCol) : null;
-    if (_salaryHoldFeb27(_xSpan, nextM.year, budgetCol)){
-      Logger.log('[exportToSalaryExtras] %s: лютий 2027 — рядок плану CFO, не пишемо (v7.677)', loc);
-      return {ok:true, held:true, loc:loc, dryRun:dryRun, cellsWritten:0, rowsAdded:0, updated:0, totalFact:0,
-              message:'Лютий 2027: у «Додаткових» є рядок плану CFO — експорт не пише до рішення CFO (v7.677)'};
-    }
+    // v7.678: утримання лютого знято — факт замінює план (рядок плану за цей місяць очищається нижче, після запису факту)
     var _salaryFoldedRowMap = {};
     Object.keys(actRowByLname).forEach(function(k){
       var ff = _salaryFold2(k);
@@ -34720,7 +34748,11 @@ function _exportToSalaryExtrasCore(params){
     var p7queue = [];                                     // v7.305 (1)
     var planM = planNext ? _salaryPlanMonth(nextM) : null;   // v7.305 (3)
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
-    if (planCol && _salaryHoldFeb27(_xSpan, planM.year, planCol)) planCol = 0;   // v7.677: план N+2 у лютий 2027 не ставимо
+    // v7.678: план N+2 у рядки занять не ставимо, якщо в рядку плану CFO за той місяць уже є план (інакше план + план)
+    if (planCol && _xSpan && _xSpan.planRow){
+      var _pc = sheet.getRange(_xSpan.planRow, planCol);
+      if (_pc.getFormula() || String(_pc.getValue()).trim() !== '') planCol = 0;
+    }
     var planned = 0;
     allActive.forEach(function(a){
       var lname = _journalNormName(a.name);
@@ -34845,6 +34877,20 @@ function _exportToSalaryExtrasCore(params){
         Logger.log('[exportToSalaryExtras] P7 row=%s "%s" fact=%s (%s)', newRow, p.name, p.fact, mode);
       });
     }
+    // v7.678: факт місяця прийшов → рядок плану CFO «Додаткових» за ЦЕЙ місяць очищається (інші місяці не чіпаються, формули підсумку — теж)
+    var planCleared = null;
+    if (_xSpan && _xSpan.planRow){
+      var _prg = sheet.getRange(_xSpan.planRow, budgetCol), _pf = _prg.getFormula(), _pv = _prg.getValue();
+      var _dec = _salaryPlanReplace('extras-plan-row', _pf, _pv, totalFact);
+      if (_dec.act === 'clear'){
+        var _cell = _prg.getA1Notation();
+        if (!dryRun){ _prg.clearContent(); cellsWritten++; }
+        planCleared = {cell:_cell, was:(_pf || _pv), wasValue:_pv, now:''};
+        if (!dryRun) _salaryPlanLog([{loc:loc, file:locSS.getName(), cell:_cell, was:(_pf ? _pf + ' (' + _pv + ')' : _pv), now:'', section:'Додаткові заняття', month:nextM.year + '-' + ('0' + nextM.month).slice(-2)}]);
+        details.push({activity:'(план CFO)', row:_xSpan.planRow, status:'plan-cleared', was:(_pf || _pv), wasValue:_pv});
+        Logger.log('[exportToSalaryExtras] PLAN CLEAR %s: %s (%s)', _cell, _pf, _pv);
+      }
+    }
     Logger.log('[exportToSalaryExtras] точковий запис%s: %s клітинок змінено, %s формульних рядків пропущено, рядків додано %s, план N+2: %s', (dryRun ? ' (DRY-RUN, нічого не записано)' : ''), cellsWritten, formulaRowsSkipped, rowsAdded, planned);
 
     if (!dryRun) _commitJournalUpdates(journal, journalOps);
@@ -34864,6 +34910,7 @@ function _exportToSalaryExtrasCore(params){
       p7: p7info,
       planMonth: planM ? MONTHS_CAL_UA[planM.month - 1] : null,   // v7.305 (3)
       planned: planned,
+      planCleared: planCleared,     // v7.678
       notFound: notFound,
       skipped:  skipped,
       details:  details,
@@ -46465,6 +46512,7 @@ function exportPredmetnykyToSalary(params){
     var renamed = [], planned = 0;                               // v7.305 (2),(3)
     var planM = planNext ? _salaryPlanMonth(nextM) : null;
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
+    var _pred27 = Number(nextM.year) !== PAY_BASE_YEAR, planReplaced = [];   // v7.678
 
     // 4. Матчинг кожного catalog entry → Salary row.
     // OVERWRITE-логіка: клітинка "<Subject> <Rate>" у Salary належить
@@ -46580,6 +46628,17 @@ function exportPredmetnykyToSalary(params){
       var rowIdx0 = found.row - 1;
       if (budgetColFormulas[rowIdx0] && budgetColFormulas[rowIdx0][0]){
         var fP = budgetColFormulas[rowIdx0][0], jeP = journal.byNormName[nk], lastP = jeP ? jeP.sum : 0;
+        // v7.678: Salary 2027 — формула плану (=290*12*OPEX!C37) у місяці, за який прийшов факт, замінюється фактом
+        if (_pred27 && _salaryPlanReplace('pred', fP, budgetColValues[rowIdx0][0], fact).act === 'value'){
+          var _pCell = sheet.getRange(found.row, budgetCol).getA1Notation(), _pWas = budgetColValues[rowIdx0][0];
+          if (!dryRun) sheet.getRange(found.row, budgetCol).setValue(fact);
+          planReplaced.push({loc:loc, file:locSS.getName(), cell:_pCell, was:fP + ' (' + _pWas + ')', now:fact, section:'Предметники', month:nextM.year + '-' + ('0' + nextM.month).slice(-2)});
+          cellsWritten++; updated++; totalFact += fact;
+          journalOps.push({nk:nk, loc:loc, kind:'predmetnyky', name:catName, year:nextM.year, month:nextM.month, newSum:fact});
+          details.push({subject:catName, fact:fact, lessons:uniq, row:found.row, formulaBefore:fP, valueBefore:_pWas, newValue:fact, status:'plan-replaced'});
+          Logger.log('[%s] %s → PLAN→FACT %s: %s (%s) → %s', loc, catName, _pCell, fP, _pWas, fact);
+          return;
+        }
         var nfP = (fact !== lastP) ? _salaryFormulaAppend(fP, fact - lastP, !!jeP) : '';
         if (!nfP){
           formulaRowsSkipped++;
@@ -46648,6 +46707,7 @@ function exportPredmetnykyToSalary(params){
     });
 
     if (!dryRun) _commitJournalUpdates(journal, journalOps);
+    if (!dryRun) _salaryPlanLog(planReplaced);   // v7.678
     Logger.log('[%s] СВОДКА: catalog=%s | P1=%s P2=%s P3=%s P4=%s P5=%s P6=%s P7=%s | клітинок=%s формул-пропущено=%s',
       loc, stats.attempts, stats.p1, stats.p2, stats.p3, stats.p4, stats.p5, stats.p6, stats.p7,
       cellsWritten, formulaRowsSkipped);
@@ -46688,6 +46748,7 @@ function exportPredmetnykyToSalary(params){
       totalFact: totalFact,
       cellsWritten: cellsWritten,
       formulaRowsSkipped: formulaRowsSkipped,
+      planReplaced: planReplaced,                                  // v7.678
       rowsAdded: stats.p7,
       renamed: renamed,                                            // v7.305 (2)
       planMonth: planM ? MONTHS_CAL_UA[planM.month - 1] : null,   // v7.305 (3)
