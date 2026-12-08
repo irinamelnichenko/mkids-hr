@@ -34813,8 +34813,8 @@ function _exportToSalaryExtrasCore(params){
         if (cr._category === 'section_header'){ if (!extrasHeader) extrasHeader = cr.row; return; }
         if (cr.row > lastExtras) lastExtras = cr.row;
       });
-      var anchor, mode, _xEmpty = (_xSpan && _xSpan.planRow) ? _xSpan.empty.slice() : null, _xEnd = _xSpan ? _xSpan.end : 0;
-      if (_xEmpty){ anchor = 0; mode = 'in-range';                         // v7.677: Salary 2027 — у діапазон підсумку CFO, нижче плану
+      var anchor, mode, _xEmpty = _xSpan ? _xSpan.empty.slice() : null, _xEnd = _xSpan ? _xSpan.end : 0;
+      if (_xEmpty){ anchor = 0; mode = 'in-range';                         // v7.677: Salary 2027 — у діапазон підсумку CFO (нижче плану, якщо він є; Житомир — без плану)
       } else if (lastExtras > 0){ anchor = lastExtras; mode = 'before-last';      // всередину SUM секції
       } else if (extrasHeader > 0){ anchor = extrasHeader + 1; mode = 'after-header';
       } else { anchor = sheet.getLastRow() + 2; mode = 'append'; }
