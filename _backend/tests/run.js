@@ -2475,6 +2475,45 @@ if (src.indexOf('function _bankSalPayCalc(') >= 0){
     LN, ['', '<b>Листопад</b>', '<code>Нараховано  50 000</code>', '<code>Виплачено   52 000</code>', '<code>Залишок     −2 000</code>']);
 }
 
+// ── v7.670: «⏳ очікує оплати» — квитанції, сума з дати, повтор файлу, оплачено за випискою; розсилка 16:00 по локаціях ──
+if (src.indexOf('function _bankQueueSkip(') >= 0){
+  const Q = new Function(varLine('BANK_Q_PAID_DAYS') + '\n' + fn('_bankQueueSkip') + '\nreturn _bankQueueSkip;')();
+  const D = Date.UTC(2026, 11, 4), day = 86400000;
+  const inv = (o) => Object.assign({id: '9', amount: 1000, caption: '', fileName: 'Рахунок 1.pdf', fileId: 'f9', edrpou: '12345678', supplier: 'ТОВ Тест', createdMs: D}, o);
+  const prior = [{id: '5', amount: 2500, fileName: 'світло.pdf', fileId: 'f5', createdMs: D - day}];
+  const mk = () => [{amount: 960, edrpou: '40000001', ms: D - day, date: '03.12.2026'}, {amount: 945, edrpou: '', ms: D - 40 * day, date: '25.10.2026'}];
+  const P = mk(), P2 = mk();
+  const r = {
+    sent: Q(inv({caption: 'Тільки що сплатили', amount: 500.18}), {}),
+    paidQ: Q(inv({caption: 'Підскажіть, будь ласка, чи оплачено?', amount: 812}), {}),
+    pay: Q(inv({caption: 'Оплатіть, будь ласка'}), {}),
+    rest: Q(inv({caption: 'З цього рахунка 5000 вже оплачено, потрібно доплатити решту', amount: 30600}), {}),
+    receipt: Q(inv({fileName: '3b537554-7e5d-4a99-8407-88312567bb31.pdf', edrpou: '', supplier: '', amount: 1988}), {}),
+    receiptSup: Q(inv({fileName: '3b537554-7e5d-4a99-8407-88312567bb31.pdf', amount: 1988}), {}),
+    d212: Q(inv({amount: 2.12}), {}), d812: Q(inv({amount: 8.12}), {}), d151: Q(inv({amount: 15.1}), {}), small: Q(inv({amount: 28.5}), {}), big: Q(inv({amount: 45}), {}),
+    dup: Q(inv({id: '6', fileName: 'світло.pdf', fileId: 'x', amount: 2500, createdMs: D}), {prior: prior}),
+    first: Q(inv({id: '5', fileName: 'світло.pdf', fileId: 'f5', amount: 2500, createdMs: D - day}), {prior: prior.concat([{id: '6', amount: 2500, fileName: 'світло.pdf', fileId: 'x', createdMs: D}])}),
+    paid: Q(inv({amount: 960, edrpou: '40000001'}), {paid: P}),
+    paidAgain: Q(inv({id: '10', amount: 960, edrpou: '40000001'}), {paid: P}),
+    otherEdr: Q(inv({amount: 960, edrpou: '99999999'}), {paid: P2}),
+    old: Q(inv({amount: 945, edrpou: ''}), {paid: P2}),
+    real: Q(inv({amount: 49687.5}), {prior: prior, paid: mk()})};
+  check('«очікує оплати» v7.670', 'квитанції («сплатили», PDF банку без постачальника), сума з дати, повтор файлу, оплачено за випискою — не в черзі; «оплатіть», «чи оплачено?», доплата решти, справжні рахунки — в черзі; одна оплата — одна заявка',
+    Object.keys(r).map((k) => k + ':' + (r[k] ? r[k].split(' ')[0] : '')),
+    ['sent:квитанція', 'paidQ:', 'pay:', 'rest:', 'receipt:квитанція', 'receiptSup:', 'd212:сума', 'd812:сума', 'd151:сума', 'small:', 'big:',
+     'dup:повтор', 'first:', 'paid:оплачено', 'paidAgain:', 'otherEdr:', 'old:', 'real:']);
+  const DD = new Function('var BANK_SEND_HOUR = 16;\n' + varLine('BANK_DAILY_UNTIL') + '\n' + fn('_bankDailyDone') + '\n' + fn('_bankDailyDue') + '\nreturn {done:_bankDailyDone, due:_bankDailyDue};')();
+  const S = Date.UTC(2026, 11, 8, 13, 55);
+  check('розсилка 16:00 по локаціях v7.670', 'зроблено — dailySent сьогодні або «Оплатили» після 15:55; тік — лише банківський день 16:00–19:59',
+    [DD.done({dailySent: '2026-12-08'}, '2026-12-08', S), DD.done({dailySent: '2026-12-07', paidTs: S - 3600000}, '2026-12-08', S), DD.done({paidTs: S + 600000}, '2026-12-08', S), DD.done({}, '2026-12-08', S),
+     DD.due(15, true), DD.due(16, true), DD.due(19, true), DD.due(20, true), DD.due(17, false)],
+    [true, false, true, false, false, true, true, false, false]);
+  check('розсилка 16:00: тригер і тік', 'bankGroupsDaily → _bankDailyRun з бюджетом; invoiceQueueTick підхоплює решту; кожна локація — окремий прогін з daily:true',
+    {trig: /function bankGroupsDaily\(e\)\{[^\n]*_bankDailyRun\(BANK_DAILY_TRIG_MS\)/.test(src), tick: /_bankDailyPiggy\(\);[^\n]*BANK_DAILY_TRIG_NAME/.test(src),
+     perLoc: /_bankDaily__impl\(\{daily:true, loc:l/.test(src), mark: /opts\.daily\) st\.dailySent = today/.test(src)},
+    {trig: true, tick: true, perLoc: true, mark: true});
+}
+
 // ── v7.668: розклад додаткових — рядок аркуша → запис ──
 if (src.indexOf('function _dopSchedRec(') >= 0){
   const R = new Function(fn('_dopSchedRec') + '\nreturn _dopSchedRec;')();

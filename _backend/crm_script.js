@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.670: групи «Банк» — «⏳ очікує оплати» без квитанцій («сплачено» в підписі, PDF банку без постачальника), сум з дати (2,12…), повторних файлів і заявок, оплачених за випискою (OPEX_Витрати_Лог); розсилка 16:00 по локаціях: тригер до 4 хв + invoiceQueueTick до 20:00 (dailySent), як «Боржники»
 // v7.668: розклад додаткових — аркуш «Додаткові_Розклад» (одноразовий імпорт з «Гуртки по локаціях», джерело більше не читаємо); GET getDopSchedule, POST dopScheduleSave (лише CFO, журнал «Додаткові_Розклад_Журнал»); каталоги/відмітки/Payment/Salary не чіпає
 // v7.667: v7.666 скасовано (CFO 08.12): факт листопада в Salary вже містить повну ЗП — грудневі відомості не додаємо; «Фонд ЗП» як у v7.665 (виплачено = лише факт Salary минулого місяця)
 // v7.665: «Фонд ЗП», блок минулого місяця — виплачено = ФАКТ Salary за той місяць (готівка + картка), нараховано = бюджет Salary, залишок = нараховано − факт; у групу лише ці три рядки (банк для «Виплачено» не береться). Банк — лише контроль у bankSalaryPreview (CFO): списано з рахунків більше за факт Salary → «⚠ розбіжність з банком»
@@ -5514,12 +5515,16 @@ function _bankQueue(loc, cats, exceptId, now){
     if (String(v[r][c('локація')] || '').trim() !== loc) continue;
     var st = String(v[r][c('статус')] || '').trim(); if (st === INV_ST.REJECTED) continue;
     var id = String(v[r][c('invoice_id')]), amt = Number(v[r][c('сума')]) || 0, cms = _invDateMs(v[r][c('created_at')]);
-    var row = {id:id, amount:amt, sup:_bankSupKey(v[r][c('ЄДРПОУ')], v[r][c('постачальник')]), num:String(v[r][c('№ рахунку')] || '').trim(), createdMs:cms};
+    var row = {id:id, amount:amt, sup:_bankSupKey(v[r][c('ЄДРПОУ')], v[r][c('постачальник')]), num:String(v[r][c('№ рахунку')] || '').trim(), createdMs:cms,
+               caption:String(v[r][c('підпис')] || ''), fileName:String(v[r][c('file_name')] || '').trim(), fileId:String(v[r][c('file_id')] || '').trim(),
+               edrpou:String(v[r][c('ЄДРПОУ')] || '').trim(), supplier:String(v[r][c('постачальник')] || '').trim()};   // v7.670
     if (amt && cms >= since - BANK_INV_DUP_DAYS * 86400000) ctx.others.push(row);
     if (st !== INV_ST.PARSED || !amt || id === String(exceptId || '') || cms < since) continue;
     cand.push({r:r, row:row});
   }
+  var skipped = [], sctx = cand.length ? {prior:ctx.others, paid:_bankStmtPaid(loc, v, H)} : null;   // v7.670: квитанції / сума з дати / повтор файлу / оплачено за випискою
   cand.forEach(function(x){
+    var why = _bankQueueSkip(x.row, sctx); if (why){ skipped.push({id:x.row.id, amount:x.row.amount, reason:why}); return; }
     var rr = x.r, w = x.row, cat = _bankInvCat(v[rr][c('стаття (з підпису)')], names);
     var chk = ok[w.id] ? {kind:'ok', reasons:[]} : _bankInvCheck({id:w.id, amount:w.amount, budget:cat ? bud[cat] : null, dateISO:_bankInvIso(v[rr][c('дата рахунку')]),
       createdISO:w.createdMs ? Utilities.formatDate(new Date(w.createdMs), 'Europe/Kiev', 'yyyy-MM-dd') : '', createdMs:w.createdMs, sup:w.sup, num:w.num}, ctx);
@@ -5531,7 +5536,54 @@ function _bankQueue(loc, cats, exceptId, now){
     if (chk.kind === 'prev'){ prev += w.amount; return; }
     q[cat] = (q[cat] || 0) + w.amount; list.push({id:w.id, cat:cat, amount:w.amount});
   });
-  return {sum:q, list:list, suspect:suspect, prev:Math.round(prev * 100) / 100};
+  return {sum:q, list:list, suspect:suspect, prev:Math.round(prev * 100) / 100, skipped:skipped};
+}
+// v7.670: «⏳ очікує оплати» — лише справжні неоплачені рахунки. Чиста (тест). inv {id, amount, caption, fileName, fileId, edrpou, supplier, createdMs};
+//   ctx {prior:[рядки тієї ж локації, як inv], paid:[{amount, edrpou, ms, used}] — оплати локації з OPEX_Витрати_Лог, ще не закриті заявками}.
+//   Повертає причину пропуску або ''. Оплату, зіставлену з заявкою, позначає used (одна оплата — одна заявка).
+var BANK_Q_PAID_DAYS = 10;
+function _bankQueueSkip(inv, ctx){
+  ctx = ctx || {};
+  var amt = Number(inv.amount) || 0, cap = String(inv.caption || ''), cents = Math.round(amt * 100) % 100;
+  if (/(^|[^а-яіїєґ])(с|о)плачен|(^|[^а-яіїєґ])(с|о)платил/i.test(cap) && !/(с|о)плачен[а-яіїєґ]*\s*\?|оплатіть|сплатіть|доплат|оплатити|сплатити/i.test(cap))
+    return 'квитанція («сплачено» в підписі)';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.pdf$/i.test(String(inv.fileName || '')) && !inv.edrpou && !inv.supplier)
+    return 'квитанція банку (без постачальника і ЄДРПОУ)';
+  if (amt >= 1 && amt < 32 && cents >= 1 && cents <= 12) return 'сума ' + String(amt).replace('.', ',') + ' розпізнана з дати';
+  var me = Number(inv.createdMs) || 0;
+  var dup = (ctx.prior || []).filter(function(o){
+    if (String(o.id) === String(inv.id) || Math.abs((Number(o.amount) || 0) - amt) >= 0.01) return false;
+    var om = Number(o.createdMs) || 0; if (!(om < me || (om === me && Number(o.id) < Number(inv.id)))) return false;
+    return (inv.fileName && o.fileName === inv.fileName) || (inv.fileId && o.fileId === inv.fileId);
+  })[0];
+  if (dup) return 'повтор файлу #' + dup.id;
+  var hit = (ctx.paid || []).filter(function(p){
+    return !p.used && Math.abs((Number(p.amount) || 0) - amt) < 0.01 && (!inv.edrpou || !p.edrpou || String(p.edrpou) === String(inv.edrpou)) &&
+      (!me || Number(p.ms) >= me - BANK_Q_PAID_DAYS * 86400000);
+  })[0];
+  if (hit){ hit.used = true; return 'оплачено за випискою ' + (hit.date || ''); }
+  return '';
+}
+// v7.670: оплати локації з OPEX_Витрати_Лог («внесено», 60 днів), частини одного платежу (…-split-N) — разом; без тих, що вже закрили заявку (matched_ref).
+var _BANK_STMT_LOG = null;
+function _bankStmtPaid(loc, v, H){
+  var claimed = {}, mc = H.indexOf('matched_ref');
+  if (mc >= 0) for (var r = 1; r < v.length; r++) String(v[r][mc] || '').split('+').forEach(function(x){ x = x.trim(); if (x) claimed[x] = 1; });
+  if (!_BANK_STMT_LOG){ var sh = null; try { sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(OPEX_EXP_LOG_SHEET); } catch(_e){}
+    _BANK_STMT_LOG = sh && sh.getLastRow() >= 2 ? sh.getDataRange().getValues() : [[]]; }   // один раз за виконання
+  var L = _BANK_STMT_LOG; if (L.length < 2) return [];
+  var h = L[0].map(String), ci = function(n){ return h.indexOf(n); };
+  var cL = ci('Локація'), cD = ci('Дата платежу'), cR = ci('Референс'), cE = ci('ЄДРПОУ'), cS = ci('Сума'), cSt = ci('Статус');
+  var since = Date.now() - 60 * 86400000, by = {};
+  for (var i = 1; i < L.length; i++){
+    if (String(L[i][cL] || '').trim() !== loc || String(L[i][cSt] || '').trim() !== 'внесено') continue;
+    var d = L[i][cD], ms = d instanceof Date ? d.getTime() : _invDateMs(d); if (!ms || ms < since) continue;
+    var ref = String(L[i][cR] || '').trim().replace(/-split-\d+$/, ''); if (!ref || claimed[ref]) continue;
+    var o = by[ref] || (by[ref] = {amount:0, edrpou:String(L[i][cE] || '').replace(/^'/, '').trim(), ms:ms,
+                                   date:d instanceof Date ? Utilities.formatDate(d, 'Europe/Kiev', 'dd.MM.yyyy') : String(d || '').trim()});
+    o.amount = Math.round((o.amount + (typeof L[i][cS] === 'number' ? L[i][cS] : toNum(L[i][cS]))) * 100) / 100;
+  }
+  return Object.keys(by).map(function(k){ return by[k]; });
 }
 // Посилання на повідомлення з рахунком (лише супергрупа -100…); звичайна група посилань не має.
 function _invMsgLink(chat, msg, thread){
@@ -5677,7 +5729,7 @@ function _bankDaily__impl(opts){
         if (!opts.dryRun) _bankSuspectNotify(loc, q.suspect);
         var t3 = _bankOpexTexts(_bankLocTitle(loc), mName, _bankOpexCalc(cats, q.sum), dayLabel, day / new Date(Y, M, 0).getDate() * 100);   // v7.546
         r.texts.opex = t3;
-        if (opts.dryRun){ r.queue = q.list; r.queueSuspect = q.suspect; r.queuePrev = q.prev; }   // v7.537: склад черги — у прев'ю
+        if (opts.dryRun){ r.queue = q.list; r.queueSuspect = q.suspect; r.queuePrev = q.prev; r.queueSkipped = q.skipped; }   // v7.670 + пропущені   // v7.537: склад черги — у прев'ю
         if (!opts.dryRun){ t3.forEach(function(t){ if (_bankSend(loc, t, 'opex').ok) r.sent++; }); st.opexSent = today; }
       }
       if (want('over') && !(_test && !opts.dryRun)){
@@ -5697,6 +5749,7 @@ function _bankDaily__impl(opts){
         r.texts.salary = t5;
         if (!opts.dryRun){ t5.forEach(function(t){ if (_bankSend(loc, t, 'salary').ok) r.sent++; }); st.salarySent = today; }
       }
+      if (!opts.dryRun && opts.daily) st.dailySent = today;   // v7.670: розсилку 16:00 цій локації зроблено
       if (!opts.dryRun) _bankStateSave(loc, st);
     } catch(e){ r.error = String(e && e.message || e); _tgErr('bank:daily', loc + ': ' + r.error); }
   });
@@ -5837,7 +5890,34 @@ function _bankDebtPiggy(){
     } }
   finally { lk.releaseLock(); }
 }
-function bankGroupsDaily(e){ var _t = Date.now(); try { return _bankDaily__impl({}); } finally { _trigAcc('bankGroupsDaily', _t); } }
+// v7.670: розсилка 16:00 (Оплатили, OPEX, перевищення, Фонд ЗП) — по локаціях з бюджетом часу: тригер 16:00 бере скільки встигне (до 4 хв),
+//   решту — invoiceQueueTick (≤100 с за тік) до 20:00, як «Боржники». Локація зроблена — dailySent = сьогодні
+//   (або «Оплатили» вже пішли сьогодні після 15:55 — щоб не повторити день, коли прогін був до цієї версії).
+var BANK_DAILY_UNTIL = 20, BANK_DAILY_TRIG_MS = 240000, BANK_DAILY_TICK_MS = 100000, BANK_DAILY_TRIG_NAME = 'розсилка 16:00 «Банк» (на invoiceQueueTick)';
+function _bankDailyDone(st, today, startMs){ return String((st || {}).dailySent || '') >= today || Number((st || {}).paidTs || 0) >= startMs; }
+function _bankDailyDue(hour, bankDay){ return !!bankDay && hour >= BANK_SEND_HOUR && hour < BANK_DAILY_UNTIL; }
+function _bankDailyRun(budgetMs){
+  var now = new Date(), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H'));
+  if (!_bankDailyDue(hour, _invBankDayKyiv(now))) return {ok:true, skipped:'не час'};
+  var today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
+  var startMs = Utilities.parseDate(today + ' ' + ('0' + BANK_SEND_HOUR).slice(-2) + ':00', 'Europe/Kiev', 'yyyy-MM-dd HH:mm').getTime() - 5 * 60000;
+  var left = Object.keys(_bankGroups()).filter(function(l){ return _bankLive(l) && !_bankDailyDone(_bankState(l), today, startMs); });
+  if (!left.length) return {ok:true, done:true};
+  var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return {ok:true, skipped:'зайнято'};
+  var out = {ok:true, sent:[]};
+  try { var t0 = Date.now();
+    for (var i = 0; i < left.length && Date.now() - t0 < budgetMs; i++){
+      var l = left[i]; if (_bankDailyDone(_bankState(l), today, startMs)) continue;   // інший тік встиг
+      var res = _bankDaily__impl({daily:true, loc:l, now:new Date()});
+      var st = _bankState(l); if (String(st.dailySent || '') < today){ st.dailySent = today; _bankStateSave(l, st); }   // і з помилкою — не повторюємо по колу
+      out.sent.push(l + (((res.locs || {})[l] || {}).error ? ' (помилка)' : ''));
+    } }
+  finally { lk.releaseLock(); }
+  out.left = left.length - out.sent.length;
+  return out;
+}
+function _bankDailyPiggy(){ if (!_rcAutoCanStart(_EXEC_T0, Date.now())) return; _bankDailyRun(BANK_DAILY_TICK_MS); }
+function bankGroupsDaily(e){ var _t = Date.now(); try { return _bankDailyRun(BANK_DAILY_TRIG_MS); } finally { _trigAcc('bankGroupsDaily', _t); } }
 
 // ⚠️ одразу: тік черги заявок (≤5 хв) — нові розпізнані заявки підключених локацій, що виводять статтю за бюджет.
 function _bankCatNames(loc, M, catsBy){
@@ -10861,7 +10941,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.668', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.670', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16272,6 +16352,7 @@ function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTic
   try { _rcNightEnsure(); } catch(_ne){ try { _tgErr('rc:night', _ne); } catch(_x){} }   // v7.662 тригер нічного завантаження — 03:00
   var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
   var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
+  var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }
