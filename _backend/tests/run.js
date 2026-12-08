@@ -1603,6 +1603,21 @@ if (src.indexOf('\nfunction _invPrecheckBlock(') >= 0){
     } finally { Date.now = realNow; }
   } else { fail++; console.log('✗ допи: функцій черги експорту не знайдено'); }
 }
+// ── v7.668 (фронт): розклад — «Зараз» (день, половина до/після 13:00), запис без половини — в обох ──
+{
+  const hp = path.join(__dirname, '..', '..', 'activities.html');
+  if (fs.existsSync(hp)){
+    const h = fs.readFileSync(hp, 'utf8');
+    const hf = (name) => { const i = h.indexOf('function ' + name + '('); let d = 0;
+      for (let k = h.indexOf('{', i); k < h.length; k++){ if (h[k] === '{') d++; else if (h[k] === '}' && --d === 0) return h.slice(h.lastIndexOf('\n', i) + 1, k + 1); } };
+    const F = new Function(hf('_schNow') + hf('_schIn') + 'return {_schNow, _schIn};')();
+    const n1 = F._schNow(new Date(2026, 11, 8, 12, 59)), n2 = F._schNow(new Date(2026, 11, 8, 13, 0)), n3 = F._schNow(new Date(2026, 11, 13, 10, 0));
+    const both = {day: 2, half: 'both'}, one = {day: 2, half: '1'};
+    check('Розклад: «Зараз» v7.668', 'вт 12:59 → І, 13:00 → ІІ, неділя → 7; «половину не вказано» — в обох половинах, «І» — лише в І',
+      [n1, n2, n3.day, F._schIn(both, 2, '1'), F._schIn(both, 2, '2'), F._schIn(one, 2, '2'), F._schIn(one, 3, '1')],
+      [{day: 2, half: '1'}, {day: 2, half: '2'}, 7, true, true, false, false]);
+  }
+}
 // ── v7.594 (фронт): відмітка при LOCK_TIMEOUT / обриві мережі — повтор, а не зникнення ──
 {
   const hp = path.join(__dirname, '..', '..', 'activities.html');
@@ -2458,6 +2473,18 @@ if (src.indexOf('function _bankSalPayCalc(') >= 0){
   const LN = K.lines('Листопад', 50000, 52000);
   check('«Фонд ЗП» блок минулого місяця v7.665', 'лише нараховано / виплачено / залишок (факт Salary) у <code>, без банку',
     LN, ['', '<b>Листопад</b>', '<code>Нараховано  50 000</code>', '<code>Виплачено   52 000</code>', '<code>Залишок     −2 000</code>']);
+}
+
+// ── v7.668: розклад додаткових — рядок аркуша → запис ──
+if (src.indexOf('function _dopSchedRec(') >= 0){
+  const R = new Function(fn('_dopSchedRec') + '\nreturn _dopSchedRec;')();
+  const cat = {'5': {id:5, name:'Гончарство', active:true}, '9': {id:9, name:'Вокал', active:false}};
+  const a = R(['ds_1', 'Оранж', 1, 'both', 'Гончарство', '1-2 гр', 5, 'Гончарство', true, 'Гончарство (1-2 гр) — І або ІІ?'], cat);
+  const b = R(['ds_2', 'Тичини', 3, '2', 'Вокал', '', '9', '', false, ''], cat);
+  const c = R(['ds_3', 'Тичини', 4, 1, 'Йога', '2 гр', '', '', 'FALSE', ''], cat);
+  check('Розклад додаткових v7.668', 'обидві половини з позначкою; неактивне/відсутнє в каталозі → inCatalog=false; число 1 у половині → «1»',
+    [a.half, a.halfUnknown, a.inCatalog, a.catName, b.inCatalog, b.half, c.half, c.inCatalog, c.halfUnknown, c.day],
+    ['both', true, true, 'Гончарство', false, '2', '1', false, false, 4]);
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

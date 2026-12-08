@@ -920,6 +920,7 @@ select,input,textarea{font-family:inherit}
     <button class="mt-btn active" id="mtCatalog">📋 Каталог занять</button>
     <button class="mt-btn" id="mtAttendance" data-permission="attendance-view">📝 Відвідуваність</button>
     <button class="mt-btn" id="mtAnalytics"  data-permission="attendance-view">📊 Аналітика</button>
+    <button class="mt-btn" id="mtSchedule">📅 Розклад</button>
     <button class="mt-btn" id="mtExport" data-permission="export-payments">💳 Експорт у Пейменти + Salary</button>
   </div>
 
@@ -1188,6 +1189,43 @@ select,input,textarea{font-family:inherit}
   </div>
 
   <!-- ── ETAP 4: ЕКСПОРТ В ПЕЙМЕНТИ ── -->
+  <!-- ── v7.668: РОЗКЛАД (аркуш «Додаткові_Розклад»; правка — лише CFO) ── -->
+  <style>
+  .sch-now{background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(0,0,0,.06);padding:14px 16px;margin-bottom:14px}
+  .sch-now-h{font-weight:800;font-size:15px;margin-bottom:8px}
+  .sch-now-h .sub{font-weight:600;color:#6b7b8c;font-size:13px;margin-left:6px}
+  .sch-now-loc{margin:8px 0 2px;font-weight:700;font-size:13px;color:#33475b}
+  .sch-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .sch-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #d7dde5;background:#f7fafd;border-radius:8px;padding:5px 9px;font-size:13px;line-height:1.3}
+  .sch-chip.warn{border-color:#f0c36d;background:#fff8e6}
+  .sch-chip .w{font-size:11px;color:#a15c00;font-weight:700}
+  .sch-chip .ed{cursor:pointer;color:#2f6fed;font-size:12px;margin-left:2px}
+  .sch-empty{color:#8a97a6;font-size:13px}
+  .sch-grid{width:100%;border-collapse:separate;border-spacing:4px;table-layout:fixed}
+  .sch-grid th{background:#f5f8fc;border-radius:6px;padding:7px 4px;font-size:12.5px}
+  .sch-grid th.today{background:#2f80ed;color:#fff}
+  .sch-grid td{background:#fff;border:1px solid #e3e9f0;border-radius:8px;vertical-align:top;padding:6px;min-height:60px}
+  .sch-grid td.today{background:#f0f7ff;border-color:#b9cdff}
+  .sch-grid td.now{box-shadow:inset 0 0 0 2px #2f80ed}
+  .sch-grid td .sch-chip{display:flex;margin-bottom:4px;width:100%;box-sizing:border-box}
+  .sch-grid .rh{background:#f5f8fc;font-weight:700;font-size:12.5px;text-align:center;border-radius:6px}
+  .sch-grid .rh small{display:block;font-weight:500;color:#8a97a6}
+  .sch-add{border:1px dashed #b9cdff;background:transparent;color:#2f6fed;border-radius:7px;padding:2px 8px;cursor:pointer;font-size:12px}
+  .sch-ov{position:fixed;inset:0;background:rgba(20,30,40,.35);display:flex;align-items:center;justify-content:center;z-index:9999}
+  .sch-dlg{background:#fff;border-radius:12px;padding:18px;width:min(420px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.2)}
+  .sch-dlg label{display:block;font-size:12px;color:#6b7b8c;margin:10px 0 3px}
+  .sch-dlg select,.sch-dlg input{width:100%;padding:7px 9px;border:1px solid #d7dde5;border-radius:8px;font-size:14px;box-sizing:border-box}
+  .sch-dlg .row{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
+  @media (max-width:700px){ .sch-grid{table-layout:auto} .sch-wrap{overflow-x:auto} }
+  </style>
+  <div id="scheduleMode" class="hidden">
+    <div id="schNow" class="sch-now"></div>
+    <div class="card">
+      <div class="card-hd"><h3 id="schWeekTitle">📅 Розклад на тиждень</h3></div>
+      <div class="card-bd sch-wrap"><div id="schWeek"></div></div>
+    </div>
+  </div>
+
   <div id="exportMode" class="hidden">
     <div class="exp-filters">
       <div class="ana-fg">
@@ -2521,6 +2559,7 @@ function onActiveLocChange(){
   if (S.mode === 'catalog')         renderCatalog();
   else if (S.mode === 'attendance') renderAttendanceBoard();
   else if (S.mode === 'analytics')  renderAnalytics();
+  else if (S.mode === 'schedule')   renderSchedule();
 }
 
 // Лічильник у барі локації. Рахуємо ЗАВЖДИ від поточної S.activeLoc (а не від
@@ -3033,6 +3072,8 @@ function switchMode(m){
   $('attendanceMode').classList.toggle('hidden', m !== 'attendance');
   $('analyticsMode') .classList.toggle('hidden', m !== 'analytics');
   $('exportMode')    .classList.toggle('hidden', m !== 'export');
+  $('scheduleMode')  .classList.toggle('hidden', m !== 'schedule');
+  $('mtSchedule')  .classList.toggle('active', m === 'schedule');
   $('mtCatalog')   .classList.toggle('active', m === 'catalog');
   $('mtAttendance').classList.toggle('active', m === 'attendance');
   $('mtAnalytics') .classList.toggle('active', m === 'analytics');
@@ -3043,6 +3084,120 @@ function switchMode(m){
   if (m === 'attendance')      initAttendanceTab();
   else if (m === 'analytics')  initAnalyticsTab();
   else if (m === 'export')     initExportTab();
+  else if (m === 'schedule')   initScheduleTab();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// v7.668: РОЗКЛАД ДОДАТКОВИХ — «Зараз» + тиждень пн–пт × І/ІІ половина
+// І половина — до 13:00, ІІ — після. half 'both' = половину не вказано → в обох.
+// ═══════════════════════════════════════════════════════════════
+var SCH = {items: null, loading: false, loadedAt: 0};
+var SCH_DAYS = ['', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', 'Пʼятниця'];
+var SCH_DAYS_S = ['', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт'];
+function _schNow(d){   // чиста: {day 0..6 (1=пн), half '1'|'2'}
+  d = d || new Date(); var wd = d.getDay(); return {day: wd === 0 ? 7 : wd, half: d.getHours() < 13 ? '1' : '2'};
+}
+function _schAllLocs(){ return isCFO() || isHR(); }
+function _schIn(it, day, half){ return Number(it.day) === day && (it.half === half || it.half === 'both'); }
+function _schChip(it, canEdit){
+  var nm = it.catName || it.name, warn = !it.inCatalog || it.halfUnknown;
+  var h = '<span class="sch-chip' + (warn ? ' warn' : '') + '" title="' + escapeHtml(it.src || '') + '"><span>' + escapeHtml(nm) +
+          (it.groups ? ' · ' + escapeHtml(it.groups) : '') + '</span>';
+  if (!it.inCatalog) h += '<span class="w">⚠ немає в каталозі</span>';
+  if (it.halfUnknown) h += '<span class="w">⚠ половину не вказано</span>';
+  if (canEdit) h += '<span class="ed" data-sch-edit="' + escapeHtml(it.id) + '" title="Змінити">✎</span>';
+  return h + '</span>';
+}
+async function loadSchedule(force){
+  if (SCH.items && !force && Date.now() - SCH.loadedAt < 300000) return;
+  SCH.loading = true;
+  try {
+    var r = await _afTryFetch(CFG.SCRIPT_URL + '?action=getDopSchedule' + (S.user && S.user.id ? '&actorId=' + encodeURIComponent(S.user.id) : ''), {redirect: 'follow'});
+    var j = await r.json();
+    if (!j || !j.ok) throw new Error(j && j.error || 'помилка');
+    SCH.items = j.items || []; SCH.loadedAt = Date.now();
+  } finally { SCH.loading = false; }
+}
+async function initScheduleTab(){
+  if (!SCH.items){ $('schNow').innerHTML = '<span class="sch-empty">Завантаження розкладу…</span>'; $('schWeek').innerHTML = ''; }
+  if (!SCH.timer) SCH.timer = setInterval(function(){ if (S.mode === 'schedule') renderSchedule(); }, 60000);   // «Зараз» живе: о 13:00 перемикається на ІІ половину
+  try { await loadSchedule(false); }
+  catch(e){ $('schNow').innerHTML = '<span class="sch-empty">⚠️ Не вдалося завантажити розклад: ' + escapeHtml(e && e.message || e) +
+              ' <button class="sch-add" onclick="initScheduleTab()">↻ Оновити</button></span>'; return; }
+  renderSchedule();
+}
+function renderSchedule(){
+  if (!SCH.items || S.mode !== 'schedule') return;
+  var now = _schNow(), loc = S.activeLoc, canEdit = isCFO(), all = _schAllLocs();
+  // ── Зараз ──
+  var hn = '<div class="sch-now-h">🕘 Зараз <span class="sub">' + (now.day <= 5 ? SCH_DAYS[now.day] + ', ' + (now.half === '1' ? 'І половина (до 13:00)' : 'ІІ половина (після 13:00)') : 'вихідний') + '</span></div>';
+  if (now.day > 5) hn += '<div class="sch-empty">Сьогодні вихідний — занять за розкладом немає.</div>';
+  else {
+    var locs = all ? sortByLocationOrder(Object.keys(SCH.items.reduce(function(a, it){ a[it.loc] = 1; return a; }, {}))) : [loc];
+    var any = false;
+    locs.forEach(function(L){
+      var cur = SCH.items.filter(function(it){ return it.loc === L && _schIn(it, now.day, now.half); });
+      if (!cur.length && all) return;
+      any = any || cur.length > 0;
+      hn += (all ? '<div class="sch-now-loc">📍 ' + escapeHtml(L) + '</div>' : '') +
+            '<div class="sch-chips">' + (cur.length ? cur.map(function(it){ return _schChip(it, false); }).join('') : '<span class="sch-empty">Зараз занять за розкладом немає</span>') + '</div>';
+    });
+    if (all && !any) hn += '<div class="sch-empty">Зараз занять за розкладом немає в жодній локації.</div>';
+  }
+  $('schNow').innerHTML = hn;
+  // ── Тиждень обраної локації ──
+  var its = SCH.items.filter(function(it){ return it.loc === loc; });
+  $('schWeekTitle').textContent = '📅 Розклад на тиждень — ' + loc + ' (' + its.length + ')';
+  var h = '<table class="sch-grid"><thead><tr><th style="width:90px"></th>';
+  for (var d = 1; d <= 5; d++) h += '<th class="' + (d === now.day ? 'today' : '') + '">' + SCH_DAYS[d] + (d === now.day ? ' · сьогодні' : '') + '</th>';
+  h += '</tr></thead><tbody>';
+  ['1', '2'].forEach(function(hf){
+    h += '<tr><td class="rh">' + (hf === '1' ? 'І половина<small>до 13:00</small>' : 'ІІ половина<small>після 13:00</small>') + '</td>';
+    for (var d = 1; d <= 5; d++){
+      var cell = its.filter(function(it){ return _schIn(it, d, hf); });
+      h += '<td class="' + (d === now.day ? 'today' : '') + (d === now.day && hf === now.half ? ' now' : '') + '">' +
+           cell.map(function(it){ return _schChip(it, canEdit); }).join('') +
+           (canEdit ? '<button class="sch-add" data-sch-add="' + d + '|' + hf + '">＋</button>' : '') + '</td>';
+    }
+    h += '</tr>';
+  });
+  h += '</tbody></table>';
+  if (!its.length) h += '<div class="sch-empty" style="margin-top:8px">Для цієї локації розклад ще не заведено.</div>';
+  $('schWeek').innerHTML = h;
+}
+function openScheduleEdit(item, day, half){
+  var loc = item ? item.loc : S.activeLoc;
+  var acts = (S.items || []).filter(function(a){ return a.loc === loc && (a.active !== false || (item && String(a.id) === String(item.activityId))); });
+  var ov = document.createElement('div'); ov.className = 'sch-ov';
+  var opt = acts.map(function(a){ return '<option value="' + a.id + '"' + (item && String(a.id) === String(item.activityId) ? ' selected' : '') + '>' + escapeHtml(a.name) + '</option>'; }).join('');
+  var hv = item ? item.half : half, dv = item ? Number(item.day) : day;
+  ov.innerHTML = '<div class="sch-dlg"><div style="font-weight:800;font-size:15px">' + (item ? '✎ Змінити заняття' : '＋ Додати заняття') + ' · ' + escapeHtml(loc) + '</div>' +
+    (item && !item.inCatalog ? '<div class="sch-chip warn" style="margin-top:8px"><span class="w">⚠ «' + escapeHtml(item.name) + '» немає в каталозі — оберіть заняття</span></div>' : '') +
+    '<label>Заняття (з каталогу локації)</label><select id="schFAct"><option value="">— оберіть —</option>' + opt + '</select>' +
+    '<label>Групи</label><input id="schFGr" placeholder="напр. 2 гр, 1-2 гр, інд." value="' + escapeHtml(item ? item.groups : '') + '">' +
+    '<label>День</label><select id="schFDay">' + [1,2,3,4,5].map(function(d){ return '<option value="' + d + '"' + (d === dv ? ' selected' : '') + '>' + SCH_DAYS[d] + '</option>'; }).join('') + '</select>' +
+    '<label>Половина дня</label><select id="schFHalf"><option value="1"' + (hv === '1' ? ' selected' : '') + '>І половина (до 13:00)</option><option value="2"' + (hv === '2' ? ' selected' : '') +
+    '>ІІ половина (після 13:00)</option><option value="both"' + (hv === 'both' ? ' selected' : '') + '>⚠ не вказано (в обох)</option></select>' +
+    '<div class="row">' + (item ? '<button class="btn btn-secondary" id="schFDel" style="margin-right:auto;color:#b3261e">🗑 Видалити</button>' : '') +
+    '<button class="btn btn-secondary" id="schFCancel">Скасувати</button><button class="btn" id="schFSave">Зберегти</button></div></div>';
+  document.body.appendChild(ov);
+  var close = function(){ ov.remove(); };
+  ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
+  $('schFCancel').onclick = close;
+  var send = async function(op){
+    var it = {id: item ? item.id : '', loc: loc, day: Number($('schFDay').value), half: $('schFHalf').value,
+              groups: $('schFGr').value.trim(), activityId: $('schFAct').value};
+    if (op !== 'delete' && !it.activityId){ showToast('Оберіть заняття з каталогу', 'error'); return; }
+    if (op === 'delete' && !confirm('Видалити «' + (item.catName || item.name) + '» з розкладу?')) return;
+    $('schFSave').disabled = true;
+    var r = await saveBackend('dopScheduleSave', {op: op, item: it});
+    if (r && r.ok === false){ $('schFSave').disabled = false; showToast('⚠️ ' + (r.error || 'Не збережено'), 'error'); return; }
+    close(); showToast('✅ Розклад оновлено', 'success');
+    try { await loadSchedule(true); } catch(_){}
+    renderSchedule();
+  };
+  $('schFSave').onclick = function(){ send(item ? 'update' : 'add'); };
+  if (item) $('schFDel').onclick = function(){ send('delete'); };
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -5022,6 +5177,14 @@ function bindEventListeners(){
   $('mtAnalytics').addEventListener('click', function(){
     if (this.disabled) return;
     switchMode('analytics');
+  });
+  $('mtSchedule').addEventListener('click', function(){ switchMode('schedule'); });
+  $('scheduleMode').addEventListener('click', function(e){
+    if (!isCFO()) return;
+    var ed = e.target.closest && e.target.closest('[data-sch-edit]');
+    if (ed){ var it = (SCH.items || []).filter(function(x){ return x.id === ed.dataset.schEdit; })[0]; if (it) openScheduleEdit(it); return; }
+    var ad = e.target.closest && e.target.closest('[data-sch-add]');
+    if (ad){ var p = ad.dataset.schAdd.split('|'); openScheduleEdit(null, Number(p[0]), p[1]); }
   });
   $('mtExport').addEventListener('click', function(){
     if (this.disabled) return;

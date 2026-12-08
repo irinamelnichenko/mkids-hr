@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.668: розклад додаткових — аркуш «Додаткові_Розклад» (одноразовий імпорт з «Гуртки по локаціях», джерело більше не читаємо); GET getDopSchedule, POST dopScheduleSave (лише CFO, журнал «Додаткові_Розклад_Журнал»); каталоги/відмітки/Payment/Salary не чіпає
 // v7.667: v7.666 скасовано (CFO 08.12): факт листопада в Salary вже містить повну ЗП — грудневі відомості не додаємо; «Фонд ЗП» як у v7.665 (виплачено = лише факт Salary минулого місяця)
 // v7.665: «Фонд ЗП», блок минулого місяця — виплачено = ФАКТ Salary за той місяць (готівка + картка), нараховано = бюджет Salary, залишок = нараховано − факт; у групу лише ці три рядки (банк для «Виплачено» не береться). Банк — лише контроль у bankSalaryPreview (CFO): списано з рахунків більше за факт Salary → «⚠ розбіжність з банком»
 // v7.664: «Боржники» о 13:00 (було 08:00); «Фонд ЗП» — блок минулого місяця: нараховано (Salary, бюджет місяця) / виплачено з виписок з 1-го / залишок; виплачене — лише реальні списання: пакети зарплатного проєкту (ID пакета = №відомості в «Звірка_ЗП_Лог» → локація), без відомості — «не зіставлено»; прямі перекази працівникам (ІПН або ПІБ з HR); податки, позики, фіндопомога — ні. Виписки — нічне завантаження 03:00 складає списання в «Банк_ЗП» (без нових запитів до банку); bankSalaryPreview — перевірка без надсилання (CFO)
@@ -10860,7 +10861,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.667', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.668', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10972,6 +10973,7 @@ function doGet(e) {
     else if (action === 'getMealCatalog')            result = getMealCatalog(e.parameter.loc || '');                                                                    // v7.104 харчування — каталог
     else if (action === 'getMealMarks')              result = getMealMarks({loc:e.parameter.loc||'', year:e.parameter.year||'', month:e.parameter.month||''});          // v7.104 харчування — відмітки
     else if (action === 'getActivitiesCatalog')      result = getActivitiesCatalog(e.parameter && e.parameter.loc || '');
+    else if (action === 'getDopSchedule')            result = getDopSchedule(e.parameter || {});      // v7.668 розклад додаткових
     else if (action === 'getAttendanceMarks')         result = getAttendanceMarks(e.parameter || {});
     else if (action === 'dopExportQueueStatus')       result = dopExportQueueStatus();   // v7.594 черга експорту допів
     else if (action === 'getDopMerges')               result = getDopMerges(e.parameter || {});
@@ -11246,6 +11248,7 @@ function doPost(e) {
     else if (body.action === 'reconcileUndo'){              result = reconcileUndo(body || {}); try { CacheService.getScriptCache().remove(RC_PEND_CNT_KEY); } catch(_pc){} }
     else if (body.action === 'rcPendSkip')                  result = rcPendSkip(body || {}, false);   // v7.656
     else if (body.action === 'rcPendUnskip')                result = rcPendSkip(body || {}, true);    // v7.656
+    else if (body.action === 'dopScheduleSave')             result = dopScheduleSave(body || {});     // v7.668 розклад додаткових (CFO)
     else if (body.action === 'rcAutoSet')                   result = rcAutoSet(body || {});           // v7.661 перемикач автовнесення (CFO id 1)
     else if (body.action === 'rcPendApply')                 result = rcPendApply(body || {});         // v7.660 швидке внесення / «Внести всі 🟢»
     else if (body.action === 'rcPendRefresh')               result = rcPendRefresh(body || {});       // v7.656    // v7.644 скасувати автовнесення (CFO)
@@ -26089,6 +26092,68 @@ function getActivitiesCatalog(loc){
   } catch(e){
     return {ok: false, error: String(e && e.message || e)};
   }
+}
+
+// ── v7.668: РОЗКЛАД ДОДАТКОВИХ ЗАНЯТЬ ─────────────────────────────────────
+// Аркуш «Додаткові_Розклад»: id | loc | day (1–5, пн–пт) | half ('1' до 13:00, '2' після, 'both' — половину не вказано)
+//   | name | groups («2 гр», «інд.») | activityId (каталог) | catName | halfUnknown | src | updatedAt | updatedBy
+// Читання — усім з доступом до модуля (директор бачить свою локацію на фронті); правка — лише CFO, кожна зміна в журнал.
+var DOP_SCHED_SHEET = 'Додаткові_Розклад', DOP_SCHED_LOG = 'Додаткові_Розклад_Журнал';
+var DOP_SCHED_HDR = ['id','loc','day','half','name','groups','activityId','catName','halfUnknown','src','updatedAt','updatedBy'];
+// Чиста (тест): рядок аркуша → запис; назва з каталогу, якщо заняття є (перейменування в каталозі підхоплюється)
+function _dopSchedRec(r, catById){
+  var aid = String(r[6] == null ? '' : r[6]).trim(), a = aid ? (catById || {})[aid] : null, h = String(r[3]).trim();
+  return {id:String(r[0]), loc:String(r[1]).trim(), day:Number(r[2]) || 0, half:(h === '1' || h === '2') ? h : 'both',
+          name:String(r[4] || ''), groups:String(r[5] || ''), activityId:aid, catName:a ? a.name : '',
+          inCatalog:!!(a && a.active !== false), halfUnknown:r[8] === true || String(r[8]).toLowerCase() === 'true', src:String(r[9] || '')};
+}
+function _dopSchedSheet(create){
+  var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(DOP_SCHED_SHEET);
+  if (!sh && create){ sh = ss.insertSheet(DOP_SCHED_SHEET); sh.getRange(1, 1, 1, DOP_SCHED_HDR.length).setValues([DOP_SCHED_HDR]); sh.setFrozenRows(1); }
+  return sh;
+}
+// GET getDopSchedule[&loc=] → {ok, items}
+function getDopSchedule(p){
+  var loc = String((p || {}).loc || '').trim(), sh = _dopSchedSheet(false), cat = {};
+  if (!sh || sh.getLastRow() < 2) return {ok:true, items:[]};
+  (getActivitiesCatalog('').items || []).forEach(function(a){ cat[String(a.id)] = a; });
+  var items = sh.getRange(2, 1, sh.getLastRow() - 1, DOP_SCHED_HDR.length).getValues()
+    .filter(function(r){ return r[0] !== '' && r[1] !== '' && (!loc || String(r[1]).trim() === loc); })
+    .map(function(r){ return _dopSchedRec(r, cat); });
+  return {ok:true, items:items};
+}
+// POST {action:'dopScheduleSave', actorId, op:'add'|'update'|'delete', item:{id?, loc, day, half, groups, activityId, name?}}
+function dopScheduleSave(body){
+  body = body || {};
+  var me = (_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId;
+  if (!_bankCfo(me)) return {ok:false, code:'PERM_DENIED', error:'Розклад редагує лише CFO'};
+  var op = String(body.op || ''), it = body.item || {};
+  if (['add','update','delete'].indexOf(op) < 0) return {ok:false, error:'op: add | update | delete'};
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = _dopSchedSheet(true), n = sh.getLastRow() - 1, data = n > 0 ? sh.getRange(2, 1, n, DOP_SCHED_HDR.length).getValues() : [];
+    var idx = -1; if (op !== 'add') data.forEach(function(r, i){ if (String(r[0]) === String(it.id)) idx = i; });
+    if (op !== 'add' && idx < 0) return {ok:false, error:'Запис не знайдено: ' + it.id};
+    var before = idx >= 0 ? data[idx].slice() : null, actor = null; try { actor = _getActor(me); } catch(_a){}
+    var who = (actor && (actor.name || actor.login)) || String(me), now = new Date(), row = null;
+    if (op === 'delete'){ sh.deleteRow(idx + 2); }
+    else {
+      var day = Number(it.day), half = String(it.half || ''), aid = String(it.activityId || '').trim(), cat = null;
+      if (!(day >= 1 && day <= 5)) return {ok:false, error:'День: 1–5 (пн–пт)'};
+      if (['1','2','both'].indexOf(half) < 0) return {ok:false, error:'Половина: 1 | 2 | both'};
+      if (aid) (getActivitiesCatalog(String(it.loc || '')).items || []).forEach(function(a){ if (String(a.id) === aid) cat = a; });
+      if (aid && !cat) return {ok:false, error:'Заняття ' + aid + ' немає в каталозі локації ' + it.loc};
+      var name = cat ? cat.name : String(it.name || '').trim(); if (!name) return {ok:false, error:'Оберіть заняття'};
+      row = [op === 'add' ? 'ds_' + now.getTime() : before[0], String(it.loc || (before && before[1]) || '').trim(), day, half, name,
+             String(it.groups || '').trim(), aid, cat ? cat.name : '', half === 'both', before ? before[9] : '', now, who];
+      if (!row[1]) return {ok:false, error:'Локація?'};
+      if (op === 'add') sh.appendRow(row); else sh.getRange(idx + 2, 1, 1, row.length).setValues([row]);
+    }
+    var lg = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(DOP_SCHED_LOG);
+    if (!lg){ lg = SpreadsheetApp.openById(CONFIG_SHEET_ID).insertSheet(DOP_SCHED_LOG); lg.appendRow(['when','by','op','loc','id','before','after']); }
+    lg.appendRow([now, who, op, (row || before)[1], (row || before)[0], before ? JSON.stringify(before.slice(1, 10)) : '', row ? JSON.stringify(row.slice(1, 10)) : '']);
+    return {ok:true, id:(row || before)[0]};
+  } finally { lock.releaseLock(); }
 }
 
 // ───────────────────────────────────────────────────────────────────────────
