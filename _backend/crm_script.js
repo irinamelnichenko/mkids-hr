@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.684: v7.683 СКАСОВАНО (CFO 08.12) — ЗП допів «За заняття» знову група × дата з урахуванням обʼєднань і поділів (як «Аналітика»); dopSalaryAudit прибрано
 // v7.682: фін. дашборд — грудень більше не бере колонку річного підсумку («Итого 12 месяцев»/«Year», над ними «Факт+Бюджет»); один файл рахується один раз (2026: «Школа Кар'єрна» = файл Кар'єрної); аномалії (> 3× медіани, ідентичні цифри) → «Що не зчиталось»; знімок версії 2 перебудовується сам
 // v7.681: зведення відгуків о 18:00 — заголовок «📝 Відгуки груп «Банк»» (без «тестових»)
 // v7.680: групи «Банк» у повному режимі — відповіді директорів теж у «Банк_Відгуки» (зведення CFO о 18:00); Боржники — коментар до дитини як раніше + відгук; 12 груп переведено в повний режим
@@ -10959,7 +10960,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.682', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.684', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
