@@ -573,7 +573,7 @@ select,input{font-family:inherit}
   <div id="errBox" class="err hidden"></div>
 
   <div id="content" class="hidden">
-    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div>
+    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div><div id="opxAutoSw" style="margin-bottom:10px;display:none"></div><div id="opxPend" style="display:none"></div>
     <div id="rcBanner"></div>
     <div id="rcSummary" class="fc-chips"></div>
     <div class="inv-card">
@@ -1521,7 +1521,7 @@ function rcBankInit(){
     if (typeof sortByLocationOrder === 'function') locs = sortByLocationOrder(locs);
     var last = ''; try { last = localStorage.getItem('rc_bank_loc') || ''; } catch(_e){}
     sel.innerHTML = '<option value="">Усі локації</option>' + locs.map(function(l){ return '<option' + (l === last ? ' selected' : '') + '>' + escapeHtml(l) + '</option>'; }).join('');
-    try { if (typeof RCP !== 'undefined' && RCP.data) rcPendRender(); } catch(_p){}   // v7.657: лічильники в селекті й фільтр списку
+    try { if (typeof RCP !== 'undefined' && RCP.data) rcPendRender(); if (typeof OPX !== 'undefined' && OPX.data) opxPendRender(); } catch(_p){}   // v7.657: лічильники в селекті й фільтр списку
   }).catch(function(){});
 }
 async function rcFromBank(){
@@ -3161,6 +3161,141 @@ async function rcPendRefresh(){
   catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
   RCP.refreshing = false; rcPendLoad();
 }
+// ═══ v7.671: «📌 ЗАЛИШИЛОСЬ РОЗНЕСТИ — ВИТРАТИ» + перемикач «🤖 Автовнесення витрат» (вкладка «Витрати», лише CFO)
+//   Список — списання рахунків локацій, ще не внесені в OPEX. План сервера: 🟢 — однозначно (як попередні внесення / заявка), інакше — причина
+//   й пропозиція статті. «Внести» — opexAddExpenses (дедуп за референсом, закриті місяці), «Пропустити» — з причиною (можна повернути).
+var OPX = {busy:false, data:null, err:'', open:false, sel:{}, res:{}, refreshing:false, allBusy:false, sw:{on:null, busy:false, err:''}};
+function _opxShowSw(){ return _rcAutoSwitchShow(); }
+function _opxSwHtml(){
+  if (!_opxShowSw()) return '';
+  var s = OPX.sw, on = s.on === true, txt = s.on == null ? (s.err ? '⚠️ стан невідомий' : '…') : (on ? 'увімкнено' : 'вимкнено');
+  return '<span style="display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid ' + (on ? '#22a35a' : '#cfd6e0') + ';border-radius:10px;background:' + (on ? '#eafaf0' : '#f6f7f9') + '">'
+    + '<b style="font-size:13px">🤖 Автовнесення витрат: <span style="color:' + (on ? '#1b7a3a' : '#667') + '">' + txt + '</span></b>'
+    + (s.on == null ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (s.busy ? ' disabled' : '') + ' onclick="opxAutoToggle()">' + (s.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
+    + '</span>';
+}
+async function opxAutoStatusLoad(){
+  if (!_opxShowSw()) return;
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getOpexAutoStatus&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка'); OPX.sw.on = !!j.on; OPX.sw.err = ''; }
+  catch(e){ OPX.sw.err = String(e && e.message || e); }
+  opxPendRender();
+}
+async function opxAutoToggle(){
+  var s = OPX.sw; if (s.busy || s.on == null) return; var want = !s.on;
+  if (!confirm(want ? 'Увімкнути автовнесення витрат?\nЩоночі після завантаження виписок система сама вноситиме в OPEX лише однозначні 🟢 витрати (від сьогодні). Перекази мережі, ЗП/Salary, податки, Метро/кухня/пальне, нові контрагенти й незвичні суми — лишаються в списку.' : 'Вимкнути автовнесення витрат?')) return;
+  s.busy = true; opxPendRender();
+  try { var j = await _rcPost({action:'opexAutoSet', actorId:S.user && S.user.id, on:want}); if (!j.ok) throw new Error(j.error || 'помилка');
+    s.on = !!j.on; showToast('🤖 Автовнесення витрат ' + (j.on ? 'увімкнено' : 'вимкнено'), 'info', 4000); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  s.busy = false; opxPendRender();
+}
+async function opxPendLoad(){
+  if (!OPX.data){ OPX.busy = true; opxPendRender(); }
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getOpexPending&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка'); OPX.data = j; OPX.err = ''; if (j.on != null && OPX.sw.on == null && _opxShowSw()) OPX.sw.on = !!j.on; }
+  catch(e){ OPX.err = String(e && e.message || e); }
+  OPX.busy = false; opxPendRender();
+}
+function _opxSum(a){ return a.reduce(function(t, x){ return t + (Number(x.p.amount) || 0); }, 0); }
+function _opxX(k){ return ((OPX.data && OPX.data.pending) || []).concat((OPX.data && OPX.data.skipped) || []).filter(function(x){ return x.key === k; })[0]; }
+function _opxQ(k){ return escapeHtml(k).replace(/'/g, "\\'"); }
+function _opxPartsTxt(parts){ return (parts || []).map(function(q){ return escapeHtml(q.cat) + ' ' + fmtUah(q.amount) + (q.loc ? ' (' + escapeHtml(q.loc) + ')' : ''); }).join(' + '); }
+function _opxRow(x, kind){
+  var p = x.p || {}, pl = x.plan || {}, green = pl.status === 'auto', res = OPX.res[x.key] || {};
+  var cats = ((OPX.data && OPX.data.cats) || {})[x.loc] || [], sel = OPX.sel[x.key] != null ? OPX.sel[x.key] : (green ? '' : (pl.sug || ''));
+  var badge = green ? '<span style="color:#1b7a3a;font-weight:600">🟢 ' + _opxPartsTxt(pl.parts) + '</span><div style="font-size:11px;color:var(--gray)">' + escapeHtml(pl.reason) + '</div>'
+    : '<span style="color:#9a6a00">🟡 ' + escapeHtml(pl.reason || '') + '</span>' + (pl.sug ? '<div style="font-size:11px;color:var(--gray)">пропозиція: ' + escapeHtml(pl.sug) + '</div>' : '');
+  var act = '';
+  if (kind === 'skipped') act = '<span style="font-size:12px;color:var(--gray)">' + escapeHtml((x.skip || {}).reason || '') + ' · ' + escapeHtml((x.skip || {}).by || '') + '</span> <button class="btn btn-secondary btn-xs" onclick="opxUnskip(\'' + _opxQ(x.key) + '\')">повернути</button>';
+  else {
+    var opts = '<option value="">' + (green ? '— як у плані 🟢 —' : '— стаття —') + '</option>' + cats.map(function(c){ return '<option' + (c.toLowerCase() === String(sel).toLowerCase() ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('');
+    act = '<select class="form-control" style="max-width:190px;font-size:12px;padding:2px 4px" onchange="OPX.sel[\'' + _opxQ(x.key) + '\']=this.value">' + opts + '</select> '
+      + '<button class="btn btn-primary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="opxApply(\'' + _opxQ(x.key) + '\')">' + (res.busy ? '⏳' : 'Внести') + '</button> '
+      + '<button class="btn btn-secondary btn-xs" onclick="opxSkip(\'' + _opxQ(x.key) + '\')">Пропустити</button>'
+      + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : 'var(--gray)') + '">' + escapeHtml(res.msg) + '</div>' : '');
+  }
+  return '<tr><td style="white-space:nowrap">' + escapeHtml(p.date || '') + '</td><td style="text-align:right;white-space:nowrap"><b>' + fmtUah(p.amount) + ' ₴</b></td>'
+    + '<td style="font-size:12px"><b>' + escapeHtml(p.counterparty || '') + '</b>' + (p.edrpou ? ' · ' + escapeHtml(p.edrpou) : '') + '<div style="color:var(--gray)">' + escapeHtml(String(p.purpose || '').slice(0, 140)) + '</div></td>'
+    + '<td style="font-size:12px">' + badge + '</td><td style="font-size:12px">' + act + '</td></tr>';
+}
+function _opxTable(a, kind){
+  var by = {}, order = [];
+  a.forEach(function(x){ var g = x.loc + ' · …' + x.acc; if (!by[g]){ by[g] = []; order.push(g); } by[g].push(x); });
+  return order.map(function(g){
+    return '<div style="margin:10px 0 4px;font-weight:600">' + escapeHtml(g) + ' <span style="font-weight:400;color:var(--gray);font-size:12px">' + by[g].length + ' · ' + fmtUah(_opxSum(by[g])) + ' ₴</span></div>'
+      + '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Сума</th><th>Контрагент · призначення</th><th>План</th><th></th></tr></thead><tbody>'
+      + by[g].map(function(x){ return _opxRow(x, kind); }).join('') + '</tbody></table></div>';
+  }).join('');
+}
+function opxPendRender(){
+  var sw = document.getElementById('opxAutoSw'), el = document.getElementById('opxPend'); if (!el) return;
+  var show = RC.mode === 'expenses' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo';
+  if (sw){ sw.style.display = show && _opxShowSw() ? '' : 'none'; if (show) sw.innerHTML = _opxSwHtml(); }
+  if (!show){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (!OPX.data && !OPX.busy && !OPX.err){ opxPendLoad(); return; }
+  if (OPX.busy && !OPX.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Залишилось рознести — витрати: завантаження…</div>'; return; }
+  if (OPX.err && !OPX.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести — витрати: ' + escapeHtml(OPX.err) + ' <button class="btn btn-secondary btn-xs" onclick="OPX.err=\'\';opxPendLoad()">ще раз</button></div>'; return; }
+  var d = OPX.data, loc = _rcpSelLoc(), f = function(a){ return loc ? a.filter(function(x){ return x.loc === loc; }) : a; };
+  var pend = f(d.pending || []), skp = f(d.skipped || []), green = pend.filter(function(x){ return x.plan && x.plan.status === 'auto'; });
+  var last = d.last ? ' · останнє автовнесення ' + escapeHtml(d.last.at) + ': ' + d.last.n + ' на ' + fmtUah(d.last.sum) + ' ₴' + ((d.last.errors || []).length ? ' (⚠️ ' + d.last.errors.length + ')' : '') : '';
+  el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #f3d9a4"' + (OPX.open ? ' open' : '') + ' ontoggle="OPX.open=this.open">'
+    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">📌 Залишилось рознести — витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + pend.length + (pend.length ? ' · ' + fmtUah(_opxSum(pend)) + ' ₴' : '') + '</b>'
+    + '<span style="color:var(--gray);font-size:12px">🟢 ' + green.length + (green.length ? ' · ' + fmtUah(_opxSum(green)) + ' ₴' : '') + ' · з ' + escapeHtml(String(d.from || '').split('-').reverse().join('.')) + ' · оновлено ' + _rcpDT(d.updated) + last + '</span></summary>'
+    + '<div style="margin-top:8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+    + (loc ? '<button class="btn btn-primary btn-xs"' + (green.length && !OPX.allBusy ? '' : ' disabled') + ' onclick="opxApplyAll()">' + (OPX.allBusy ? '⏳ Вношу…' : 'Внести всі 🟢 (' + green.length + ')') + '</button>' : '<span style="font-size:12px;color:var(--gray)">«Внести всі 🟢» — оберіть локацію вгорі</span>')
+    + '<button class="btn btn-secondary btn-xs"' + (OPX.refreshing ? ' disabled' : '') + ' onclick="opxRefresh()">' + (OPX.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>'
+    + (pend.length ? _opxTable(pend, 'pending') : '<div class="inv-empty">✅ Усе рознесено.</div>')
+    + '<div style="margin-top:10px;font-size:12px;color:var(--gray)">🏢 Перекази мережі, ЗП, комісії банку: ' + (d.network || 0) + ' · ' + fmtUah(d.networkSum || 0) + ' ₴ — не вносяться</div>'
+    + '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + skp.length + '</summary>' + (skp.length ? _opxTable(skp, 'skipped') : '<div class="inv-empty">Немає.</div>') + '</details>'
+    + '</div></details>';
+}
+async function opxApply(key){
+  var x = _opxX(key); if (!x) return; var cat = OPX.sel[key] != null ? OPX.sel[key] : '', green = x.plan && x.plan.status === 'auto';
+  if (!cat && !green){ OPX.res[key] = {msg:'оберіть статтю', bad:true}; opxPendRender(); return; }
+  var body = {action:'opexPendApply', actorId:S.user && S.user.id, key:key};
+  if (cat) body.parts = [{loc:x.loc, cat:cat, amount:Number(x.p.amount)}];
+  OPX.res[key] = {busy:true}; opxPendRender(); var j;
+  try { j = await _rcPost(body); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  var r = j.ok ? (j.results || [])[0] || {} : {ok:false, error:j.error};
+  if (r.ok && r.written){ OPX.data.pending = OPX.data.pending.filter(function(z){ return z.key !== key; }); delete OPX.res[key];
+    showToast('✅ Внесено в OPEX: ' + x.loc + ' · ' + fmtUah(x.p.amount) + ' ₴' + (r.invClosed ? ' · заявку закрито' : ''), 'info', 5000); }
+  else OPX.res[key] = {msg:'❌ ' + (r.error || 'не внесено'), bad:true};
+  opxPendRender();
+}
+async function opxApplyAll(){
+  var loc = _rcpSelLoc(); if (!loc || !OPX.data) return;
+  var g = OPX.data.pending.filter(function(x){ return x.loc === loc && x.plan && x.plan.status === 'auto'; }); if (!g.length) return;
+  if (!confirm('Внести ' + g.length + ' однозначних витрат (' + fmtUah(_opxSum(g)) + ' ₴) по «' + loc + '» в OPEX?')) return;
+  OPX.allBusy = true; opxPendRender(); var j;
+  try { j = await _rcPost({action:'opexPendApply', actorId:S.user && S.user.id, auto:true, keys:g.map(function(x){ return x.key; })}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  OPX.allBusy = false;
+  if (!j.ok){ showToast('❌ ' + (j.error || 'помилка'), 'error', 6000); opxPendRender(); return; }
+  var ok = 0, bad = 0; (j.results || []).forEach(function(r){ if (r.ok && r.written){ ok++; OPX.data.pending = OPX.data.pending.filter(function(z){ return z.key !== r.key; }); } else { bad++; OPX.res[r.key] = {msg:'❌ ' + (r.error || 'не внесено'), bad:true}; } });
+  showToast('✅ Внесено ' + ok + (bad ? ' · не внесено ' + bad : ''), bad ? 'error' : 'info', 6000);
+  opxPendRender();
+}
+async function opxSkip(key){
+  var x = _opxX(key); if (!x) return;
+  var reason = prompt('Пропустити ' + fmtUah(x.p.amount) + ' ₴ · ' + (x.p.counterparty || '') + ' (' + x.p.date + ')?\nКоротка причина:');
+  if (reason == null) return; reason = reason.trim(); if (!reason){ showToast('Вкажіть причину', 'error'); return; }
+  try { var j = await _rcPost({action:'opexPendSkip', actorId:S.user && S.user.id, key:key, reason:reason}); if (!j.ok) throw new Error(j.error || 'помилка'); showToast('Пропущено', 'info', 2500); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  opxPendLoad();
+}
+async function opxUnskip(key){
+  try { var j = await _rcPost({action:'opexPendUnskip', actorId:S.user && S.user.id, key:key}); if (!j.ok) throw new Error(j.error || 'помилка'); showToast('Повернуто до списку', 'info', 2500); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  opxPendLoad();
+}
+async function opxRefresh(){
+  if (OPX.refreshing) return; OPX.refreshing = true; opxPendRender();
+  try { var j = await _rcPost({action:'opexPendRefresh', actorId:S.user && S.user.id}); if (!j.ok) throw new Error(j.error || 'помилка');
+    showToast('Нових витрат: ' + j.added + ((j.errors || []).length ? ' · ⚠️ ' + j.errors[0] : ''), (j.errors || []).length ? 'error' : 'info', 6000); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  OPX.refreshing = false; opxPendLoad();
+}
 async function _rcPost(body){
   var r=await fetch(CFG.SCRIPT_URL,{ method:'POST', redirect:'follow',
     headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body) });
@@ -3251,6 +3386,7 @@ function rcExportExpenses(){
 function rcRenderAll(){
   try { rcAutoSwRender(); } catch(_w){}   // v7.661
   try { rcPendRender(); } catch(_p){}   // v7.656: «Залишилось рознести» — лише на «Надходженнях»
+  try { opxPendRender(); } catch(_o){}   // v7.671: «Залишилось рознести — витрати» — лише на «Витратах»
   // v7.75: режим «Витрати» — окремий перегляд (нічого не записується).
   if(RC.mode==='expenses'){
     $('rcSummary').innerHTML='';
@@ -3535,9 +3671,10 @@ async function rcApply(){
   $('content').classList.remove('hidden');
   try { rcBankInit(); } catch(_b){}   // v7.375
   if (location.hash === '#auto'){ try { rcAutoLoad(); } catch(_a){} }   // v7.644: посилання з ранкового підсумку
+  try { opxAutoStatusLoad(); } catch(_os){}   // v7.671 перемикач автовнесення витрат
   try { rcAutoStatusLoad(); } catch(_as){}   // v7.661 перемикач автовнесення (CFO id 1)
   if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
-    var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); } catch(_e){} });   // v7.657 фільтр за локацією
+    var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); opxPendRender(); } catch(_e){} });   // v7.657 фільтр за локацією
     rcPendRender();
     rcPendLoad().then(function(){ if (location.hash === '#pending'){ RCP.open = true; rcPendRender(); var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
   }

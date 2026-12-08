@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.671: автовнесення витрат (OPEX) — як оплати батьків: нічне завантаження кладе списання у «📌 Залишилось рознести — витрати»; 🟢 — той самий контрагент уже вносився в цю статтю локації (OPEX_Витрати_Лог, розбиття як раніше) або заявка з групи рахунків (правило постачальника / підтверджена історією) → opexAddExpenses + заявка «оплачено»; не вносяться перекази мережі, ЗП/Salary, податки, Метро/кухня/пальне, нові контрагенти, суми > 2× звичних; перемикач OPX_AUTO_APPLY (CFO id 1, за замовчуванням вимкнено)
 // v7.670: групи «Банк» — «⏳ очікує оплати» без квитанцій («сплачено» в підписі, PDF банку без постачальника), сум з дати (2,12…), повторних файлів і заявок, оплачених за випискою (OPEX_Витрати_Лог); розсилка 16:00 по локаціях: тригер до 4 хв + invoiceQueueTick до 20:00 (dailySent), як «Боржники»
 // v7.668: розклад додаткових — аркуш «Додаткові_Розклад» (одноразовий імпорт з «Гуртки по локаціях», джерело більше не читаємо); GET getDopSchedule, POST dopScheduleSave (лише CFO, журнал «Додаткові_Розклад_Журнал»); каталоги/відмітки/Payment/Salary не чіпає
 // v7.667: v7.666 скасовано (CFO 08.12): факт листопада в Salary вже містить повну ЗП — грудневі відомості не додаємо; «Фонд ЗП» як у v7.665 (виплачено = лише факт Salary минулого місяця)
@@ -10941,7 +10942,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.670', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.671', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -10956,6 +10957,8 @@ function doGet(e) {
     else if (action === 'getRcPending')              result = getRcPending(e.parameter || {});        // v7.656 «Залишилось рознести» (CFO)
     else if (action === 'getRcAutoStatus')           result = getRcAutoStatus(e.parameter || {});     // v7.661 стан автовнесення (CFO id 1)
     else if (action === 'getRcRoster')               result = getRcRoster(e.parameter || {});         // v7.660 діти локації для «Залишилось рознести»
+    else if (action === 'getOpexPending')            result = getOpexPending(e.parameter || {});      // v7.671 «Залишилось рознести — витрати» (CFO)
+    else if (action === 'getOpexAutoStatus')         result = getOpexAutoStatus(e.parameter || {});   // v7.671 перемикач автовнесення витрат (CFO id 1)
     else if (action === 'getRcPendingCount')         result = getRcPendingCount(e.parameter || {});   // v7.656 лічильник у меню   // v7.644 автовнесення надходжень (CFO)
     else if (action === 'getReconcileLog')           result = getReconcileLog({child:e.parameter.child||'', loc:e.parameter.loc||'', from:e.parameter.from||'', to:e.parameter.to||''}); // v7.94
     else if (action === 'getClients')         result = _groupCanonRows(getClients(e.parameter || {}));   // v7.292 &mode=list без JSON здоровʼя/розвитку; v7.336 кеш + mode=roster
@@ -11331,6 +11334,11 @@ function doPost(e) {
     else if (body.action === 'dopScheduleSave')             result = dopScheduleSave(body || {});     // v7.668 розклад додаткових (CFO)
     else if (body.action === 'rcAutoSet')                   result = rcAutoSet(body || {});           // v7.661 перемикач автовнесення (CFO id 1)
     else if (body.action === 'rcPendApply')                 result = rcPendApply(body || {});         // v7.660 швидке внесення / «Внести всі 🟢»
+    else if (body.action === 'opexPendApply')               result = opexPendApply(body || {});       // v7.671 «Внести» витрату / усі 🟢
+    else if (body.action === 'opexPendSkip')                result = opexPendSkip(body || {}, false); // v7.671
+    else if (body.action === 'opexPendUnskip')              result = opexPendSkip(body || {}, true);  // v7.671
+    else if (body.action === 'opexPendRefresh')             result = opexPendRefresh(body || {});     // v7.671
+    else if (body.action === 'opexAutoSet')                 result = opexAutoSet(body || {});         // v7.671 перемикач (CFO id 1)
     else if (body.action === 'rcPendRefresh')               result = rcPendRefresh(body || {});       // v7.656    // v7.644 скасувати автовнесення (CFO)
     else if (body.action === 'finDashRebuild')            result = finDashRebuild(body || {});  // v7.651 знімок фін. дашборда (лише читання файлів)
     else if (body.action === 'cfoCloseMonth')             result = cfoCloseMonth(body || {});   // v7.648
@@ -16353,6 +16361,7 @@ function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTic
   var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
   var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
+  var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }
@@ -22723,7 +22732,8 @@ function bankFetch(params){
   }
   var r = _bankFetchCore(from, to, tokFilter);
   var _bpAdded = _bankPurposeUpsert(r.groups);   // v7.567: призначення платежів для приміток
-  try { _rcPendIngest(r.groups); } catch(_pi){}   // v7.656: кожне «З банку» поповнює «Залишилось рознести»
+  try { _rcPendIngest(r.groups); } catch(_pi){}   // v7.656
+  try { _opxPendIngest(r.groups); } catch(_oi){}   // v7.671 витрати: кожне «З банку» поповнює «Залишилось рознести»
   return {ok:!r.errors.length || r.groups.length > 0, from:from, to:to, groups:r.groups, errors:r.errors, purposesAdded:_bpAdded, purposesError:_BANK_PURPOSE_ERR,
           count:r.groups.reduce(function(a, g){ return a + g.payments.length + g.expenses.length; }, 0),
           bankTotal:r.total, notReal:r.notReal, loc:loc || ''};   // v7.378: для звірки «у банку N — показано M»
@@ -22744,6 +22754,7 @@ function _bankNightly__impl(){
   if (_invAutoOn() && bankDay) { try { r.invoices = _invAutoMatch(r.groups, {period:from + '…' + iso}); } catch(e){ _tgErr('inv:auto', e); } }
   else if (!bankDay) Logger.log('[bankNightly] вихідний — автозвірку перенесено на понеділок');
   try { r.rcPend = _rcPendIngest(r.groups); } catch(e){ _tgErr('rc:pend', e); }   // v7.656 «Залишилось рознести»
+  try { r.opxPend = _opxPendIngest(r.groups); } catch(e){ _tgErr('opx:pend', e); }   // v7.671 «Залишилось рознести — витрати»
   try { r.salPay = _bankSalPayIngest(r.groups); } catch(e){ _tgErr('bank:salpay', e); }   // v7.664 списання для «Фонд ЗП»
   try { r.rcAuto = _rcAutoQueue(r); } catch(e){ _tgErr('rc:auto', e); }   // v7.644 автовнесення надходжень — у тіках invoiceQueueTick
   return r;
@@ -23306,6 +23317,338 @@ function getRcRoster(p){
   return {ok:true, loc:loc, hasHarch:lay.factHarch != null, roster:(b.roster || []).map(function(r){ return {row:r.row, name:r.name, group:r.group || ''}; })};
 }
 // Запустити ОДИН РАЗ (з редактора або POST bankNightlySetup): нічний прогін о 05:00 (v7.405; було 06:30).
+// ═══ v7.671: АВТОВНЕСЕННЯ ВИТРАТ (OPEX) — та сама схема, що й для оплат батьків ═══════════════════════════════════════
+//   Нічне завантаження (03:00) кладе списання рахунків локацій (з OPX_PEND_FROM) у «📌 Залишилось рознести — витрати» (файл на Диску)
+//   і рахує для кожного план (_opxClassify). Однозначні 🟢 — той самий контрагент уже вносився в цю статтю цієї локації (журнал
+//   OPEX_Витрати_Лог, розбиття — як у попередніх внесеннях), або є заявка з групи рахунків (локація + сума + ЄДРПОУ / референс
+//   оплати). Вносить opexAddExpenses (дедуп за референсом, закриті місяці) на тіку invoiceQueueTick — лише коли перемикач
+//   OPX_AUTO_APPLY = on (CFO; за замовчуванням ВИМКНЕНО). Заявка закривається як «оплачено».
+//   Не вносяться автоматично: перекази між юрособами/ФОПами мережі, ЗП і все, що йде в Salary (історія «→Salary», театр,
+//   екскурсії), податки, мережеві витрати (Метро, кухня, пальне), нові контрагенти, суми, що відрізняються від звичних > 2×.
+var OPX_AUTO_BY = 'авто (нічна звірка витрат)';
+var OPX_PEND_FROM_DEF = '2026-12-01', OPX_X_RATIO = 2, OPX_INV_DAYS = 45;
+var OPX_NET_SPEND_RE = /метро\s*кеш|metro\s*cash|\bwog\b|\bокко\b|\bokko\b|socar|укрнафт|авіас|\bbrsm\b|\bshell\b|\bамік\b|\bupg\b|\bупг\b|кухн/i;
+var OPX_NONOPEX_RE = /за\s+дебетування\s+рахунк|обслуг\S*\s+пот\S*\s+рахунк|обсл\.?\s+рахунку|приватбанк|тр\.?\s*рахунок|цільові\s+зарах|ціл-ві\s+зарах|кредит|позик|відсотк|\bвідс\.|погашенн|депозит|зняття\s+готівк|видача\s+готівк|комісі|обслуговування\s+рахунк|еквайр|переказ\s+між\s+власн|власних\s+коштів/i;
+var OPX_PAYROLL_RE = /поповнення\s+зп|зарплатн\S*\s+проєкт|заробітн\S*\s+плат|зарплат|з\/п\b|відпускн|лікарнян/i;
+var OPX_SAL_PURPOSE_RE = /екскурс|театр|вистав|аніматор|майстер-?\s*клас/i;
+// Чиста (тест): дата «дд.мм.рррр[ гг:хв]» / Date → мс (Київ не потрібен — порівнюємо лише дати)
+function _opxMs(v){
+  if (v instanceof Date) return v.getTime();
+  var m = String(v || '').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+  var iso = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return iso ? Date.UTC(+iso[1], +iso[2] - 1, +iso[3]) : 0;
+}
+function _opxNum(v){ return typeof v === 'number' ? v : (parseFloat(String(v == null ? '' : v).replace(/[\s ]/g, '').replace(',', '.')) || 0); }
+function _opxRefBase(r){ return String(r || '').trim().replace(/-(?:sal)?split-\d+$/, ''); }
+// Чиста (тест): журнал OPEX_Витрати_Лог (з шапкою) → платежі за базовим референсом; cutoff — лише рядки, внесені не пізніше (мс; 0 — усі)
+function _opxHistBuild(v, cutoff){
+  var pays = {}, done = {}, noRef = {};
+  for (var i = 1; i < (v || []).length; i++){
+    var r = v[i]; if (!r || !String(r[0] || '').trim()) continue;
+    if (cutoff && _opxMs(r[8]) > cutoff) continue;
+    var ref = _opxRefBase(r[3]), st = String(r[10] || '').trim() === 'пропущено' ? 'skip' : 'in', amt = _opxNum(r[5]);
+    var date = r[2] instanceof Date ? Utilities.formatDate(r[2], 'Europe/Kiev', 'dd.MM.yyyy') : String(r[2] || '').trim();
+    if (ref) done[ref] = 1; else noRef[date + '|' + String(r[4] || '').replace(/\D/g, '') + '|' + amt] = 1;
+    var k = ref || ('N|' + date + '|' + String(r[4] || '') + '|' + amt + '|' + i);
+    var p = pays[k] || (pays[k] = {ref:ref, loc0:String(r[0]).trim(), ckey:_opexContractorKey(r[4], r[12]), date:date, ms:_opxMs(date), parts:[], total:0, status:st});
+    p.parts.push({loc:String(r[0]).trim(), cat:String(r[6] || '').trim(), amount:amt}); p.total = Math.round((p.total + amt) * 100) / 100;
+    if (st === 'skip') p.status = 'skip';
+  }
+  var byKey = {};
+  Object.keys(pays).forEach(function(k){ var p = pays[k]; (byKey[p.loc0 + '|' + p.ckey] = byKey[p.loc0 + '|' + p.ckey] || []).push(p); });
+  Object.keys(byKey).forEach(function(k){ byKey[k].sort(function(a, b){ return a.ms - b.ms; }); });
+  return {byKey:byKey, done:done, noRef:noRef};
+}
+// «Форма» платежу: локація/стаття → частка (для розбиття садок/школа як у попередніх внесеннях)
+function _opxShape(p){
+  var o = {}; p.parts.forEach(function(q){ var k = q.loc + '|' + q.cat; o[k] = (o[k] || 0) + q.amount; });
+  return Object.keys(o).sort().map(function(k){ var s = k.split('|'); return {loc:s[0], cat:s.slice(1).join('|'), share:p.total ? o[k] / p.total : 0}; });
+}
+function _opxSameShape(a, b){
+  if (a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i++) if (a[i].loc !== b[i].loc || a[i].cat !== b[i].cat || Math.abs(a[i].share - b[i].share) > 0.01) return false;
+  return true;
+}
+function _opxSplitBy(shape, amount){
+  var left = Math.round(amount * 100), out = [];
+  shape.forEach(function(s, i){ var c = i === shape.length - 1 ? left : Math.round(amount * s.share * 100); left -= c; out.push({loc:s.loc, cat:s.cat, amount:c / 100}); });
+  return out;
+}
+// у підписі заявки кілька сум по статтях («1865,52 канцтовари / 198,53 методична») — розбиття, вручну
+function _opxCapSplit(cap){ var n = 0; String(cap || '').split(/\n|;|\+/).forEach(function(l){ if (/\d{2,}(?:[.,]\d{1,2})?\s*(?:грн)?\s*[а-яіїєґa-z]|[а-яіїєґa-z]{3,}\.?\s*[-–:]?\s*\d{2,}/i.test(l)) n++; }); return n >= 2; }
+function _opxMedian(a){ var s = a.slice().sort(function(x, y){ return x - y; }), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0; }
+// Чиста (тест). x — списання {iban, loc, date, amount, edrpou, counterparty, purpose, ref, internal}; ctx {hist, netEdr, invByRef, invs, cats, taxInfo?}
+//   → {status:'done'|'net'|'payroll'|'auto'|'manual', reason, parts:[{loc, cat, amount}], invId, sug}
+function _opxClassify(x, ctx){
+  ctx = ctx || {};
+  var amt = Math.round((Number(x.amount) || 0) * 100) / 100, ref = _opxRefBase(x.ref), edr = String(x.edrpou || '').replace(/\D/g, '');
+  var cp = String(x.counterparty || ''), pur = String(x.purpose || ''), L = String(x.loc || ''), H = ctx.hist || {byKey:{}, done:{}, noRef:{}};
+  var R = function(st, why, o){ var r = {status:st, reason:why, parts:[], invId:'', sug:''}; for (var f in (o || {})) r[f] = o[f]; return r; };
+  if (ref ? H.done[ref] : H.noRef[String(x.date || '') + '|' + edr + '|' + amt]) return R('done', 'вже внесено');
+  if (x.internal || (edr && (ctx.netEdr || {})[edr]) || RC_NET_RE.test(cp)) return R('net', 'переказ між юрособами/ФОПами мережі');
+  if (OPX_NONOPEX_RE.test(pur) || OPX_NONOPEX_RE.test(cp)) return R('net', 'не витрата OPEX (кредит, комісія, готівка, власні кошти)');
+  if (/поповнення\s+зп|пакет:/i.test(pur) || (OPX_PAYROLL_RE.test(pur) && !/подат|пдфо|єсв|військ/i.test(pur))) return R('payroll', 'ЗП — у «Звірці ЗП» / Salary');
+  if (!L) return R('manual', 'рахунок без локації');
+  var tax = (ctx.taxInfo || (typeof _opexTaxInfo === 'function' ? _opexTaxInfo : function(){ return null; }))(x);
+  if (tax) return R('manual', 'податок' + (tax.salary ? ' із ЗП' : '') + ' — вручну', {sug:'ПОДАТОК'});
+  var ck = _opexContractorKey(edr, cp), hist = (H.byKey[L + '|' + ck] || []).filter(function(p){ return !x.ms || !p.ms || p.ms <= x.ms; });
+  var hin = hist.filter(function(p){ return p.status === 'in'; }), last = hist[hist.length - 1];
+  var salHist = hin.some(function(p){ return p.parts.some(function(q){ return /^→Salary/.test(q.cat); }); });
+  if (salHist) return R('manual', 'Salary — вручну', {sug:(hin[hin.length - 1].parts[0] || {}).cat || ''});
+  if (OPX_SAL_PURPOSE_RE.test(pur)) return R('manual', 'театр / екскурсія — Salary, вручну');
+  if (OPX_NET_SPEND_RE.test(cp) || OPX_NET_SPEND_RE.test(pur)) return R('manual', 'мережевий платіж (Метро, кухня, пальне) — вручну');
+  var catOk = function(loc, cat){ if (!ctx.cats) return true; var c = ctx.cats[loc]; if (!c) return false; return c.some(function(n){ return String(n).toLowerCase() === String(cat).toLowerCase(); }); };
+  // заявка: оплату вже зіставлено (matched_ref) або розпізнана заявка тієї ж локації з тією ж сумою й ЄДРПОУ
+  var inv = (ctx.invByRef || {})[ref] || null;
+  if (inv && inv.loc !== L) inv = null;
+  if (!inv) inv = (ctx.invs || []).filter(function(i){
+    return i.loc === L && i.status === 'розпізнано' && Math.abs(i.amount - amt) < 0.01 && edr && i.edrpou === edr &&
+      (!x.ms || !i.createdMs || (i.createdMs <= x.ms + 86400000 && i.createdMs >= x.ms - OPX_INV_DAYS * 86400000));
+  })[0] || null;
+  var invParts = null, invSplit = false;
+  if (inv){
+    invSplit = (inv.split && inv.split.length > 1) || _opxCapSplit(inv.caption);
+    if (inv.split && inv.split.length > 1){
+      var ss = Math.round(inv.split.reduce(function(s, q){ return s + q.amount; }, 0) * 100) / 100;
+      if (Math.abs(ss - amt) < 0.01 && inv.split.every(function(q){ return q.cat; })) invParts = inv.split.map(function(q){ return {loc:q.loc || inv.loc, cat:q.cat, amount:q.amount}; });
+    } else if (!invSplit && inv.cat && !/^розбивка/.test(inv.cat)) invParts = [{loc:inv.loc, cat:inv.cat, amount:amt}];
+  }
+  if (inv && invSplit && !invParts) return R('manual', 'розбиття в заявці #' + inv.id + ' — вручну', {invId:inv.id});
+  if (last && last.status === 'skip' && !inv) return R('manual', 'минулого разу — «не вносити»', {sug:'— не вносити —'});
+  var histParts = null, why = '';
+  if (hin.length){
+    var sh = _opxShape(hin[hin.length - 1]), same = hin.every(function(p){ return _opxSameShape(_opxShape(p), sh); });
+    var med = _opxMedian(hin.map(function(p){ return p.total; }));
+    if (!same) why = 'різні статті / розбиття в історії';
+    else if (med > 0 && (amt > med * OPX_X_RATIO || amt < med / OPX_X_RATIO)) why = 'сума незвична (звично ~' + Math.round(med) + ')';
+    else histParts = _opxSplitBy(sh, amt);
+  }
+  // стаття заявки від директора / ШІ — лише якщо її підтверджує історія; правило постачальника чи CFO — і без історії
+  if (invParts && !histParts && !/^(правило|CFO)/i.test(String(inv.src || '')))
+    return R('manual', 'стаття заявки #' + inv.id + ' не підтверджена (' + (inv.src ? String(inv.src).split(':')[0] : 'без джерела') + ')', {invId:inv.id, sug:invParts[0].cat});
+  var parts = invParts || histParts;
+  if (invParts && histParts && !_opxSameShape(_opxShape({parts:invParts, total:amt}), _opxShape({parts:histParts, total:amt})))
+    return R('manual', 'стаття заявки ≠ попередніх внесень', {invId:inv.id, sug:invParts[0].cat});
+  if (!parts){
+    var sg = hin.length ? (hin[hin.length - 1].parts[0] || {}).cat : (invParts ? invParts[0].cat : ((ctx.contractors || {})[ck] || {}).category || '');
+    return R('manual', why || (inv ? 'заявка без статті' : 'новий контрагент'), {invId:inv ? inv.id : '', sug:sg || ''});
+  }
+  for (var i = 0; i < parts.length; i++) if (!catOk(parts[i].loc, parts[i].cat) || /^→Salary|не вносити/.test(parts[i].cat))
+    return R('manual', 'статті «' + parts[i].cat + '» немає в OPEX ' + parts[i].loc, {sug:parts[i].cat});
+  return R('auto', invParts ? 'заявка #' + inv.id : 'як ' + hin.length + ' попередн' + (hin.length === 1 ? 'є внесення' : 'і внесення'), {parts:parts, invId:inv ? inv.id : '', sug:parts[0].cat});
+}
+// ── сховище «📌 Залишилось рознести — витрати» (файл на Диску; рішення приймаються наживо з журналом) ──
+function _opxAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('OPX_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
+function _opxPendFrom(){ var v = OPX_PEND_FROM_DEF; try { v = PropertiesService.getScriptProperties().getProperty('OPX_PEND_FROM') || OPX_PEND_FROM_DEF; } catch(_e){} return v; }
+function _opxPendRead(){
+  var id = PropertiesService.getScriptProperties().getProperty('OPX_PEND_FILE');
+  try { var o = id ? JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()) : null; if (o && o.items){ o.skipped = o.skipped || {}; return o; } } catch(_e){}
+  return {items:{}, skipped:{}, updated:0};
+}
+function _opxPendWrite(st){
+  st.updated = Date.now();
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('OPX_PEND_FILE'), txt = JSON.stringify(st);
+  if (id){ try { DriveApp.getFileById(id).setContent(txt); return; } catch(_e){} }
+  P.setProperty('OPX_PEND_FILE', DriveApp.createFile('m.kids opex pending.json', txt, 'application/json').getId());
+}
+// Списання рахунків локацій з груп bankFetch (дата ≥ OPX_PEND_FROM) → сховище. Повертає кількість нових (−1 — зайнято).
+function _opxPendIngest(groups){
+  var accs = _rcLocAccounts(), from = _opxPendFrom(), lock = LockService.getScriptLock(), add = 0;
+  if (!lock.tryLock(5000)) return -1;
+  try {
+    var st = _opxPendRead();
+    (groups || []).forEach(function(g){
+      var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase();
+      if (!accs[ib] || g.office || g.service) return;
+      (g.expenses || []).forEach(function(x){
+        if (!(Number(x.amount) > 0) || _rcPendIso(x.date) < from) return;
+        var k = _rcPendKey(ib, x); if (st.items[k]) return;
+        st.items[k] = {iban:ib, loc:accs[ib].loc, p:{date:x.date, time:x.time, amount:x.amount, purpose:x.purpose, edrpou:x.edrpou,
+          counterparty:x.counterparty, account:x.account, ref:x.ref, internal:!!x.internal}, at:Date.now()};
+        add++;
+      });
+    });
+    if (add){ _opxPendWrite(st); PropertiesService.getScriptProperties().setProperty('OPX_AUTO_DIRTY', '1'); }
+    return add;
+  } finally { try { lock.releaseLock(); } catch(_r){} }
+}
+// Статті OPEX-файлів локацій (кеш 6 год) — автоматично лише в наявні рядки файлу
+function _opxCats(locs){
+  var c = CacheService.getScriptCache(), out = {}, miss = [];
+  locs.forEach(function(l){ var h = c.get('opx_cats_' + _nameFold(l)); if (h) try { out[l] = JSON.parse(h); return; } catch(_e){} miss.push(l); });
+  miss.forEach(function(l){
+    var ls = null; try { ls = _opexLocSheet(l); } catch(_e){}
+    if (!ls) return;
+    var v = ls.sheet.getRange(3, 1, 28, 1).getValues(), a = [];
+    v.forEach(function(r){ var raw = String(r[0] || '').trim(); if (!raw || _opexIsSkippedCategory(raw)) return; a.push(_opexNormalizeCategoryName(raw)); });
+    out[l] = a; try { c.put('opx_cats_' + _nameFold(l), JSON.stringify(a), 21600); } catch(_p){}
+  });
+  return out;
+}
+// Заявки бота рахунків для зіставлення: matched_ref → заявка; розпізнані — за локацією, сумою, ЄДРПОУ
+function _opxInvoices(){
+  var sh = _invSheet(false), out = {byRef:{}, list:[]}; if (!sh) return out;
+  var v = sh.getDataRange().getValues(); if (v.length < 2) return out;
+  var H = v[0].map(String), c = function(n){ return H.indexOf(n); }, splits = _invSplitsByInvoice();
+  for (var r = 1; r < v.length; r++){
+    var row = v[r], id = String(row[c('invoice_id')] || ''); if (!id) continue;
+    var stt = String(row[c('статус')] || ''); if (stt === INV_ST.REJECTED) continue;
+    var cr = row[c('created_at')], sp = splits[id];
+    var o = {id:id, row:r + 1, loc:String(row[c('локація')] || '').trim(), amount:_opxNum(row[c('сума')]), edrpou:String(row[c('ЄДРПОУ')] || '').replace(/\D/g, ''),
+      cat:String(row[c('стаття (з підпису)')] || '').trim(), src:c('стаття_джерело') >= 0 ? String(row[c('стаття_джерело')] || '') : '',
+      caption:String(row[c('підпис')] || ''), status:stt, createdMs:_opxMs(cr instanceof Date ? Utilities.formatDate(cr, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : cr),
+      split:sp && sp.length > 1 ? sp.map(function(q){ return {cat:q.opex, amount:q.amount}; }) : null};
+    out.list.push(o);
+    String(row[c('matched_ref')] || '').split('+').forEach(function(x){ x = _opxRefBase(x); if (x) out.byRef[x] = o; });
+  }
+  return out;
+}
+function _opxCtx(){
+  var lv = _opexEnsureCfgSheet(OPEX_EXP_LOG_SHEET, OPEX_EXP_LOG_HEADER, false), rq = _rcReqValues(), inv = _opxInvoices();
+  var accs = _rcLocAccounts(rq), locs = {}; Object.keys(accs).forEach(function(ib){ locs[accs[ib].loc] = 1; });
+  var cm = {}; try { cm = getOpexContractors().map || {}; } catch(_c){}
+  return {hist:_opxHistBuild(lv ? lv.getDataRange().getValues() : [], 0), netEdr:_rcNetEdr(rq), accs:accs,
+    invByRef:inv.byRef, invs:inv.list.filter(function(i){ return i.status === INV_ST.PARSED; }), invAll:inv.list, cats:_opxCats(Object.keys(locs)), contractors:cm};
+}
+function _opxPendList(){
+  var st = _opxPendRead(), ctx = _opxCtx(), out = {pending:[], network:[], skipped:[], auto:[], done:0, st:st, ctx:ctx};
+  Object.keys(st.items).forEach(function(k){
+    var it = st.items[k], x = {}; for (var f in it.p) x[f] = it.p[f];
+    x.iban = it.iban; x.loc = it.loc; x.ms = _opxMs(x.date);
+    var plan = _opxClassify(x, ctx), row = {key:k, iban:it.iban, acc:it.iban.slice(-4), loc:it.loc, p:it.p, plan:plan};
+    if (plan.status === 'done'){ out.done++; return; }
+    if (st.skipped[k]){ row.skip = st.skipped[k]; out.skipped.push(row); return; }
+    if (plan.status === 'net' || plan.status === 'payroll'){ out.network.push(row); return; }
+    out.pending.push(row); if (plan.status === 'auto') out.auto.push(row);
+  });
+  var ord = function(a, b){ return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : a.acc < b.acc ? -1 : a.acc > b.acc ? 1 : _opxMs(a.p.date) - _opxMs(b.p.date); };
+  out.pending.sort(ord); out.network.sort(ord); out.skipped.sort(ord);
+  return out;
+}
+function _opxSum(a){ return Math.round(a.reduce(function(s, x){ return s + (Number(x.p.amount) || 0); }, 0) * 100) / 100; }
+// GET getOpexPending&actorId= (CFO) — список + план для кожного (🟢 авто / вручну з причиною і пропозицією статті)
+function getOpexPending(p){
+  if (!_bankCfo((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var l = _opxPendList(), P = PropertiesService.getScriptProperties();
+  var last = null; try { last = JSON.parse(P.getProperty('OPX_AUTO_LAST') || 'null'); } catch(_e){}
+  return {ok:true, from:_opxPendFrom(), updated:l.st.updated, on:_opxAutoOn(), autoFrom:P.getProperty('OPX_AUTO_FROM') || '', last:last,
+    pending:l.pending, network:l.network.length, networkSum:_opxSum(l.network), skipped:l.skipped, done:l.done,
+    autoN:l.auto.length, autoSum:_opxSum(l.auto), sum:_opxSum(l.pending), cats:l.ctx.cats};
+}
+// GET getOpexAutoStatus / POST opexAutoSet {on} — перемикач «🤖 Автовнесення витрат» (лише CFO id 1, за замовчуванням ВИМКНЕНО)
+function getOpexAutoStatus(p){
+  if (!_rcAutoAdmin((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var P = PropertiesService.getScriptProperties();
+  return {ok:true, on:_opxAutoOn(), value:P.getProperty('OPX_AUTO_APPLY') || '(не задано)', from:P.getProperty('OPX_AUTO_FROM') || ''};
+}
+function opexAutoSet(body){
+  body = body || {};
+  if (!_rcAutoAdmin(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  if (typeof body.on !== 'boolean') return {ok:false, error:'on має бути true або false'};
+  var P = PropertiesService.getScriptProperties();
+  P.setProperty('OPX_AUTO_APPLY', body.on ? 'on' : 'off');
+  // автоматично — лише списання від дня ввімкнення; старіші лишаються в списку для ручного внесення
+  if (body.on) P.setProperty('OPX_AUTO_FROM', Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'));
+  return {ok:true, on:_opxAutoOn(), from:P.getProperty('OPX_AUTO_FROM') || ''};
+}
+// POST {action:'opexPendSkip', key, reason} / {action:'opexPendUnskip', key} (CFO) — «Пропустити» (у файли нічого не пишеться)
+function opexPendSkip(body, undo){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var k = String(body.key || '').trim(), reason = String(body.reason || '').trim().slice(0, 200);
+  if (!k) return {ok:false, error:'key обовʼязковий'};
+  if (!undo && !reason) return {ok:false, error:'вкажіть причину'};
+  var lock = LockService.getScriptLock(); try { lock.waitLock(20000); } catch(_l){ return {ok:false, error:'Система зайнята — спробуйте ще раз'}; }
+  try {
+    var st = _opxPendRead(); if (!st.items[k]) return {ok:false, error:'платіж не знайдено'};
+    if (undo) delete st.skipped[k];
+    else { var who = ''; try { var a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId); who = a && a.name || ''; } catch(_a){}
+      st.skipped[k] = {reason:reason, by:who, at:Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm')}; }
+    _opxPendWrite(st);
+    return {ok:true};
+  } finally { try { lock.releaseLock(); } catch(_r){} }
+}
+// POST {action:'opexPendRefresh'} (CFO) — виписка рахунків з OPX_PEND_FROM по сьогодні → список
+function opexPendRefresh(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var r = _bankFetchCore(_opxPendFrom(), Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'));
+  return {ok:true, added:_opxPendIngest(r.groups), errors:r.errors || []};
+}
+// Закрити заявку як «оплачено» після внесення (лише розпізнану; «✅ Оплачено» — через чергу 09:00, як у звірці)
+function _opxInvClose(invId, ref, dmy, iban, by){
+  var sh = _invSheet(false); if (!sh) return false;
+  var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
+  for (var r = 1; r < v.length; r++){
+    if (String(v[r][c('invoice_id')]) !== String(invId)) continue;
+    if (String(v[r][c('статус')]) !== INV_ST.PARSED) return false;
+    var rn = r + 1;
+    sh.getRange(rn, c('статус') + 1).setValue(INV_ST.PAID);
+    sh.getRange(rn, c('дата оплати') + 1).setValue(dmy);
+    sh.getRange(rn, c('matched_ref') + 1).setValue(ref);
+    if (c('закрито') >= 0) sh.getRange(rn, c('закрито') + 1).setValue(by);
+    if (c('рахунок оплати') >= 0) sh.getRange(rn, c('рахунок оплати') + 1).setValue(iban);
+    var prev = String(v[r][c('лог')] || '');
+    sh.getRange(rn, c('лог') + 1).setValue((prev ? prev + ' · ' : '') + 'оплату внесено в OPEX ' + dmy + ' — ' + by);
+    try {
+      var chat = String(v[r][c('chat_id')] || ''), msg = String(v[r][c('message_id')] || ''), th = c('thread_id') >= 0 ? String(v[r][c('thread_id')] || '') : '';
+      if (chat && msg){ v[r][c('статус')] = INV_ST.PAID; var pi = _invPaidFromRow(v[r], H, _invPaidCtx()); pi.dmy = dmy; _invQueuePaid(chat, msg, _invPaidTextFull(pi), invId, th); }
+    } catch(_n){ _tgErr('opx:inv', _n); }
+    return true;
+  }
+  return false;
+}
+// Ядро внесення одного списання: parts [{loc, cat, amount}] → opexAddExpenses (дедуп за референсом, закриті місяці) → заявка «оплачено»
+function _opxApplyOne(row, parts, by, dry){
+  var p = row.p, amt = Math.round((Number(p.amount) || 0) * 100);
+  if (!parts || !parts.length) return {ok:false, error:'оберіть статтю'};
+  var sum = 0; for (var i = 0; i < parts.length; i++){ if (!parts[i].loc || !parts[i].cat || !(Number(parts[i].amount) > 0)) return {ok:false, error:'частина ' + (i + 1) + ': локація, стаття, сума'}; sum += Math.round(Number(parts[i].amount) * 100); }
+  if (sum !== amt) return {ok:false, error:'сума частин ' + (sum / 100) + ' ≠ платежу ' + (amt / 100)};
+  if (parts.some(function(q){ return /^→Salary|не вносити/i.test(q.cat); })) return {ok:false, error:'Salary / «не вносити» — через звірку'};
+  var mon = Number(String(p.date || '').slice(3, 5)), year = Number(String(p.date || '').slice(6, 10)) || new Date().getFullYear();
+  var items = parts.map(function(q, i){ return {loc:q.loc, category:q.cat, amount:Number(q.amount), month:mon, edrpou:p.edrpou, date:p.date, iban:row.iban,
+    ref:parts.length > 1 ? String(p.ref || '') + '-split-' + i : String(p.ref || ''), note:p.counterparty, purpose:p.purpose}; });
+  var res = opexAddExpenses({loc:parts[0].loc, year:year, items:items, dryRun:!!dry, by:by});
+  if (!res || !res.ok) return {ok:false, error:(res && res.error) || 'запис не вдався'};
+  var bad = (res.results || []).filter(function(x){ return x.skipped; });
+  var out = {ok:!bad.length, written:res.written, results:res.results, error:bad.length ? bad.map(function(x){ return x.category + ': ' + x.reason; }).join('; ') : ''};
+  if (!dry && res.written && row.plan && row.plan.invId) out.invClosed = _opxInvClose(row.plan.invId, String(p.ref || ''), p.date, row.iban, by);
+  return out;
+}
+// POST {action:'opexPendApply', key, parts?, dryRun?} — «Внести» з рядка (parts нема → план 🟢); {keys, auto:true} — усі 🟢 (CFO)
+function opexPendApply(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var l = _opxPendList(), byKey = {}; l.pending.forEach(function(x){ byKey[x.key] = x; });
+  var keys = body.auto ? (body.keys || l.auto.map(function(x){ return x.key; })) : [String(body.key || '')], out = {ok:true, dryRun:body.dryRun === true, results:[]};
+  keys.forEach(function(k){
+    var row = byKey[k];
+    if (!row){ out.results.push({key:k, ok:false, error:'немає в списку (вже внесено, пропущено або переказ мережі)'}); return; }
+    var parts = (!body.auto && body.parts instanceof Array && body.parts.length) ? body.parts : (row.plan.status === 'auto' ? row.plan.parts : null);
+    if (body.auto && row.plan.status !== 'auto'){ out.results.push({key:k, ok:false, error:'не 🟢: ' + row.plan.reason}); return; }
+    var r = _opxApplyOne(row, parts, undefined, body.dryRun === true); r.key = k; out.results.push(r);
+  });
+  out.written = out.results.filter(function(r){ return r.ok && r.written; }).length;
+  return out;
+}
+// Нічне автовнесення: тік invoiceQueueTick після 03:00 — лише коли OPX_AUTO_APPLY=on, лише 🟢 і лише списання від дня ввімкнення
+function _opxAutoPiggy(){
+  var P = PropertiesService.getScriptProperties();
+  if (!_opxAutoOn() || P.getProperty('OPX_AUTO_DIRTY') !== '1' || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
+  if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'H')) < RC_NIGHT_HOUR) return;
+  var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
+  try {
+    var from = P.getProperty('OPX_AUTO_FROM') || '9999', l = _opxPendList(), done = 0, sum = 0, errs = [], left = 0;
+    l.auto.forEach(function(row){
+      if (_rcPendIso(row.p.date) < from) return;
+      if (!_rcAutoCanStart(_EXEC_T0, Date.now())){ left++; return; }
+      var r = _opxApplyOne(row, row.plan.parts, OPX_AUTO_BY, false);
+      if (r.ok && r.written){ done++; sum += Number(row.p.amount) || 0; } else errs.push(row.loc + ' ' + row.p.counterparty + ' ' + row.p.amount + ': ' + (r.error || '—'));
+    });
+    if (!left) P.deleteProperty('OPX_AUTO_DIRTY');
+    if (done || errs.length) P.setProperty('OPX_AUTO_LAST', JSON.stringify({at:Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), n:done, sum:Math.round(sum * 100) / 100, errors:errs.slice(0, 20)}));
+  } finally { lk.releaseLock(); }
+}
 var RC_NIGHT_HOUR = 3;   // v7.662: нічне завантаження виписок + автовнесення (було 5)
 // v7.662: після деплою тригер переставляється сам (перший тік invoiceQueueTick): година в коді ≠ збереженій → setupBankNightly
 function _rcNightEnsure(){

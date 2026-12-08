@@ -2526,6 +2526,53 @@ if (src.indexOf('function _dopSchedRec(') >= 0){
     ['both', true, true, 'Гончарство', false, '2', '1', false, false, 4]);
 }
 
+// ── v7.671: автовнесення витрат (OPEX) — класифікатор ──
+if (src.indexOf('function _opxClassify(') >= 0){
+  const O = new Function('Utilities', [varLine('RC_NET_RE'), varLine('OPEX_TAX_MONTHS'), varLine('OPX_AUTO_BY'), varLine('OPX_PEND_FROM_DEF'), varLine('OPX_NET_SPEND_RE'),
+    varLine('OPX_NONOPEX_RE'), varLine('OPX_PAYROLL_RE'), varLine('OPX_SAL_PURPOSE_RE'),
+    ...['_opexContractorKey', '_opexTaxFold', '_opexTaxInfo', '_opxMs', '_opxNum', '_opxRefBase', '_opxHistBuild', '_opxShape', '_opxSameShape', '_opxSplitBy', '_opxCapSplit', '_opxMedian', '_opxClassify'].map(fn),
+    'return {cls:_opxClassify, hist:_opxHistBuild};'].join('\n'))({formatDate: () => ''});
+  const hd = ['Локація','IBAN','Дата платежу','Референс','ЄДРПОУ','Сума','Категорія','Місяць','Коли','Ким','Статус','Причина','Контрагент','Призначення'];
+  const L = (loc, date, ref, edr, amt, cat, st, name) => [loc, 'UA1', date, ref, edr, amt, cat, Number(date.slice(3, 5)), date, 'Тест', st || 'внесено', '', name || 'ТОВ Тест', 'тест'];
+  const log = [hd,
+    L('Позняки', '02.11.2026', 'A1', '11111111', 500, 'Вода'), L('Позняки', '09.11.2026', 'A2', '11111111', 600, 'Вода'),
+    L('Позняки', '03.11.2026', 'B1-split-0', '22222222', 800, 'СНІДАНКИ'), L('Позняки', '03.11.2026', 'B1-split-1', '22222222', 200, 'Персонал'),
+    L('Позняки', '10.11.2026', 'B2-split-0', '22222222', 1600, 'СНІДАНКИ'), L('Позняки', '10.11.2026', 'B2-split-1', '22222222', 400, 'Персонал'),
+    L('Позняки', '04.11.2026', 'C1', '33333333', 4000, '→Salary: Театр'),
+    L('Позняки', '05.11.2026', 'D1', '44444444', 300, 'КАНЦТОВАРИ'), L('Позняки', '12.11.2026', 'D2', '44444444', 300, 'ІГРАШКИ'),
+    L('Позняки', '06.11.2026', 'E1', '55555555', 50, '— не вносити —', 'пропущено')];
+  const H = O.hist(log, 0), cats = {'Позняки': ['Вода', 'СНІДАНКИ', 'Персонал', 'КАНЦТОВАРИ', 'ІГРАШКИ', 'КОМУНАЛЬНІ ПОСЛУГИ']};
+  const ctx = {hist:H, netEdr:{'43038598':1}, cats, invByRef:{}, invs:[{id:'9', loc:'Позняки', status:'розпізнано', amount:777, edrpou:'66666666', cat:'КОМУНАЛЬНІ ПОСЛУГИ', src:'правило: постачальник (контрагенти)', createdMs:Date.UTC(2026, 11, 1)},
+    {id:'10', loc:'Позняки', status:'розпізнано', amount:999, edrpou:'77777777', cat:'КАНЦТОВАРИ', src:'ШІ', createdMs:Date.UTC(2026, 11, 1)}]};
+  const X = (o) => O.cls(Object.assign({loc:'Позняки', date:'02.12.2026', ms:Date.UTC(2026, 11, 2), purpose:'оплата за товар', counterparty:'ТОВ Тест'}, o), ctx);
+  const r = {
+    hist: X({ref:'Z1', edrpou:'11111111', amount:700}),
+    big: X({ref:'Z2', edrpou:'11111111', amount:1500}),
+    split: X({ref:'Z3', edrpou:'22222222', amount:3000}),
+    sal: X({ref:'Z4', edrpou:'33333333', amount:4000}),
+    mixed: X({ref:'Z5', edrpou:'44444444', amount:300}),
+    neu: X({ref:'Z6', edrpou:'88888888', amount:300}),
+    net: X({ref:'Z7', edrpou:'43038598', amount:5000}),
+    done: X({ref:'A2', edrpou:'11111111', amount:600}),
+    inv: X({ref:'Z8', edrpou:'66666666', amount:777}),
+    invAi: X({ref:'Z9', edrpou:'77777777', amount:999}),
+    metro: X({ref:'Z10', edrpou:'99999999', amount:900, counterparty:'МЕТРО КЕШ ЕНД КЕРІ УКРАЇНА'}),
+    tax: X({ref:'Z11', edrpou:'', amount:1200, counterparty:'ГОЛОВНЕ УДКСУ У М.КИЄВІ', purpose:'*;101;ПДФО за листопад 2026 р.'}),
+    zp: X({ref:'Z12', edrpou:'12345678', amount:20000, purpose:'Поповнення ЗП проєкту'}),
+    skip: X({ref:'Z13', edrpou:'55555555', amount:50}),
+    exc: X({ref:'Z14', edrpou:'98765432', amount:2000, purpose:'Оплата за екскурсію 4 грудня'}),
+  };
+  check('Автовнесення витрат v7.671', 'історія/заявка правила → 🟢 (розбиття як раніше); > 2×, Salary, різні статті, новий, мережа, Метро, податки, ЗП, ШІ-стаття без історії, «не вносити», екскурсія → не авто',
+    [r.hist.status, r.hist.parts, r.big.status, r.split.status, r.split.parts, r.sal.status, r.mixed.status, r.neu.status, r.net.status, r.done.status,
+     r.inv.status, r.inv.invId, r.invAi.status, r.metro.status, r.tax.status, r.zp.status, r.skip.status, r.exc.status],
+    ['auto', [{loc:'Позняки', cat:'Вода', amount:700}], 'manual', 'auto', [{loc:'Позняки', cat:'Персонал', amount:600}, {loc:'Позняки', cat:'СНІДАНКИ', amount:2400}], 'manual', 'manual', 'manual', 'net', 'done',
+     'auto', '9', 'manual', 'manual', 'manual', 'payroll', 'manual', 'manual']);
+  check('Автовнесення витрат: вимкнено за замовчуванням', 'OPX_AUTO_APPLY лише "on"; тік — лише 🟢 від дня ввімкнення; нічне завантаження кладе списання у список',
+    {on: /function _opxAutoOn\(\)\{[^\n]*=== 'on'/.test(src), from: /_rcPendIso\(row\.p\.date\) < from\) return/.test(src), night: /r\.opxPend = _opxPendIngest\(r\.groups\)/.test(src),
+     tick: /_opxAutoPiggy\(\);/.test(src), admin: /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin/.test(src)},
+    {on: true, from: true, night: true, tick: true, admin: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
