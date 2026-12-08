@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.685: «Перерахувати закритий місяць» (salaryRecalcClosed, CFO) — ЗП допів заново з поточними обʼєднаннями/поділами, лише клітинки експорту; Школа Кар'єрна пише лише в рядки «<заняття> (школа)» у Salary Кар'єрної
 // v7.684: v7.683 СКАСОВАНО (CFO 08.12) — ЗП допів «За заняття» знову група × дата з урахуванням обʼєднань і поділів (як «Аналітика»); dopSalaryAudit прибрано
 // v7.682: фін. дашборд — грудень більше не бере колонку річного підсумку («Итого 12 месяцев»/«Year», над ними «Факт+Бюджет»); один файл рахується один раз (2026: «Школа Кар'єрна» = файл Кар'єрної); аномалії (> 3× медіани, ідентичні цифри) → «Що не зчиталось»; знімок версії 2 перебудовується сам
 // v7.681: зведення відгуків о 18:00 — заголовок «📝 Відгуки груп «Банк»» (без «тестових»)
@@ -10960,7 +10961,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.684', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.685', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11459,6 +11460,7 @@ function doPost(e) {
     else if (body.action === 'importPredmetnykyLessons')    result = importPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 імпорт уроків
     else if (body.action === 'repairPredmetnykyLessons')    result = repairPredmetnykyLessons(Number(body.actorId || 0), body);          // v7.149 дедуп + перенумерація
     else if (body.action === 'salaryRevXlsx')               result = salaryRevXlsx(body || {});       // v7.677 формули з версії (CFO)
+    else if (body.action === 'salaryRecalcClosed')          result = salaryRecalcClosed(body || {});   // v7.685 «Перерахувати закритий місяць» (CFO)
     else if (body.action === 'salary2027Move')              result = salary2027Move(body || {});      // v7.673 грудень → Salary 2027 (CFO)
     else if (body.action === 'exportPredmetnykyToSalary')   result = exportPredmetnykyToSalary(body || {});
     else if (body.action === 'purgeAutoDraftCards')         result = purgeAutoDraftCards(body || {});  // v7.209
@@ -34596,6 +34598,39 @@ function salaryRevXlsx(body){
   if (e.getResponseCode() !== 200) return {ok:false, error:'export HTTP ' + e.getResponseCode()};
   return {ok:true, fileId:id, revision:rev, b64:Utilities.base64Encode(e.getBlob().getBytes())};
 }
+// v7.685: під-локація, що веде Salary у файлі хоста (PAY_SUBLOCATIONS: Школа Кар'єрна → Кар'єрна), — свої рядки «<заняття> (школа)».
+//   Раніше школа й садок писали в один рядок «Айкідо» — останній експорт перезаписував інший (грудень 2026: школа 2 400 / 2 700 втрачено).
+var SALARY_SUB_SFX = ' (школа)';
+function _salarySubSuffix(loc){ return _subLocOf(loc) ? SALARY_SUB_SFX : ''; }
+// map: нормНазва → рядок. Під-локація: лише рядки з «(школа)», ключ — без суфікса. Хост: рядки «(школа)» прибрано.
+function _salarySubRowMap(map, isSub){
+  var out = {}, re = /\(школа\)$/;
+  Object.keys(map || {}).forEach(function(k){
+    var has = re.test(k);
+    if (isSub){ if (has){ var b = k.replace(re, ''); if (!out.hasOwnProperty(b)) out[b] = map[k]; } }
+    else if (!has) out[k] = map[k];
+  });
+  return out;
+}
+// v7.685: POST {action:'salaryRecalcClosed', actorId, loc, acts:['Футбол',…], year, month (місяць ВІДМІТОК), dryRun} (CFO) —
+//   «Перерахувати закритий місяць»: експорт ЗП допів заново з поточними обʼєднаннями/поділами; оновлює лише клітинки, записані
+//   експортом (значення = журнал). Ручні значення й формули — не чіпає (у списку). Рядків не створює, план N+2 не ставить. Payment — ні.
+function salaryRecalcClosed(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var loc = String(body.loc || '').trim(), acts = (body.acts || []).map(String).filter(Boolean);
+  if (!loc || !acts.length || !body.year || !body.month) return {ok:false, error:'loc, acts, year, month обовʼязкові'};
+  var r = _dopExpLocked({loc:loc, acts:acts, year:Number(body.year), month:Number(body.month), dryRun:body.dryRun === true, _recalc:true, force:true, _waitMs:60000}, _exportToSalaryExtrasCore);
+  if (r && r.ok){
+    var ch = [];
+    (r.details || []).forEach(function(d){
+      if (d.status === 'updated' && d.currentBefore !== d.newCell) ch.push({activity:d.activity, row:d.row, was:d.currentBefore, now:d.newCell});
+    });
+    return {ok:true, dryRun:r.dryRun, loc:loc, target:r.targetMonth, budgetCol:r.budgetCol, changed:ch,
+            kept:(r.details || []).filter(function(d){ return /^manual|not-in-salary/.test(d.status); }), details:r.details};
+  }
+  return r;
+}
 function _exportToSalaryExtrasCore(params){
   try {
     var loc = String(params.loc || '').trim();
@@ -34606,14 +34641,18 @@ function _exportToSalaryExtrasCore(params){
     var planNext = (params.planNext !== false);   // v7.305 (3): план у Budget(N+2)
     if (!loc) return {ok: false, error: 'Параметр loc обовʼязковий'};
     if (!month || month < 1 || month > 12) return {ok: false, error: 'month має бути 1-12'};
-    if (!dryRun){ var _cg = _closedGuardExport(year, month); if (_cg) return _cg; }   // v7.291
+    var recalc = (params._recalc === true);   // v7.685: «Перерахувати закритий місяць» (лише через salaryRecalcClosed, CFO)
+    if (!dryRun && !recalc){ var _cg = _closedGuardExport(year, month); if (_cg) return _cg; }   // v7.291
+    var onlyActs = null;
+    if (recalc && params.acts && params.acts.length){ onlyActs = {}; params.acts.forEach(function(n){ onlyActs[_journalNormName(n)] = true; }); }
+    if (recalc) planNext = false;
 
     var monthName = MONTHS_CAL_UA[month - 1];
 
     // === 1. Каталог занять для локації ===
     var catRes = getActivitiesCatalog(loc);
     if (!catRes.ok) return catRes;
-    var allActive = (catRes.items || []).filter(function(a){ return a.active; });
+    var allActive = (catRes.items || []).filter(function(a){ return a.active && (!onlyActs || onlyActs[_journalNormName(a.name)]); });   // v7.685: перерахунок — лише вказані заняття
     var withRate = allActive.filter(function(a){ return a.teacherRate > 0 && a.teacherModel; });
     var skipped = allActive.filter(function(a){ return !(a.teacherRate > 0 && a.teacherModel); })
                            .map(function(a){ return a.name; });
@@ -34776,6 +34815,9 @@ function _exportToSalaryExtrasCore(params){
     // v7.677: діапазон підсумку CFO і рядок плану (лише файли не базового року — Salary 2027)
     var _xSpan = (_extrasHdr && Number(nextM.year) !== PAY_BASE_YEAR) ? _salaryExtrasSpan(sheet, _extrasHdr, lastCol) : null;
     // v7.678: утримання лютого знято — факт замінює план (рядок плану за цей місяць очищається нижче, після запису факту)
+    // v7.685: під-локація у файлі хоста (Школа Кар'єрна) пише ЛИШЕ в рядки «<заняття> (школа)»; хост ці рядки не бачить
+    var _subSfx = _salarySubSuffix(loc);
+    actRowByLname = _salarySubRowMap(actRowByLname, !!_subSfx);
     var _salaryFoldedRowMap = {};
     Object.keys(actRowByLname).forEach(function(k){
       var ff = _salaryFold2(k);
@@ -34812,6 +34854,7 @@ function _exportToSalaryExtrasCore(params){
     allActive.forEach(function(a){
       var lname = _journalNormName(a.name);
       var rowFound = _salaryMatchRow(lname, actRowByLname, _salaryFoldedRowMap);
+      if (rowFound <= 0 && recalc){ details.push({activity:a.name, status:'not-in-salary'}); return; }   // v7.685: перерахунок рядків не створює
       if (rowFound <= 0){
         // v7.305 (1): активність є у каталозі, рядка у Salary нема. Якщо за місяць є
         // відмітки — рядок створюємо (P7). Без відміток — лише діагностика, щоб не
@@ -34828,6 +34871,9 @@ function _exportToSalaryExtrasCore(params){
         return;
       }
       var rowIdx0 = rowFound - 1;
+      if (recalc && budgetColFormulas[rowIdx0] && budgetColFormulas[rowIdx0][0]){   // v7.685: формулу CFO перерахунок не чіпає
+        details.push({activity:a.name, row:rowFound, formula:budgetColFormulas[rowIdx0][0], fact:(factByName[lname] || {}).fact || 0, status:'manual-formula'}); return;
+      }
       if (budgetColFormulas[rowIdx0] && budgetColFormulas[rowIdx0][0]){
         var fF = budgetColFormulas[rowIdx0][0], jeF = journal.byNormName[lname];
         var infoF = factByName[lname], factF = infoF ? infoF.fact : 0, lastF = jeF ? jeF.sum : 0;
@@ -34856,6 +34902,10 @@ function _exportToSalaryExtrasCore(params){
       // v6.13: OVERWRITE замість delta. Клітинка Salary "<Activity>" належить
       // виключно activities — забруднених baseValues нема (як і в предметниках).
       var newValue     = newFact;
+      // v7.685: перерахунок — лише клітинка, яку записав експорт (значення = журнал); ручне значення не чіпаємо
+      if (recalc && currentValue !== lastWritten){
+        details.push({activity:a.name, row:rowFound, currentBefore:currentValue, lastWritten:lastWritten, fact:newFact, status:'manual-kept'}); return;
+      }
 
       // Точковий запис лише змінених клітинок.
       if (newValue !== currentValue){
@@ -34918,7 +34968,7 @@ function _exportToSalaryExtrasCore(params){
         if (!dryRun){
           if (mode === 'append' || mode === 'in-range') { /* порожній рядок / вже вставлено */ }
           else sheet.insertRowsBefore(anchor, 1);
-          sheet.getRange(newRow, 1).setValue(p.name);
+          sheet.getRange(newRow, 1).setValue(p.name + _subSfx);   // v7.685: «… (школа)» для під-локації
           sheet.getRange(newRow, budgetCol).setValue(p.fact);
           if (planCol && p.fact > 0) sheet.getRange(newRow, planCol).setValue(p.fact);
         }

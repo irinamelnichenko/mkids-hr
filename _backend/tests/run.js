@@ -2297,6 +2297,19 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
 }
 
+// ── v7.685: рядки «(школа)» для під-локації; перерахунок закритого місяця — лише клітинки експорту ──
+if (src.indexOf('\nfunction _salarySubRowMap(') >= 0){
+  const M = new Function(fn('_salarySubRowMap') + '\nreturn _salarySubRowMap;')();
+  const map = {'айкідо': 55, 'робототехніка': 56, 'айкідо(школа)': 63, 'робототехніка(школа)': 64, 'лего': 51};
+  check('Salary v7.685: школа у файлі садка', 'Школа Кар\'єрна бачить лише «… (школа)» (ключ без суфікса); садок рядків школи не бачить',
+    {school: M(map, true), host: M(map, false)}, {school: {'айкідо': 63, 'робототехніка': 64}, host: {'айкідо': 55, 'робототехніка': 56, 'лего': 51}});
+  check('Salary v7.685: перерахунок закритого місяця', 'обхід закриття лише в режимі перерахунку; лише клітинка = журнал; формули й ручні — у списку; рядків не створює; роут CFO',
+    {guard: /if \(!dryRun && !recalc\)\{ var _cg = _closedGuardExport/.test(src), onlyExp: /if \(recalc && currentValue !== lastWritten\)/.test(src),
+     formula: /status:'manual-formula'/.test(src), noRows: /rowFound <= 0 && recalc/.test(src), route: /'salaryRecalcClosed'\)\s+result = salaryRecalcClosed/.test(src),
+     cfo: /function salaryRecalcClosed\(body\)\{\s*body = body \|\| \{\};\s*if \(!_bankCfo/.test(src)},
+    {guard: true, onlyExp: true, formula: true, noRows: true, route: true, cfo: true});
+}
+
 // ── v7.682: фін. дашборд — грудень ≠ річний підсумок; один файл — один раз; аномалії ──
 if (src.indexOf('\nfunction _finAnomalies(') >= 0){
   const FD = new Function(['FIN_MON_EN', 'FIN_MON_UA', 'FIN_MON_RU'].map(varLine).join('\n') + '\n' + varBlock('FIN_PL_RE') + '\nvar FIN_LOC_EXCLUDE = /управл/i;\n' +
