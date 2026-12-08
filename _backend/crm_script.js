@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
-// v7.666: «Фонд ЗП», блок минулого місяця — виплачено = факт Salary минулого місяця + виплати поточного місяця, які за відомістю належать минулому (пакет зарплатного проєкту ↔ «Заробітна плата за … листопада» у виписці того ж дня й суми; суми — з «Звірка_ЗП_Лог», місяць запису = поточний); у грудневому блоці ці суми лишаються як є. «Звірку ЗП» не змінено
+// v7.667: v7.666 скасовано (CFO 08.12): факт листопада в Salary вже містить повну ЗП — грудневі відомості не додаємо; «Фонд ЗП» як у v7.665 (виплачено = лише факт Salary минулого місяця)
 // v7.665: «Фонд ЗП», блок минулого місяця — виплачено = ФАКТ Salary за той місяць (готівка + картка), нараховано = бюджет Salary, залишок = нараховано − факт; у групу лише ці три рядки (банк для «Виплачено» не береться). Банк — лише контроль у bankSalaryPreview (CFO): списано з рахунків більше за факт Salary → «⚠ розбіжність з банком»
 // v7.664: «Боржники» о 13:00 (було 08:00); «Фонд ЗП» — блок минулого місяця: нараховано (Salary, бюджет місяця) / виплачено з виписок з 1-го / залишок; виплачене — лише реальні списання: пакети зарплатного проєкту (ID пакета = №відомості в «Звірка_ЗП_Лог» → локація), без відомості — «не зіставлено»; прямі перекази працівникам (ІПН або ПІБ з HR); податки, позики, фіндопомога — ні. Виписки — нічне завантаження 03:00 складає списання в «Банк_ЗП» (без нових запитів до банку); bankSalaryPreview — перевірка без надсилання (CFO)
 // v7.663: «Боржники» в групи «Банк» — щодня з 6-го числа о 08:00 (після нічного автовнесення 03:00 і ранкових внесень), а не 6/9/12… о 16:00; без нового тригера — на invoiceQueueTick, кілька локацій за тік (до 100 с), вікно 08:00–20:00; прогін 16:00 лишає «Оплатили» / OPEX / перевищення / Фонд ЗП (07.12 він обірвався на 6 хв — Школа Осокорки й «Боржники» Школи Кар'єрної не пішли)
@@ -5690,12 +5690,9 @@ function _bankDaily__impl(opts){
       if (want('salary') && (opts.force || (isMon && st.salarySent !== today))){
         var SD = _bankSalaryData(loc, M);
         var _pv = null;   // v7.664: минулий місяць — виплати з виписок
-        if (SD && M > 1){ _pv = {name:String(MONTHS_CAL[M - 2] || '')};   // v7.665: виплачено — факт Salary; банк — лише контроль у bankSalaryPreview
-          var _cr = {sum:0, vids:[]}; try { _cr = _bankSalCarryFor(loc, now); } catch(_ce){ _tgErr('bank:salcarry', loc + ': ' + (_ce && _ce.message || _ce)); }
-          SD.prevFact = SD.prevPaid || 0; SD.prevCarry = _cr.sum; SD.prevPaid = (SD.prevPaid || 0) + _cr.sum;   // v7.666: + виплачено цього місяця за минулий (відомості)
-          if (opts.dryRun) r.salCarry = _cr; }
+        if (SD && M > 1) _pv = {name:String(MONTHS_CAL[M - 2] || '')};   // v7.665: виплачено — факт Salary; банк — лише контроль у bankSalaryPreview
         var t5 = SD ? _bankSalaryTexts(_bankLocTitle(loc), mName, SD, dayLabel, _pv) : [];
-        if (opts.dryRun && SD){ r.salPrevPlan = SD.prevPlan || 0; r.salPrevPaid = SD.prevPaid || 0; r.salPrevFact = SD.prevFact || 0; }
+        if (opts.dryRun && SD){ r.salPrevPlan = SD.prevPlan || 0; r.salPrevPaid = SD.prevPaid || 0; }
         r.texts.salary = t5;
         if (!opts.dryRun){ t5.forEach(function(t){ if (_bankSend(loc, t, 'salary').ok) r.sent++; }); st.salarySent = today; }
       }
@@ -5778,39 +5775,6 @@ function _bankSalPayCalc(recs, ctx){
   });
   return {byLoc:by, unassigned:unassigned};
 }
-// v7.666: виплати поточного місяця за минулий — за відомостями. recs — «Банк_ЗП»; logRows [{loc, vid, month, amount}] — «Звірка_ЗП_Лог».
-//   Пакет належить минулому місяцю, якщо в той самий день з рахунку пішла «Заробітна плата …» тієї ж суми з назвою минулого місяця.
-function _bankSalPrevCarry(recs, logRows, ctx){
-  var win = (recs || []).filter(function(r){ var d = _rcPendIso(r.date); return d >= ctx.from && (!ctx.to || d <= ctx.to); });
-  var pay = win.filter(function(r){ return r.kind === 'payroll'; }), used = {}, ok = {}, out = {}, re = BANK_SAL_MONTH_RE[ctx.prevM - 1];
-  win.forEach(function(r){
-    if (r.kind !== 'package' || !r.pkg) return;
-    var pi = -1; pay.forEach(function(q, i){ if (pi < 0 && !used[i] && q.date === r.date && Math.abs(q.amount - r.amount) < 0.01) pi = i; });
-    if (pi < 0) return; used[pi] = 1;
-    if (re.test(String(pay[pi].purpose || ''))) ok[r.pkg] = 1;
-  });
-  (logRows || []).forEach(function(x){
-    if (!ok[x.vid] || Number(x.month) !== Number(ctx.M)) return;
-    var o = out[x.loc] || (out[x.loc] = {sum:0, vids:[]});
-    o.sum = Math.round((o.sum + (Number(x.amount) || 0)) * 100) / 100; if (o.vids.indexOf(x.vid) < 0) o.vids.push(x.vid);
-  });
-  return out;
-}
-var _BANK_SALCARRY_MEMO = null;
-function _bankSalCarryFor(loc, now){
-  if (!_BANK_SALCARRY_MEMO){
-    now = now || new Date();
-    var Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
-    var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(BANK_SALPAY_SHEET), lg = ss.getSheetByName(SALARY_RECON_LOG), recs = [], logRows = [];
-    var fd = function(v){ return v instanceof Date ? Utilities.formatDate(v, 'Europe/Kiev', 'dd.MM.yyyy') : String(v || '').trim(); };
-    if (sh && sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues().forEach(function(r){
-      recs.push({date:fd(r[0]), iban:String(r[1]).trim(), kind:String(r[2]), amount:Number(r[3]) || 0, purpose:String(r[6] || ''), pkg:String(r[7]).trim()}); });
-    if (lg && lg.getLastRow() >= 2) lg.getRange(2, 3, lg.getLastRow() - 1, 11).getValues().forEach(function(r){
-      logRows.push({loc:String(r[0]).trim(), vid:String(r[1]).trim(), month:Number(r[7]) || 0, amount:Number(r[10]) || 0}); });
-    _BANK_SALCARRY_MEMO = M > 1 ? _bankSalPrevCarry(recs, logRows, {from:Y + '-' + ('0' + M).slice(-2) + '-01', to:Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), prevM:M - 1, M:M}) : {};
-  }
-  return _BANK_SALCARRY_MEMO[loc] || {sum:0, vids:[]};
-}
 var _BANK_SALPAY_MEMO = null;
 function _bankSalPayAll(now){
   if (_BANK_SALPAY_MEMO) return _BANK_SALPAY_MEMO;
@@ -5848,7 +5812,7 @@ function bankSalaryPreview(p){
     var r = _bankDaily__impl({force:true, dryRun:true, loc:l, kinds:['salary'], now:now}).locs[l] || {};
     var bank = _bankSalPayFor(l, now), plan = Number(r.salPrevPlan) || 0, paid = Number(r.salPrevPaid) || 0;
     var diff = Math.round((bank.paid - paid) * 100) / 100;   // v7.665: банк — лише контроль
-    out.push({loc:l, plan:Math.round(plan), paid:Math.round(paid), salaryFact:Math.round(Number(r.salPrevFact) || 0), carry:r.salCarry || null, rest:Math.round(plan - paid), bank:bank.paid, bankDiff:diff > 0.5 ? diff : 0,
+    out.push({loc:l, plan:Math.round(plan), paid:Math.round(paid), rest:Math.round(plan - paid), bank:bank.paid, bankDiff:diff > 0.5 ? diff : 0,
               bankWarn:diff > 0.5 ? '⚠ розбіжність з банком: списано на ' + _bankInt(diff) + ' ₴ більше, ніж факт у Salary' : '',
               pkgN:bank.pkgN, direct:bank.direct, unmatched:bank.unmatched, texts:only ? ((r.texts || {}).salary || []) : undefined, error:r.error || ''});
   });
@@ -10896,7 +10860,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.666', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.667', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

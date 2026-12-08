@@ -2460,22 +2460,6 @@ if (src.indexOf('function _bankSalPayCalc(') >= 0){
     LN, ['', '<b>Листопад</b>', '<code>Нараховано  50 000</code>', '<code>Виплачено   52 000</code>', '<code>Залишок     −2 000</code>']);
 }
 
-// ── v7.666: «Фонд ЗП» — грудневі виплати за листопад (за відомістю) ──
-if (src.indexOf('function _bankSalPrevCarry(') >= 0){
-  const F = new Function(varLine('BANK_SAL_MONTH_RE') + '\n' + ['_rcPendIso', '_bankSalPrevCarry'].map(fn).join('\n') + '\nreturn _bankSalPrevCarry;')();
-  const recs = [
-    {date:'03.12.2026', iban:'A', kind:'payroll', amount:34326.16, purpose:'Заробітна плата за ІІ половину листопада 2026', pkg:''},
-    {date:'03.12.2026', iban:'S', kind:'package', amount:34326.16, purpose:'ПОПОВНЕННЯ ЗП', pkg:'P1'},
-    {date:'18.12.2026', iban:'A', kind:'payroll', amount:9000, purpose:'Заробітна плата за І половину грудня 2026', pkg:''},
-    {date:'18.12.2026', iban:'S', kind:'package', amount:9000, purpose:'ПОПОВНЕННЯ ЗП', pkg:'P2'},
-    {date:'05.12.2026', iban:'S', kind:'package', amount:500, purpose:'ПОПОВНЕННЯ ЗП', pkg:'P3'}];
-  const log = [{loc:'Осокорки', vid:'P1', month:12, amount:30720}, {loc:'Осокорки', vid:'P1', month:12, amount:3610},
-               {loc:'Осокорки', vid:'P2', month:12, amount:9000}, {loc:'Осокорки', vid:'P3', month:12, amount:500}, {loc:'Осокорки', vid:'P1', month:11, amount:777}];
-  const C = F(recs, log, {from:'2026-12-01', to:'2026-12-31', prevM:11, M:12});
-  check('«Фонд ЗП»: виплачено за листопад у грудні v7.666', 'відомість, яку банк підписав «за … листопада», — у листопад (суми з журналу, місяць запису = грудень); «за грудень» і пакет без пари — ні',
-    C, {'Осокорки': {sum: 34330, vids: ['P1']}});
-}
-
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
