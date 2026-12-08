@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.681: зведення відгуків о 18:00 — заголовок «📝 Відгуки груп «Банк»» (без «тестових»)
 // v7.680: групи «Банк» у повному режимі — відповіді директорів теж у «Банк_Відгуки» (зведення CFO о 18:00); Боржники — коментар до дитини як раніше + відгук; 12 груп переведено в повний режим
 // v7.679: групи «Банк» — прибрано шапку «🧪 Тестовий режим. Перевірте список…» з усіх повідомлень (Оплатили, Боржники, OPEX/Ліміти, Фонд ЗП); решта логіки тестового режиму без змін
 // v7.678: Salary 2027 — план замінюється фактом: допи — рядок плану CFO за місяць першого факту очищається; предметники — формула плану → факт; журнал «Salary_План_Журнал»; утримання лютого знято
@@ -6144,7 +6145,7 @@ function _bankFeedbackTexts(items, dayLabel){
     lines.push('\n<b>' + _htmlEsc(l) + '</b> · ' + by[l].length);
     by[l].forEach(function(x){ lines.push('• ' + (x.child ? '<b>' + _htmlEsc(x.child) + '</b> · ' : '') + _htmlEsc(x.who || '—') + (x.kind ? ' <i>(' + _htmlEsc(x.kind) + ')</i>' : '') + ': ' + _htmlEsc(x.text)); });
   });
-  return _bankChunks('🧪 <b>Відгуки тестових груп «Банк»</b> — ' + _htmlEsc(dayLabel) + ' · ' + items.length, lines, '', '🧪 <b>Відгуки</b> (продовження)');
+  return _bankChunks('📝 <b>Відгуки груп «Банк»</b> — ' + _htmlEsc(dayLabel) + ' · ' + items.length, lines, '', '🧪 <b>Відгуки</b> (продовження)');
 }
 function _bankFeedback__impl(opts){
   opts = opts || {};
@@ -10957,7 +10958,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.680', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.681', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
