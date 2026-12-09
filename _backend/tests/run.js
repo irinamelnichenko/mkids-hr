@@ -2376,12 +2376,13 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
     {loc:'Л', last:'Допівець', first:'Ян', pos:'Лего', stat:'', typ:'Викладач додаткових', fired:'', rate:''},
     {loc:'Л', last:'Звільнена', first:'Віра', pos:'помічник', stat:'звільнена', fired:'01.05.2026', rate:''},
     {loc:'Л', last:'Архів', first:'Ліза', pos:'помічник', stat:'працює', fired:'', rate:'', archived:true},
+    {loc:'Л', last:'Архівна', first:'Ода', pos:'помічник', stat:'працює', fired:'01.10.2026', rate:'15000', archived:true},
     {loc:'Л', last:'Норма', first:'Катя', pos:'вихователь', stat:'працює', fired:'', rate:'21 500'},
     {loc:'Інша', last:'Чужа', first:'Ніна', pos:'помічник', stat:'працює', fired:'', rate:''}];
   const r = env._hrCardIssues(I, 'Л'), t = env._hrCardText('Л', r, '09.12.2026');
   check('HR-картки v7.692: що виправити', 'дата звільнення при «працює»; рік у ставці; порожня ставка (без допівців, архіву, звільнених, інших локацій); у тексті немає сум ставок',
-    [r.fired.map(x => x.name), r.year.map(x => x.name), r.empty.map(x => x.name), /23000|21 500|21500/.test(t), /Чужа|Архів|Допівець|Звільнена Віра/.test(t), env._hrCardText('Л', {fired:[], year:[], empty:[]}, 'x')],
-    [['Тестова Анна'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
+    [r.fired.map(x => x.name), r.year.map(x => x.name), r.empty.map(x => x.name), /23000|21 500|21500|15000/.test(t), /Чужа|Архів Ліза|Допівець|Звільнена Віра/.test(t), env._hrCardText('Л', {fired:[], year:[], empty:[]}, 'x')],
+    [['Тестова Анна', 'Архівна Ода'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
 }
 
 // ── v7.691: платіж січня «за грудень» → Payment 2026 (сухий прогін) ──

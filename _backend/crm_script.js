@@ -6143,18 +6143,19 @@ function bankDebtCheckSend(body){
   return {ok:sent.every(function(x){ return x.ok; }), loc:loc, parts:sent.length, sent:sent, kids:kids.length};
 }
 // ═══ v7.692: перевірка HR-карток локації для директора ═══
-// Чиста (тест): проблеми карток однієї локації. Лише активні (не в архіві) картки.
+// Чиста (тест): проблеми карток однієї локації. «Працює» з датою звільнення — і в архіві; ставки — лише активні картки.
 //   fired — статус «працює»/порожній, а дата звільнення стоїть; year — у полі «ставка» рік (1990–2039); empty — працює, ставки немає
 //   (окрім викладачів додаткових — їм платять за заняттями з каталогу). Сум ставок у результаті немає.
 function _hrCardIssues(items, loc){
   var out = {fired:[], year:[], empty:[]};
   (items || []).forEach(function(x){
-    if (!x || x.archived || String(x.loc || '').trim() !== loc) return;
+    if (!x || String(x.loc || '').trim() !== loc) return;
     var st = String(x.stat || '').trim().toLowerCase(), working = (st === 'працює' || st === '');
     var nm = (String(x.last || '').trim() + ' ' + String(x.first || '').trim()).trim(); if (!nm) return;
     var pos = String(x.pos || '').trim(), rate = String(x.rate == null ? '' : x.rate).replace(/\s/g, ''), fired = String(x.fired || '').trim();
     if (!working) return;
-    if (fired){ out.fired.push({name:nm, pos:pos, fired:fired}); return; }
+    if (fired){ out.fired.push({name:nm, pos:pos, fired:fired}); return; }   // і в архіві: статус треба виправити
+    if (x.archived) return;
     if (/^(19[9]\d|20[0-3]\d)$/.test(rate)){ out.year.push({name:nm, pos:pos, value:rate}); return; }
     if (!rate && !/викладач додатк/i.test(String(x.typ || ''))) out.empty.push({name:nm, pos:pos});
   });
