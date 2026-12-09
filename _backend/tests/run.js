@@ -637,7 +637,7 @@ if (src.indexOf('\nfunction _recDayCheck(') >= 0){
 
 // v7.544: розумна стаття OPEX — правило → історія ≥ 80% → ШІ → питання
 if (src.indexOf('\nfunction _catDecide(') >= 0){
-  const K = new Function(['OPEX_SKIP_CAT','CAT_HIST_SHARE','CAT_HIST_MIN_N','CAT_CONF_MIN','CAT_LLM_TEXT_MAX','CAT_OTHER','INV_TG_MAX'].map(varLine).concat(
+  const K = new Function(['OPEX_SKIP_CAT','CAT_HIST_SHARE','CAT_HIST_MIN_N','CAT_CONF_MIN','CAT_LLM_TEXT_MAX','CAT_OTHER','INV_TG_MAX','INV_CAT_SALARY','CAT_SALARY_RE'].map(varLine).concat(
     ['trim','_htmlEsc','_invMoneyUa','_bankMoney','_invEdrMatch','_catNorm','_catInList','_catItemKey','_catItemsFromCell','_catHistIndex','_catHistPick','_catRulePick',
      '_catLlmPayload','_catLlmParse','_catDecide','_catQuestionText','_catAnswerParse'].map(fn)).join('\n') +
     '\nreturn {_catItemKey, _catHistIndex, _catHistPick, _catRulePick, _catLlmPayload, _catLlmParse, _catDecide, _catQuestionText, _catAnswerParse};')();
@@ -2383,6 +2383,36 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
   check('HR-картки v7.692: що виправити', 'дата звільнення при «працює»; рік у ставці; порожня ставка (без допівців, архіву, звільнених, інших локацій); у тексті немає сум ставок',
     [r.fired.map(x => x.name), r.year.map(x => x.name), r.empty.map(x => x.name), /23000|21 500|21500|15000/.test(t), /Чужа|Архів Ліза|Допівець|Звільнена Віра/.test(t), env._hrCardText('Л', {fired:[], year:[], empty:[]}, 'x')],
     [['Тестова Анна', 'Архівна Ода'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
+}
+
+// ── v7.695: онлайн-навчання ──
+if (src.indexOf('\nfunction _onlinePick(') >= 0){
+  const O = new Function(['_onlinePick','_onlineBudCalc'].map(fn).join('\n') + '\nreturn {_onlinePick,_onlineBudCalc};')();
+  const L = [{sum:6000, from:'2026-11-15', to:'2027-02-01'}, {sum:15000, from:'2027-03-01', to:''}];
+  check('Онлайн v7.695: місяці онлайну', 'з місяця «З» до місяця «По» (не включно); пізніший запис; 0 — ні',
+    ['2026-10','2026-11','2027-01','2027-02','2027-03','2027-09'].map(m => { const r = O._onlinePick(L, m); return r ? r.sum : 0; }), [0, 6000, 6000, 0, 15000, 15000]);
+  check('Онлайн v7.695: до сплати', 'бюджет 18000 = договір → 6000; бюджет 20000 (залишок 2000) → 8000; бюджет 0 → 0; договору немає → онлайн',
+    [O._onlineBudCalc(18000, 6000, 18000), O._onlineBudCalc(20000, 6000, 18000), O._onlineBudCalc(0, 6000, 18000), O._onlineBudCalc(18000, 6000, 0)], [6000, 8000, 0, 6000]);
+}
+
+// ── v7.695: кнопки статті, «Зарплата», сума-дата, сума з акта Word ──
+if (src.indexOf('\nfunction _catKeyboard(') >= 0){
+  const B = new Function(['INV_CAT_SALARY','CAT_SALARY_RE','INV_UTIL_RE'].map(varLine).join('\n') + '\n' +
+    ['trim','_catNorm','_catKeyboard','_catAnswerParse','_invAmountDateLike','_invNum','_invPickAmount'].map(fn).join('\n') +
+    '\nreturn {_catKeyboard,_catAnswerParse,_invAmountDateLike,_invPickAmount,INV_CAT_SALARY,CAT_NOT_INVOICE};')();
+  const cats = ['ОРЕНДА','КАНЦТОВАРИ','ХОЗ.ТОВАРИ','РЕМОНТ','СНІДАНКИ'];
+  const kb = B._catKeyboard('651', ['ХОЗ.ТОВАРИ','РЕМОНТ','немає такої'], cats, false), kf = B._catKeyboard('651', [], cats, true);
+  check('Бот v7.695: кнопки статті', '2–3 найімовірніші + «Усі статті» + ЗП / Не рахунок; повний список — по 2 в ряд; callback ≤ 64 байти',
+    [kb.inline_keyboard.map(r => r.map(b => b.text + '=' + b.callback_data).join(' ; ')), kf.inline_keyboard.length,
+     kf.inline_keyboard.every(r => r.every(b => Buffer.byteLength(b.callback_data) <= 64))],
+    [['✅ ХОЗ.ТОВАРИ=cat|651|2', '✅ РЕМОНТ=cat|651|3', '📋 Усі статті=cat|651|all', '💼 ЗП (Salary)=cat|651|sal ; 🚫 Не рахунок=cat|651|no'], 4, true]);
+  check('Бот v7.695: текстова відповідь', '«Зарплата», «Заробітна плата», «ЗП» → ЗП (Salary); «не рахунок»; «ремонт» як і раніше',
+    ['Зарплата', 'заробітна плата', 'ЗП', 'Не рахунок', 'ремонт'].map(x => B._catAnswerParse(x, ['ХОЗ.ТОВАРИ','РЕМОНТ'], cats)),
+    ['ЗП (Salary)', 'ЗП (Salary)', 'ЗП (Salary)', B.CAT_NOT_INVOICE, 'РЕМОНТ']);
+  check('Бот v7.695: сума схожа на дату', '30,11 / 2,12 / 1,01 — так; 30,00 / 30,13 / 4860 / 32,11 — ні',
+    [30.11, 2.12, 1.01, 30, 30.13, 4860, 32.11].map(B._invAmountDateLike), [true, true, true, false, false, false, false]);
+  check('Бот v7.695: сума з акта Word (#651)', '«Разом: \\r\\n 4 860,0» → 4860, дата акта 30.11.2026 — не сума',
+    B._invPickAmount('АКТ № 18 від 30.11.2026 \r\n Ціна \r\n Сума\r\n 4 860,0 \r\n Разом: \r\n\t4 860,0\r\n').amount, 4860);
 }
 
 // ── v7.694: група вихователя в картці HR ──

@@ -943,6 +943,19 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
           <input type="text" id="fHNote" placeholder="Причина" style="flex:2;min-width:120px;padding:8px;border:1.5px solid var(--gray2);border-radius:8px;font-size:13px">
           <button class="btn btn-secondary btn-sm" onclick="addFeeHistory()">+ Додати</button>
         </div>
+        <div id="onlineBlock" style="display:none">
+          <div class="section-hd">💻 Онлайн</div>
+          <div style="font-size:12px;color:var(--gray);margin-bottom:6px">Дитина тимчасово навчається онлайн і платить фіксовану суму. У ці місяці «до сплати» (рахунок, «Боржники», автовнесення) = онлайн-сума; ціна договору і Payment не змінюються. «По» — дата повернення: з цього місяця знову ціна договору.</div>
+          <div id="onlineList"></div>
+          <div id="onlineForm" style="display:none;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+            <input type="number" id="onSum" placeholder="Сума на місяць, грн" style="flex:1;min-width:110px;padding:8px;border:1.5px solid var(--gray2);border-radius:8px;font-size:13px">
+            <label style="font-size:12px;color:var(--gray)">з</label><input type="date" lang="uk" id="onFrom" style="flex:1;min-width:120px;padding:8px;border:1.5px solid var(--gray2);border-radius:8px;font-size:13px">
+            <label style="font-size:12px;color:var(--gray)">по</label><input type="date" lang="uk" id="onTo" title="Дата повернення (порожньо — ще онлайн)" style="flex:1;min-width:120px;padding:8px;border:1.5px solid var(--gray2);border-radius:8px;font-size:13px">
+            <input type="text" id="onNote" placeholder="Примітка" style="flex:2;min-width:100px;padding:8px;border:1.5px solid var(--gray2);border-radius:8px;font-size:13px">
+            <button class="btn btn-secondary btn-sm" id="onSaveBtn" onclick="saveOnline()">+ Додати</button>
+            <button class="btn btn-secondary btn-sm" id="onCancelBtn" style="display:none" onclick="_onlineEdit(null)">Скасувати</button>
+          </div>
+        </div>
       </div>
       <!-- Tab 2: Внески -->
       <div class="tab-pane" id="tp2" data-permission="card-child-fees">
@@ -4446,7 +4459,7 @@ function switchTab(i){
   S.curTab=i;
   document.querySelectorAll('#mChildTabs .tab').forEach(function(t,ti){ t.classList.toggle('active',ti===i); });
   document.querySelectorAll('.tab-pane').forEach(function(p,ti){ p.classList.toggle('active',ti===i); });
-  if(i===1){ renderFeeHistory(); recalcDiscount(); }
+  if(i===1){ renderFeeHistory(); recalcDiscount(); renderOnline(); }
   if(i===2) renderEntryFee();
   if(i===3) renderAbsences();
   if(i===4) renderPayMonths();
@@ -4804,6 +4817,50 @@ function updateStatusWarnings(){
 }
 
 // Fee history
+// v7.695: «Онлайн» — реєстр на сервері (Онлайн_навчання), правка директор локації / CFO, журнал на сервері
+var _onl={id:null,items:[],row:0};
+async function renderOnline(){
+  var id=S.editId, box=document.getElementById('onlineBlock'); if(!box) return;
+  if(!id||S.isNew){ box.style.display='none'; return; }
+  var card=S.crm[id]||{}, loc=card.loc||'';
+  var r=String((S.user&&S.user.role)||'').toLowerCase();
+  if(!(isCFO()||r==='director'||/^(ceo|coo|hrd|founder)$/.test(r))){ box.style.display='none'; return; }
+  box.style.display='';
+  var list=document.getElementById('onlineList'); list.innerHTML='<p style="color:var(--gray);font-size:13px">⏳</p>';
+  var j; try{ j=await apiGetFull({action:'getOnline', id:id, loc:loc, actorId:(S.user&&S.user.id)||''}); }catch(e){ list.innerHTML='<p style="color:var(--red2);font-size:13px">'+esc(e.message)+'</p>'; return; }
+  if(S.editId!==id) return;
+  _onl={id:id,items:j.items||[],row:0,canEdit:!!j.canEdit};
+  var fd=function(x){ return x?x.split('-').reverse().join('.'):''; };
+  list.innerHTML=_onl.items.length?_onl.items.map(function(it,i){
+    return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--gray2);font-size:13px">'+
+      '<b>'+fmtN(it.sum)+' грн/міс</b><span>з '+fd(it.from)+(it.to?' по '+fd(it.to):' — досі')+'</span>'+
+      (it.active?'<span class="badge" style="background:#e0f2fe;color:#0369a1">зараз онлайн</span>':'')+
+      (it.note?'<span style="color:var(--gray)">'+esc(it.note)+'</span>':'')+
+      '<span style="margin-left:auto;color:var(--gray);font-size:11px">'+esc(it.by)+' '+esc(it.updatedAt)+'</span>'+
+      (_onl.canEdit?'<button class="btn btn-secondary btn-sm" onclick="_onlineEdit('+i+')">✏️</button>':'')+'</div>';
+  }).join(''):'<p style="color:var(--gray);font-size:13px">Не онлайн</p>';
+  document.getElementById('onlineForm').style.display=_onl.canEdit?'flex':'none';
+  _onlineEdit(null);
+}
+function _onlineEdit(i){
+  var it=i==null?null:_onl.items[i]; _onl.row=it?it.row:0;
+  document.getElementById('onSum').value=it?it.sum:'';
+  document.getElementById('onFrom').value=it?it.from:'';
+  document.getElementById('onTo').value=it?it.to:'';
+  document.getElementById('onNote').value=it?it.note:'';
+  document.getElementById('onSaveBtn').textContent=it?'💾 Зберегти':'+ Додати';
+  document.getElementById('onCancelBtn').style.display=it?'':'none';
+}
+async function saveOnline(){
+  var id=S.editId; if(!id) return;
+  var sum=+document.getElementById('onSum').value, from=document.getElementById('onFrom').value, to=document.getElementById('onTo').value;
+  if(!(sum>0)) return showFloatMsg('Вкажіть суму на місяць','err');
+  if(!from) return showFloatMsg('Вкажіть дату «з»','err');
+  if(to && to<=from) return showFloatMsg('«По» має бути пізніше за «з»','err');
+  var r=await apiPost({action:'onlineSave', cardId:id, row:_onl.row||'', sum:sum, from:from, to:to, note:document.getElementById('onNote').value, actorId:(S.user&&S.user.id)||''});
+  if(r && r.ok===false) return showFloatMsg('⚠️ '+(r.error||'Не збережено'),'err');
+  showFloatMsg('✅ Онлайн збережено','ok'); renderOnline();
+}
 function renderFeeHistory(){
   var id=S.editId; if(!id) return;
   var hist=(S.crm[id]||{}).feeHistory||[];
