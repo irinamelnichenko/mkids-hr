@@ -2385,6 +2385,47 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
     [['Тестова Анна', 'Архівна Ода'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
 }
 
+// ── v7.693: «🕘 Розклад дня» — чисті функції ──
+if (src.indexOf('\nfunction _dsAccess(') >= 0){
+  const D = new Function([
+    'var DS_DAYS = ' + "['Пн','Вт','Ср','Чт','Пт']" + ', DS_SLOTS = 22, DS_START_MIN = 480;',
+    varLine('EMP_MGMT_ROLES'), varLine('PAY_CLASS_HEADER_RE'), varLine('_APOSTROPHES'),
+    'function trim(x){ return String(x == null ? \'\' : x).trim(); }',
+    'var _GROUP_CANON_MAP = {}; function _loadGroupMap(){ return {}; }',
+    varBlock('_GT_TRANSLIT'),
+    ['_roleKey','_empHasMgmtRole','_nameFold','_actorLocList','_actorHasLoc','_groupLetters','_predGroupKey','_groupCanon','normalizeGroupName',
+     '_dsSlotLabel','_dsGridNorm','_dsGridFilled','_dsDiff','_dsAgeYears','_dsYearsWord','_dsAgeLabel','_dsEducators','_dsAccess'].map(fn).join('\n'),
+    'return {_dsSlotLabel,_dsGridNorm,_dsGridFilled,_dsDiff,_dsAgeYears,_dsAgeLabel,_dsEducators,_dsAccess};'].join('\n'))();
+  check('Розклад дня v7.693: сітка', '22 слоти 8:00–19:00; 5×22; зайве обрізається; «—» лишається',
+    [D._dsSlotLabel(0), D._dsSlotLabel(21), D._dsGridNorm(null).length, D._dsGridNorm(null)[4].length, D._dsGridNorm([['  Сніданок  ', '—']])[0].slice(0, 2), D._dsGridFilled([['a', '', 'b'], ['—']])],
+    ['8:00–8:30', '18:30–19:00', 5, 22, ['Сніданок', '—'], 3]);
+  const g1 = D._dsGridNorm([['Сніданок']]), g2 = D._dsGridNorm([['Сніданок', '9:15–9:35 Заняття: мовлення'], [], [], [], ['Обід']]);
+  check('Розклад дня v7.693: журнал змін', 'кожна змінена клітинка: день, час, було → стало',
+    D._dsDiff(g1, g2), ['Пн 8:30–9:00: «» → «9:15–9:35 Заняття: мовлення»', 'Пт 8:00–8:30: «» → «Обід»']);
+  const now = new Date(2026, 11, 9);
+  check('Розклад дня v7.693: вік групи', 'повні роки; «рік/роки/років»; крайні відкидаються від 6 дітей',
+    [D._dsAgeYears('10.12.2021', now), D._dsAgeYears('2021-12-09', now), D._dsAgeYears(new Date(2022, 0, 1), now), D._dsAgeYears('сміття', now),
+     D._dsAgeLabel([4, 5, 4]), D._dsAgeLabel([1]), D._dsAgeLabel([2, 3, 3, 3, 3, 9]), D._dsAgeLabel([])],
+    [4, 5, 4, null, '4–5 років', '1 рік', '3 роки', '']);
+  const HR = [
+    {loc:'Тест', last:'Перша', first:'Ая', pos:'вихователь', stat:'працює', grp:'Find-iki', typ:'Садочок'},
+    {loc:'Тест', last:'Друга', first:'Бая', pos:'помічник вихователя', stat:'працює', grp:'Findi-Ki', typ:'Садочок'},
+    {loc:'Тест', last:'Третя', first:'Вая', pos:'вихователь', stat:'працює', grp:'Findi-Ki', fired:'01.11.2026', typ:'Садочок'},
+    {loc:'Тест', last:'Четверта', first:'Гая', pos:'вихователь 1\\2', stat:'', grp:'Baby-ki', typ:'Садочок'},
+    {loc:'Інша', last:'Пʼята', first:'Дая', pos:'вихователь', stat:'працює', grp:'Findi-Ki', typ:'Садочок'}];
+  check('Розклад дня v7.693: вихователь з HR', 'назва групи як у картці (Find-iki = Findi-Ki); звільнені, інша локація — ні; помічник рахується як вихователь (посада містить «вихов»)',
+    [D._dsEducators(HR, 'Тест', 'Findi-Ki', ['Findi-Ki', 'Baby-ki']), D._dsEducators(HR, 'Тест', 'Baby-ki', ['Findi-Ki', 'Baby-ki'])],
+    [['Перша Ая', 'Друга Бая'], ['Четверта Гая']]);
+  const A = (role, loc, extra) => Object.assign({id:9, role:role, loc:loc, name:'X'}, extra || {});
+  const f = (a, l, g, own) => { const r = D._dsAccess(a, l, g, own); return (r.read ? 'R' : '-') + (r.edit ? 'E' : '-'); };
+  check('Розклад дня v7.693: права на сервері', 'CFO усе (власник — лише перегляд); директор — свої локації; вихователь — лише своя група своєї локації; медсестра — перегляд своєї; CEO — перегляд; інші — ні',
+    [f(A('CFO', ''), 'Тест', 'G1'), f(A('cfo', '', {founder:true}), 'Тест', 'G1'),
+     f(A('director', 'Тест, Школа Тест'), 'Школа Тест', 'G1'), f(A('director', 'Тест'), 'Інша', 'G1'),
+     f(A('vyhovatel', 'Тест'), 'Тест', 'G1', ['G1']), f(A('vyhovatel', 'Тест'), 'Тест', 'G2', ['G1']), f(A('vyhovatel', 'Тест'), 'Інша', 'G1', ['G1']),
+     f(A('nurse', 'Тест'), 'Тест', 'G1'), f(A('CEO', ''), 'Тест', 'G1'), f(A('accountant', ''), 'Тест', 'G1'), f(null, 'Тест', 'G1')],
+    ['RE', 'R-', 'RE', '--', 'RE', '--', '--', 'R-', 'R-', '--', '--']);
+}
+
 // ── v7.691: платіж січня «за грудень» → Payment 2026 (сухий прогін) ──
 if (src.indexOf('\nfunction _rcTargetYear(') >= 0){
   const TY = new Function('_kyivYear', [fn('_recParseDate'), fn('_opYear'), fn('_rcTargetYear')].join('\n') + '\nreturn _rcTargetYear;')(() => 2027);

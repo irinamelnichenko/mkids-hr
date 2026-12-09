@@ -5,7 +5,7 @@
 //   • GET до /macros/ (Apps Script) → network-only, fallback на cache
 //   • GET до інших static URLs → cache-first з фоновим оновленням
 
-var CACHE = 'mkids-cache-v7.672';
+var CACHE = 'mkids-cache-v7.693';
 // v7.401: бібліотеки (xlsx 952 КБ, pdf.js + worker 1,3 МБ, chart.js, Leaflet) — в ОКРЕМОМУ кеші, який НЕ
 // стирається з кожним релізом і не перекачується щоразу у фоні. Нова версія бібліотеки → змінити LIBS.
 var LIBS = 'mkids-libs-v1';
@@ -22,6 +22,7 @@ var SHELL = [
   'reconcile.html',
   'salary_reconcile.html',
   'map.html',            // v7.371 карта клієнтів
+  'day_schedule.html',   // v7.693 розклад дня груп
   'history.html',        // v7.372 історія внесень
   'cash.html',           // v7.373 готівка
   'promos.html',         // v7.414 акції та знижки

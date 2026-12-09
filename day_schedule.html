@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<script src="locswitch.js?v=7.656"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>m.kids System — Розклад дня</title>
+<meta name="theme-color" content="#FF6B35">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="m.kids System">
+<link rel="manifest" href="manifest.json">
+<style>
+
+  /* v7.240: спільний шелл (сайдбар/шапка) — змінні під ті самі імена, що в решті сторінок */
+  :root{--sw:230px;--sidebar:#1e293b;--green:#16a34a;--green2:#4ade80;--gray2:#e2e8f0;--dark2:#1e293b}
+  :root{--b:#2563eb;--g:#16a34a;--r:#dc2626;--o:#ea580c;--mut:#94a3b8;--bg:#f1f5f9;--line:#e2e8f0;--dark:#1e293b;--gray:#64748b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--dark);font-size:14px}
+  .top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .top h1{font-size:18px;margin:0;font-weight:800}
+  .sp{flex:1}
+  select,input,button{font:inherit}
+  .btn{border:0;border-radius:9px;padding:8px 12px;font-weight:700;cursor:pointer;color:#fff;background:var(--b)}
+  .btn.g{background:var(--g)} .btn.sec{background:#fff;color:var(--dark);border:1px solid var(--line)} .btn:disabled{opacity:.5;cursor:default}
+  .flt{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .mnav{display:flex;align-items:center;gap:6px}
+  .mnav b{min-width:130px;text-align:center}
+  .wrap{padding:12px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
+  .card .hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .card .hd h3{margin:0;font-size:15px}
+  .muted{color:var(--gray);font-size:12px}
+  .tblwrap{overflow:auto;max-height:72vh}
+  table.grid{border-collapse:separate;border-spacing:0;font-size:12px}
+  table.grid th,table.grid td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0}
+  table.grid thead th{position:sticky;top:0;z-index:6;background:#f8fafc;text-align:center;padding:4px 3px;font-weight:700;white-space:nowrap}
+  table.grid thead th.we{background:#eef1f5;color:var(--mut)}
+  table.grid td.kid,table.grid th.kidh{position:sticky;left:0;z-index:5;background:#fff;text-align:left;padding:4px 8px;min-width:180px;max-width:180px;border-right:2px solid var(--line)}
+  table.grid thead th.kidh{z-index:8;background:#f8fafc}
+  table.grid td.kid small{color:var(--gray);display:block;font-size:10px}
+  td.tot,th.toth{position:sticky;right:0;z-index:5;background:#fff;text-align:right;padding:4px 8px;min-width:80px;font-weight:800;border-left:2px solid var(--line)}
+  thead th.toth{z-index:8;background:#f8fafc}
+  td.cell{padding:2px;text-align:center;min-width:74px}
+  td.cell.we{background:#f6f8fa}
+  .tg{display:inline-block;min-width:20px;padding:2px 4px;margin:1px;border:1px solid var(--line);border-radius:6px;font-size:10px;font-weight:800;color:var(--gray);cursor:pointer;user-select:none;line-height:1.2}
+  .tg.on{color:#fff;border-color:transparent}
+  .we .tg{opacity:.3;pointer-events:none}
+  tbody tr:nth-child(even) td.kid{background:#fbfcfe}
+  .prices{padding:12px 14px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+  .prices .pit{display:flex;flex-direction:column;gap:3px}
+  .prices label{font-size:12px;color:var(--gray)}
+  .prices input{width:110px;padding:7px 9px;border:1px solid var(--line);border-radius:8px}
+  .foot{padding:9px 14px;font-weight:800;border-top:1px solid var(--line);display:flex;gap:20px;flex-wrap:wrap}
+  .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;z-index:100;padding:16px}
+  .modal.show{display:flex}
+  .mcard{background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:18px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:10px;z-index:200;opacity:0;transition:.2s;pointer-events:none;font-weight:600}
+  .toast.show{opacity:1}
+  .empty{padding:40px;text-align:center;color:var(--gray)}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--dark)}
+  .legend b{display:inline-block;padding:1px 6px;border-radius:6px;margin-right:3px}
+  table.grid td.kid{white-space:nowrap}
+  table.grid td.kid small{color:var(--gray);font-size:10px}
+  table.grid td.cell{padding:2px 3px;text-align:center;white-space:nowrap}
+  th.dcol small{color:var(--mut);font-weight:600}
+  .tgb{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .tgr{display:flex;justify-content:center;gap:3px}
+  .tg{display:inline-block;font-size:19px;line-height:28px;height:28px;min-width:28px;text-align:center;vertical-align:middle;padding:0 1px;margin:1px;border:1px solid transparent;border-radius:7px;cursor:pointer;opacity:.28;filter:grayscale(1)}
+  .tg:hover{opacity:.6}
+  .tg.on{opacity:1;filter:none}
+/* ── SIDEBAR (shared shell з salary.html) ───── */
+#app{display:flex;min-height:100vh}
+.sidebar{width:var(--sw);background:var(--sidebar);display:flex;flex-direction:column;
+  position:fixed;top:0;left:0;height:100vh;z-index:100;overflow-y:auto}
+.sb-brand{padding:20px;border-bottom:1px solid rgba(255,255,255,.1)}
+.sb-brand h2{color:#fff;font-size:16px;font-weight:800}
+.sb-brand p{color:rgba(255,255,255,.45);font-size:11px;margin-top:2px}
+.sb-user{padding:14px 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid rgba(255,255,255,.1)}
+.avatar{width:36px;height:36px;background:var(--green);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px;flex-shrink:0}
+.sb-user-info p{color:#fff;font-size:13px;font-weight:600}
+.sb-user-info span{color:rgba(255,255,255,.45);font-size:11px}
+.sb-nav{flex:1;padding:10px 0}
+.nav-sec{padding:4px 18px;font-size:10px;text-transform:uppercase;letter-spacing:1px;
+  color:rgba(255,255,255,.28);margin:14px 0 4px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 20px;
+  color:rgba(255,255,255,.6);cursor:pointer;transition:all .2s;font-size:13.5px;
+  border-left:3px solid transparent;user-select:none}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:rgba(39,174,96,.18);color:var(--green2);border-left-color:var(--green)}
+.nav-item .ni{width:20px;text-align:center;font-size:15px}
+.sb-footer{padding:14px 20px;border-top:1px solid rgba(255,255,255,.1)}
+.sb-footer .btn{width:100%;background:rgba(255,255,255,.07);color:rgba(255,255,255,.65);
+  border:none;justify-content:center;font-size:13px}
+.sb-footer .btn:hover{background:rgba(255,255,255,.15);color:#fff}
+.main{margin-left:var(--sw);flex:1;display:flex;flex-direction:column;min-height:100vh}
+.menu-toggle{display:none;padding:8px 10px;background:#fff;
+  border:1.5px solid var(--gray2);border-radius:8px;font-size:18px;color:var(--dark2);cursor:pointer}
+.menu-toggle:hover{background:#f4f7fa}
+@media(max-width:768px){
+  .sidebar{transform:translateX(-100%);transition:transform .3s}
+  .sidebar.open{transform:translateX(0)}
+  .main{margin-left:0}
+  .menu-toggle{display:inline-flex;align-items:center}
+}
+
+/* v7.240: власна шапка meals лишається, але їде всередині .main і дістає гамбургер */
+.top .menu-toggle{margin-right:4px}
+/* ── v7.693 РОЗКЛАД ДНЯ ───── */
+.gtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.gtab{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;cursor:pointer;font-weight:700;font-size:13px;color:var(--dark)}
+.gtab small{color:var(--gray);font-weight:600;margin-left:4px}
+.gtab.on{background:var(--dark);color:#fff;border-color:var(--dark)} .gtab.on small{color:#cbd5e1}
+.gtab.lock{color:var(--mut);border-style:dashed}
+.dshead{display:grid;grid-template-columns:repeat(3,minmax(160px,1fr));gap:10px;padding:12px 14px}
+.dshead .f label{display:block;font-size:11px;color:var(--gray);margin-bottom:3px}
+.dshead .f .v{background:#fff8db;border:1px solid #f1e3a6;border-radius:8px;padding:7px 9px;min-height:34px;font-weight:700}
+.dshead .f input{width:100%;background:#fff8db;border:1px solid #f1e3a6;border-radius:8px;padding:7px 9px;font-weight:700}
+.dsacts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:0 14px 12px}
+table.ds{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font-size:12.5px;table-layout:fixed}
+table.ds th,table.ds td{border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+table.ds thead th{position:sticky;top:0;z-index:3;background:#f8fafc;padding:7px 4px;font-weight:800}
+table.ds th.tm,table.ds td.tm{width:92px;background:#f8fafc;font-weight:700;color:var(--gray);text-align:center;white-space:nowrap;position:sticky;left:0;z-index:2}
+table.ds thead th.tm{z-index:4}
+table.ds td.c{padding:0;vertical-align:top;height:34px}
+table.ds td.c .t{padding:6px 7px;min-height:33px;line-height:1.3;white-space:pre-wrap;word-break:break-word}
+table.ds td.c textarea{display:block;width:100%;height:100%;min-height:34px;border:0;background:transparent;resize:none;padding:6px 7px;font:inherit;line-height:1.3;color:inherit}
+table.ds td.c textarea:focus{outline:2px solid var(--b);outline-offset:-2px;background:rgba(255,255,255,.55)}
+table.ds td.c.cont .t,table.ds td.c.cont textarea{color:#64748b}
+table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
+.k-food{background:#FFE699} .k-less{background:#F8CBAD} .k-club{background:#E8743B;color:#fff} .k-club textarea{color:#fff}
+.k-walk{background:#C6E0B4} .k-sleep{background:#BDD7EE} .k-door{background:#D9D9D9}
+.legend2{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;font-size:12px;color:var(--gray)}
+.legend2 span{padding:2px 8px;border-radius:6px;color:var(--dark)}
+.hint{padding:10px 14px;font-size:12px;color:var(--gray);border-top:1px solid var(--line)}
+.lockbox{padding:30px;text-align:center;color:var(--gray)}
+.lockbox input{font-size:20px;letter-spacing:4px;text-align:center;width:160px;padding:8px;border:1px solid var(--line);border-radius:8px;margin:10px 0}
+.codebig{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center;margin:14px 0;color:var(--dark)}
+@media print{.sidebar,.top,.gtabs,.dsacts,.hint{display:none!important}.main{margin:0!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav class="sidebar" id="sidebar">
+    <div class="sb-brand">
+      <h2>🍊 m.kids</h2>
+      <p>m.kids System</p>
+    </div>
+    <div class="sb-user">
+      <div class="avatar" id="uAvatar">…</div>
+      <div class="sb-user-info">
+        <p id="uName">…</p>
+        <span id="uLoc">…</span>
+      </div>
+    </div>
+    <nav class="sb-nav">
+      <div class="nav-item" data-permission="dashboard" data-perm-page="index"
+           onclick="goPerm('dashboard')">
+        <span class="ni">📊</span> Дашборд
+      </div>
+
+      <div class="nav-item" data-permission="tasks" data-perm-page="tasks"
+           onclick="window.location.href='tasks.html'">
+        <span class="ni">📋</span> Задачник
+        <span class="nav-badge hidden" id="tasksBadge">0</span>
+      </div>
+      <div class="nav-item" id="navLeads" style="display:none"
+           onclick="window.location.href='leads.html'">
+        <span class="ni">🎯</span> Ліди
+      </div>
+      <script>
+      /* v7.337: «Ліди» — reveal() одразу після самого пункту меню, а не в кінці сторінки. Досі на 12 сторінках
+         стартовий код (IIFE при розборі) кликав applyRoleVisibility ДО того, як кінцевий скрипт її обгортав,
+         і пункт показувався лише на load + 600 мс — «Ліди» зникали й поверталися при кожному переході.
+         Роль беремо з S.user, а поки стартовий код не спрацював — прямо із сесії в localStorage. */
+      window.NAV_LEADS_ALLOW = ['hr','cfo','cco','cmo'];   // v7.237: без director; v7.326: без CEO/COO/HR/R&D; v7.393: без Legal
+      window._revealLeadsMenu = function(){
+        var el = document.getElementById('navLeads'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        if (!u){ el.style.display = 'none'; return; }
+        el.style.display = window.NAV_LEADS_ALLOW.indexOf(String(u.role || '').toLowerCase().trim()) !== -1 ? '' : 'none';
+      };
+      window._revealLeadsMenu();
+      </script>
+
+      <div class="nav-item" id="navFillControl" style="display:none"
+           onclick="window.location.href='control.html'">
+        <span class="ni">📋</span> Контроль заповнення
+      </div>
+      <div class="nav-item" id="navReconcile" style="display:none"
+           onclick="window.location.href='reconcile.html'">
+        <span class="ni">💳</span> Звірка платежів
+      </div>
+      <div class="nav-item" id="navSalaryRecon" style="display:none"
+           onclick="window.location.href='salary_reconcile.html'">
+        <span class="ni">💰</span> Звірка ЗП
+      </div>
+      <div class="nav-item" id="navEntryHistory" style="display:none"
+           onclick="window.location.href='history.html'">
+        <span class="ni">📜</span> Історія внесень
+      </div>
+      <script>
+      /* v7.372: «Історія внесень» — лише CFO. Показ одразу, повтор після applyRoleVisibility (вхід/зміна ролі). */
+      window._revealHistMenu = function(){
+        var el = document.getElementById('navEntryHistory'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        el.style.display = (u && String(u.role || '').toLowerCase().trim() === 'cfo') ? '' : 'none';
+      };
+      window._revealHistMenu();
+      document.addEventListener('DOMContentLoaded', function(){
+        if (typeof applyRoleVisibility === 'function' && !applyRoleVisibility.__hist){
+          var _o = applyRoleVisibility;
+          applyRoleVisibility = function(){ var r = _o.apply(this, arguments); try { window._revealHistMenu(); } catch(e){} return r; };
+          applyRoleVisibility.__hist = true;
+        }
+      });
+      window.addEventListener('load', function(){ setTimeout(window._revealHistMenu, 600); });
+      </script>
+      <div class="nav-item" id="navCash" style="display:none"
+           onclick="window.location.href='cash.html'">
+        <span class="ni">💵</span> Готівка
+      </div>
+      <script>
+      /* v7.373: «Готівка» (внесення готівкових витрат/ЗП) — лише CFO. */
+      window._revealCashMenu = function(){
+        var el = document.getElementById('navCash'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        el.style.display = (u && String(u.role || '').toLowerCase().trim() === 'cfo') ? '' : 'none';
+      };
+      window._revealCashMenu();
+      document.addEventListener('DOMContentLoaded', function(){
+        if (typeof applyRoleVisibility === 'function' && !applyRoleVisibility.__cash){
+          var _o = applyRoleVisibility;
+          applyRoleVisibility = function(){ var r = _o.apply(this, arguments); try { window._revealCashMenu(); } catch(e){} return r; };
+          applyRoleVisibility.__cash = true;
+        }
+      });
+      window.addEventListener('load', function(){ setTimeout(window._revealCashMenu, 600); });
+      </script>
+      <div class="nav-item" id="navFinance" data-v="finance" style="display:none"
+           onclick="window.location.href='index.html#finance'">
+        <span class="ni">💰</span> Фінанси
+      </div>
+      <script>
+      /* v7.654: «Фінанси» (дашборд власника) — розділ index.html; лише CFO (id 1) і засновник. Дані сервер віддає тільки їм. */
+      window._revealFinMenu = function(){
+        var el = document.getElementById('navFinance'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        var r = u ? String(u.role || '').toLowerCase().trim() : '';
+        el.style.display = (u && (u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';
+      };
+      window._revealFinMenu();
+      document.addEventListener('DOMContentLoaded', function(){
+        if (typeof applyRoleVisibility === 'function' && !applyRoleVisibility.__fin){
+          var _o = applyRoleVisibility;
+          applyRoleVisibility = function(){ var r = _o.apply(this, arguments); try { window._revealFinMenu(); } catch(e){} return r; };
+          applyRoleVisibility.__fin = true;
+        }
+      });
+      window.addEventListener('load', function(){ setTimeout(window._revealFinMenu, 600); });
+      </script>
+      <div class="nav-item" id="navPromos" style="display:none"
+           onclick="window.location.href='promos.html'">
+        <span class="ni">🎁</span> Акції та знижки
+      </div>
+      <script>
+      /* v7.414: «Акції та знижки» — CFO/CEO/HR (керують) і директор (пропонує, бачить свою локацію). */
+      window._revealPromosMenu = function(){
+        var el = document.getElementById('navPromos'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        var r = u ? String(u.role || '').toLowerCase().trim() : '';
+        el.style.display = (r === 'cfo' || r === 'founder' || !!(u && (u.founder || Number(u.id) === 1))) ? '' : 'none';   /* v7.496: лише CFO і власник */
+      };
+      window._revealPromosMenu();
+      window.addEventListener('load', function(){ setTimeout(window._revealPromosMenu, 600); });
+      </script>
+      <div class="nav-sec" data-section="crm">👶 КЛІЄНТИ CRM</div>
+      <div class="nav-item" data-permission="clients_list" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('clients_list')">
+        <span class="ni">👶</span> Список дітей
+      </div>
+      <div class="nav-item" data-permission="payments" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('payments')">
+        <span class="ni">💰</span> Борги та оплати
+      </div>
+      <div class="nav-item" data-permission="attendance_kids" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('attendance_kids')">
+        <span class="ni">📋</span> Табель відвідуваності
+      </div>
+      <div class="nav-item" data-permission="recalc" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('recalc')">
+        <span class="ni">💼</span> Перерахунки
+      </div>
+      <div class="nav-item" data-permission="needs_attention" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('needs_attention')">
+        <span class="ni">✋</span> Потребують уваги
+      </div>
+      <div class="nav-item" data-permission="cards_completion" data-parent="crm" data-perm-page="clients"
+           onclick="goPerm('cards_completion')">
+        <span class="ni">🧩</span> Неповні картки
+      </div>
+      <div class="nav-item" id="navClientMap" style="display:none"
+           onclick="window.location.href='map.html'">
+        <span class="ni">🗺️</span> Карта клієнтів
+      </div>
+      <script>
+      /* v7.371: «Карта клієнтів» — CFO/CEO (усі локації) і директорка (своя). Окремо від матриці PERMISSIONS,
+         як «Ліди»: показ одразу після пункту, повтор після applyRoleVisibility (вхід/зміна ролі). */
+      window.NAV_MAP_ROLES = ['cfo','ceo','director'];
+      window._revealMapMenu = function(){
+        var el = document.getElementById('navClientMap'); if (!el) return;
+        var u = null;
+        try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+        if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
+        el.style.display = (u && window.NAV_MAP_ROLES.indexOf(String(u.role || '').toLowerCase().trim()) !== -1) ? '' : 'none';
+      };
+      window._revealMapMenu();
+      document.addEventListener('DOMContentLoaded', function(){
+        if (typeof applyRoleVisibility === 'function' && !applyRoleVisibility.__map){
+          var _o = applyRoleVisibility;
+          applyRoleVisibility = function(){ var r = _o.apply(this, arguments); try { window._revealMapMenu(); } catch(e){} return r; };
+          applyRoleVisibility.__map = true;
+        }
+      });
+      window.addEventListener('load', function(){ setTimeout(window._revealMapMenu, 600); });
+      </script>
+
+      <div class="nav-item" id="navDaySched" onclick="window.location.href='day_schedule.html'">
+        <span class="ni">🕘</span> Розклад дня
+      </div>
+      <div class="nav-sec" data-section="hr">👤 HR</div>
+      <div class="nav-item" data-permission="employees" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('employees')">
+        <span class="ni">👥</span> Співробітники
+      </div>
+      <div class="nav-item" data-permission="timesheet_staff" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('timesheet_staff')">
+        <span class="ni">📋</span> Табель співробітників
+      </div>
+      <div class="nav-item" data-permission="vacations" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('vacations')">
+        <span class="ni">🏖️</span> Відпустки
+      </div>
+      <div class="nav-item" data-permission="sick_leaves" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('sick_leaves')">
+        <span class="ni">🏥</span> Лікарняні
+      </div>
+      <div class="nav-item" data-permission="calendar" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('calendar')">
+        <span class="ni">🗓️</span> Календар подій
+      </div>
+      <div class="nav-item" data-permission="vacation_schedule" data-parent="hr" data-perm-page="index"
+           onclick="goPerm('vacation_schedule')">
+        <span class="ni">🌴</span> Графік відпусток
+      </div>
+      <div class="nav-item" data-permission="loccard" data-parent="hr" data-perm-page="index"
+           data-v="loccard" onclick="goPerm('loccard')">
+        <span class="ni">🏢</span> Картка локації
+      </div>
+
+      <div class="nav-sec" data-section="analytics">📈 АНАЛІТИКА</div>
+      <div class="nav-item" data-permission="analytics_clients" data-parent="analytics" data-perm-page="clients"
+           onclick="goPerm('analytics_clients')">
+        <span class="ni">📊</span> Аналітика по клієнтам
+      </div>
+      <div class="nav-item" data-permission="analytics_hr" data-parent="analytics" data-perm-page="index"
+           onclick="goPerm('analytics_hr')">
+        <span class="ni">📈</span> Аналітика по HR
+      </div>
+
+      <div class="nav-sec" data-section="finance">📊 FINANCE</div>
+      <div class="nav-item" data-permission="opex" data-parent="finance" data-perm-page="opex"
+           onclick="goPerm('opex')">
+        <span class="ni">💰</span> Opex
+      </div>
+      <div class="nav-item" data-permission="salary" data-parent="finance" data-perm-page="salary"
+           onclick="goPerm('salary')">
+        <span class="ni">💼</span> Salary
+      </div>
+      <div class="nav-item" data-permission="activities" data-parent="finance" data-perm-page="activities"
+           onclick="goPerm('activities')">
+        <span class="ni">🏃</span> Додаткові заняття
+      </div>
+      <div class="nav-item" data-permission="predmetnyky" data-parent="finance" data-perm-page="predmetnyky"
+           onclick="window.location.href='predmetnyky.html'">
+        <span class="ni">🏫</span> Вчителі-предметники
+      </div>
+      <div class="nav-item" data-permission="meals" data-parent="finance" data-perm-page="meals"
+           onclick="window.location.href='meals.html'">
+        <span class="ni">🍽</span> Харчування
+      </div>
+      <div class="nav-item" data-permission="invoices" data-parent="finance" data-perm-page="invoices"
+           onclick="window.location.href='invoices.html'">
+        <span class="ni">📧</span> Рахунки
+      </div>
+      <div class="nav-item" data-permission="categories" data-parent="finance" data-perm-page="categories"
+           onclick="goPerm('categories')">
+        <span class="ni">📊</span> Категорії
+      </div>
+      <div class="nav-item" data-permission="overview_analytics" data-parent="finance" data-perm-page="analytics"
+           onclick="goPerm('overview_analytics')">
+        <span class="ni">📊</span> Зведена аналітика
+      </div>
+
+      <div class="nav-item" data-permission="settings" data-perm-page="index"
+           onclick="goPerm('settings')">
+        <span class="ni">⚙️</span> Налаштування
+      </div>
+    </nav>
+    <div class="sb-footer">
+      <button class="btn" onclick="doLogout()">🚪 Вийти</button>
+    </div>
+  </nav>
+
+  <main class="main">
+
+<div class="top">
+  <button class="menu-toggle" onclick="toggleSidebar()" aria-label="Меню">☰</button>
+  <h1>🕘 Розклад дня</h1>
+  <span id="syncStatus" style="font-size:12px"></span>
+  <select id="locSel" class="flt" title="Локація"></select>
+  <span class="sp"></span>
+  <button class="btn sec" id="refreshBtn" title="Оновити">🔄</button>
+</div>
+<div class="wrap">
+  <div id="grpTabs" class="gtabs"></div>
+  <div id="body"><div class="empty">Завантаження…</div></div>
+</div>
+<div class="modal" id="modal"><div class="mcard" id="mcard"></div></div>
+<div class="toast" id="toast"></div>
+
+  </main>
+</div>
+<script>
+var CFG = { SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec' };
+var MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
+var WD = ['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
+var TG_COLORS = ['#2563eb','#ea580c','#16a34a','#7c3aed','#db2777'];
+var S = { user:null };
+
+// ── AUTH (shared session) ──
+var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
+/* v7.151 токен-авторизація: ЄДИНИЙ перехоплювач fetch — додає токен у КОЖЕН запит до бекенду
+   (GET -> &token=, POST -> у тіло) і ловить відмову code:'AUTH' (сесія протухла) -> логін.
+   Ідемпотентний: повторне підключення нічого не робить. Усі опції захищені від undefined. */
+(function(){
+  if (window.__mkFetchTokenPatched) return; window.__mkFetchTokenPatched = true;
+  var _of = window.fetch.bind(window);
+  function _tok(){ try { return (JSON.parse(localStorage.getItem('mkids_session')||'null')||{}).token || ''; } catch(e){ return ''; } }
+  /* Сесія протухла -> чистимо і кидаємо на логін. Спрацьовує рівно один раз.
+     Відмову «Доступ лише до своєї локації» НЕ чіпаємо — то не протухла сесія, а брак прав. */
+  function _kick(){
+    if (window.__mkAuthKicked) return; window.__mkAuthKicked = true;
+    try { localStorage.removeItem('mkids_session'); } catch(_e){}
+    try { alert('Сесія закінчилась, увійдіть знову'); } catch(_e){}
+    try { window.location.href = 'index.html'; } catch(_e){}
+  }
+  /* Відповідь Apps Script приходить БЕЗ Content-Length (chunked), тож розмір наперед невідомий:
+     читаємо лише ПЕРШИЙ чанк клона. Оригінал не чіпаємо, виклик не блокуємо. */
+  function _watch(r){
+    try {
+      var c = r.clone();
+      if (!c.body || !c.body.getReader) return r;
+      var rd = c.body.getReader();
+      rd.read().then(function(res){
+        try {
+          if (res && res.value){
+            var s = new TextDecoder('utf-8').decode(res.value);
+            if (s.indexOf('"AUTH"') >= 0 && s.indexOf('Не авторизовано') >= 0) _kick();
+            /* v7.333: бекенд не прийняв ЦЕЙ токен (прострочений / чужий підпис) — один раз на перелогін.
+               Запам'ятовуємо токен, щоб не зациклитись, якщо й новий раптом не прийметься. */
+            else if (s.indexOf('"authStale"') >= 0){
+              var _st = _tok(), _lastSt = ''; try { _lastSt = localStorage.getItem('mk_stale_tok') || ''; } catch(_e){}
+              if (_st && _st !== _lastSt){ try { localStorage.setItem('mk_stale_tok', _st); } catch(_e){} _kick(); }
+            }
+          }
+        } catch(_e){}
+        try { rd.cancel(); } catch(_e){}
+      }, function(){ try { rd.cancel(); } catch(_e){} });
+    } catch(_e){}
+    return r;
+  }
+  /* v7.288: порожній або прострочений токен у живій сесії → на логін одразу, а не
+     тихе опитування щохвилини без токена (бейдж задач). Сесії без user.id
+     (екран логіна, старі) не чіпаємо — їх ведуть readSession/_showStaleSession. */
+  function _tokExpired(t){
+    try {
+      var dot = t.indexOf('.'); if (dot <= 0) return true;
+      var p64 = t.slice(0, dot).replace(/-/g, '+').replace(/_/g, '/');
+      while (p64.length % 4) p64 += '=';
+      var pl = JSON.parse(decodeURIComponent(escape(atob(p64))));
+      return !pl || !pl.exp || Date.now() > Number(pl.exp);
+    } catch(_e){ return false; }   /* нечитабельний payload — хай вирішує бекенд */
+  }
+  function _checkTok(){
+    var s; try { s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); } catch(_e){ return true; }
+    if (!s || !s.user) return true;
+    if (!(Number(s.user.id) > 0)){ _kick(); return false; }   /* v7.491: сесія без id (старий вхід за паролем сторінки) — недійсна */
+    var t = String(s.token || '');
+    if (!t || _tokExpired(t)){ _kick(); return false; }
+    return true;
+  }
+  /* v7.501: кеші даних у браузері — ЧИЇ. Інший користувач (вийшов директор — зайшов CFO) → кеші попереднього видаляємо,
+     інакше картки / Payment / табель з обрізаного директорського набору показувались CFO. Повертає true, якщо очистили. */
+  var MK_DATA_CACHES = ['crm_clients_bday_cache_v4','crm_cli_v3','crm_locs_v3','crm_pay_v3','crm_att_v1','crm_att_v2','crm_year_v1','na_cache_v1',
+    'hr_mkids_cache_v6','hr_mkids_cache_v7','opex_cache_v2','salary_detail_cache_v1','activities_catalog_v2','activities_marks_v1',
+    'activities_ana_marks_v1','activities_payments_v1','analytics_cache_v1','analytics_group_norms_v1','analytics_overview_cache_v1',
+    'analytics_payments_v2','opex_overview_cache_v1','salary_overview_cache_v1','mkids_locs_cache'];
+  window._mkCacheGuard = function(){
+    try {
+      var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'), uid = s && s.user && s.user.id ? String(s.user.id) : '';
+      if (!uid) return false;
+      var own = localStorage.getItem('mkids_cache_owner');
+      if (own === uid) return false;
+      MK_DATA_CACHES.forEach(function(k){ try { localStorage.removeItem(k); } catch(_r){} });
+      for (var i = localStorage.length - 1; i >= 0; i--){ var k = localStorage.key(i); if (k && k.indexOf('crm_health_') === 0) try { localStorage.removeItem(k); } catch(_h){} }
+      localStorage.setItem('mkids_cache_owner', uid);
+      return own != null;                                  // перший запис власника (без попереднього) — перезавантаження не потрібне
+    } catch(_e){ return false; }
+  };
+  try { window._mkCacheGuard(); } catch(_g){}
+  try { _checkTok(); } catch(_e){}   /* v7.491: перевірка сесії одразу при завантаженні, а не лише при першому запиті */
+  // ── v7.403: stale-while-revalidate — дії, які можна віддавати з кешу (лише читання, важкі) ──
+  var SWR_ACTIONS = {getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
+    getLocationCapacity:1, getLocationCards:1, getSalaryOverview:1, getOpexOverview:1, getOverviewAnalytics:1,
+    getVyhovatelRatings:1, getPredmetnyky:1, getPredSplits:1, getActivitiesCatalog:1, getAttendanceMarks:1,
+    getDopMerges:1, getDopSplits:1, getSchoolRoster:1, getSalaryData:1, getOpexData:1, getCategoryAnalytics:1,
+    getLeads:1, getEntryHistory:1, getInvoiceListData:1, getFillStatus:1, getClientMap:1, getUsers:1, getTasks:1,
+    getMealCatalog:1, getMealMarks:1, cashList:1, getErrLog:1, getSalaryExtrasRows:1, getOpexContractors:1,
+    getSalaryFopMap:1, getBdayStatus:1};
+  function _swrKey(u){
+    try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); var uid = s && s.user && s.user.id;
+      if (!uid) return ''; return uid + '|' + u.replace(/([?&])token=[^&]*&?/, '$1').replace(/[?&]$/, ''); } catch(_e){ return ''; }
+  }
+  var _swrDbP = null;
+  function _swrDb(){
+    if (_swrDbP) return _swrDbP;
+    _swrDbP = new Promise(function(res){
+      try { var rq = indexedDB.open('mkids_swr', 1);
+        rq.onupgradeneeded = function(){ try { rq.result.createObjectStore('r'); } catch(_e){} };
+        rq.onsuccess = function(){ res(rq.result); }; rq.onerror = function(){ res(null); }; rq.onblocked = function(){ res(null); };
+      } catch(_e){ res(null); }
+    });
+    return _swrDbP;
+  }
+  function _swrGet(k){ return _swrDb().then(function(db){ if (!db) return null; return new Promise(function(res){
+    try { var q = db.transaction('r').objectStore('r').get(k); q.onsuccess = function(){ res(q.result || null); }; q.onerror = function(){ res(null); }; }
+    catch(_e){ res(null); } }); }); }
+  function _swrPut(k, v){ _swrDb().then(function(db){ if (!db) return; try { db.transaction('r', 'readwrite').objectStore('r').put(v, k); } catch(_e){} }); }
+  var _swrFreshActs = {}, _swrFreshTmr = 0;
+  function _swrFresh(act){
+    _swrFreshActs[act] = 1; clearTimeout(_swrFreshTmr);
+    _swrFreshTmr = setTimeout(function(){
+      var acts = Object.keys(_swrFreshActs); _swrFreshActs = {};
+      var ev; try { ev = new CustomEvent('mkids:fresh', {detail: {actions: acts}, cancelable: true}); } catch(_e){ return; }
+      if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
+      if (document.getElementById('mkSwrToast')) return;
+      var d = document.createElement('div'); d.id = 'mkSwrToast';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
+      d.querySelector('button').onclick = function(){ location.reload(); };
+      d.querySelector('span').onclick = function(){ d.remove(); };
+      (document.body || document.documentElement).appendChild(d);
+    }, 800);
+  }
+  // ── v7.404: режим перегляду для власника ──
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && s.user.readOnly); } catch(_e){ return false; } }
+  var _roToastTs = 0;
+  function _roToast(){
+    if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
+    try { var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:99999;background:#7c3aed;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif';
+      d.textContent = '👁 Режим перегляду — зміни не зберігаються';
+      (document.body || document.documentElement).appendChild(d); setTimeout(function(){ d.remove(); }, 3500); } catch(_e){}
+  }
+  function _roBadge(){
+    if (!_roUser() || document.getElementById('mkRoBadge')) return;
+    try { var b = document.createElement('div'); b.id = 'mkRoBadge';
+      b.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99998;background:#f3e8ff;color:#6d28d9;border:1px solid #d8b4fe;padding:3px 12px;border-radius:12px;font:12px/1.4 system-ui,sans-serif;font-weight:700;pointer-events:none';
+      b.textContent = 'Founder · лише перегляд';
+      (document.body || document.documentElement).appendChild(b); } catch(_e){}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _roBadge); else _roBadge();
+  window.addEventListener('storage', _roBadge);
+  window.fetch = function(input, init){
+    var url = '';
+    try { url = (typeof input === 'string') ? input : (input && input.url) || ''; } catch(_e){}
+    if (url.indexOf('script.google.com') < 0) return _of(input, init);   // сторонні запити не чіпаємо
+    if (!_checkTok()) return new Promise(function(){});                    // v7.288: кинуто на логін — запит не шлемо
+    // v7.404: власник (founder) — лише перегляд. Будь-яку зміну не відправляємо зовсім (бекенд теж відхиляє).
+    if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
+      var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
+      var _ra = String((_rb && _rb.action) || '');
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true))){
+        _roToast();
+        return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
+          {status: 200, headers: {'Content-Type': 'application/json'}}));
+      }
+    }
+    try {
+      var t = _tok();
+      if (t){
+        init = init || {};
+        var m = ((init && init.method) || 'GET').toUpperCase();
+        if (m === 'POST'){
+          if (typeof init.body === 'string'){ try { var b = JSON.parse(init.body); if (b && b.token == null){ b.token = t; init.body = JSON.stringify(b); } } catch(_e){} }
+        } else if (typeof input === 'string' && !/[?&]token=/.test(input)){
+          input = input + (input.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(t);
+        }
+      }
+    } catch(_e){}
+    // v7.403 МИТТЄВЕ ВІДКРИТТЯ (stale-while-revalidate): важкі запити на читання відповідають одразу з кешу
+    //   браузера (IndexedDB, окремо для кожного користувача, до доби), а свіжа відповідь тягнеться у фоні.
+    //   Змінилась — подія 'mkids:fresh' (дашборд перемальовується сам, на інших сторінках — кнопка «Оновити»).
+    //   Після будь-якого запису (POST) 90 с кеш не віддається — щоб після збереження не блимали старі дані.
+    var _swrM = ((init && init.method) || 'GET').toUpperCase();
+    if (_swrM === 'POST'){ try { localStorage.setItem('mkids_swr_dirty', String(Date.now() + 90000)); } catch(_e){} }
+    var _swrAct = (typeof input === 'string') ? ((/[?&]action=([^&]+)/.exec(input) || [])[1] || '') : '';
+    if (_swrM === 'GET' && SWR_ACTIONS[_swrAct] && !/[?&]nocache=1/.test(input) && window.indexedDB){
+      var _swrK = _swrKey(input);
+      if (_swrK){
+        var _in = input, _it = init;
+        return _swrGet(_swrK).then(function(c){
+          var dirty = false; try { dirty = Date.now() < Number(localStorage.getItem('mkids_swr_dirty') || 0); } catch(_e){}
+          var net = function(served){
+            return _of(_in, _it).then(_watch).then(function(r){
+              try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
+                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && c.body !== t) _swrFresh(_swrAct); }
+              } catch(_e){} }); } catch(_e){}
+              return r; });
+          };
+          if (c && c.body && !dirty && Date.now() - c.ts < 86400000){
+            if (Date.now() - c.ts > 15000) net(true).catch(function(){});
+            return new Response(c.body, {status: 200, headers: {'Content-Type': 'application/json'}});
+          }
+          return net(false);
+        });
+      }
+    }
+    // v7.401: getLocations — спільний кеш у браузері на 30 хв для всіх сторінок (було ~8 с на кожному старті)
+    if (typeof input === 'string' && /[?&]action=getLocations(&|$)/.test(input) && !/[?&]nocache=1/.test(input)
+        && ((init && init.method) || 'GET').toUpperCase() === 'GET'){
+      try { var _lc = JSON.parse(localStorage.getItem('mkids_locs_cache') || 'null');
+        if (_lc && _lc.body && Date.now() - _lc.ts < 1800000)
+          return Promise.resolve(new Response(_lc.body, {status: 200, headers: {'Content-Type': 'application/json'}})); } catch(_e){}
+      return _of(input, init).then(_watch).then(function(r){
+        try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
+          if (j && j.ok !== false) localStorage.setItem('mkids_locs_cache', JSON.stringify({ts: Date.now(), body: t})); } catch(_e){} }); } catch(_e){}
+        return r; });
+    }
+    return _of(input, init).then(_watch);
+  };
+  _checkTok();   // v7.288: і одразу при завантаженні сторінки
+})();
+
+var NETWORK_ROLES=['hr','cfo','ceo','cco','rnd_director','hr_trainer','legal','cmo'];
+// v7.326: верхні пункти «Ліди» / «Контроль заповнення» / «Звірка платежів» / «Звірка ЗП»
+// НЕ для цих мережевих ролей. Окремий список, бо NETWORK_ROLES ще й дає доступ до всіх локацій.
+var NAV_TOP_DENY = ['ceo','hr_trainer','rnd_director'];
+function canSeeTopNet(role){ var r = String(role || '').toLowerCase().trim();
+  return NETWORK_ROLES.indexOf(r) !== -1 && NAV_TOP_DENY.indexOf(r) === -1; }
+
+// ── v7.240 СПІЛЬНИЙ ШЕЛЛ: матриця прав, сайдбар, шапка ──────────────────
+// v7.385: порядок локацій (садочки → школи → управління) — дзеркало LOCATION_ORDER
+var LOCATION_ORDER = [
+  'Осокорки','Позняки','Тичини','Кар\'єрна','Голосієво','Пуща',
+  'Оранж','Борщагівка','Бровари','Кругла','Бігова',
+  'Школа Осокорки','Школа 228',"Школа Кар'єрна",'Житомир',
+  'Нац.Гвардії (Благо)','Манхетен (Благо)','Хіміків (Благо)',
+  'Онлайн школа','Кухня Київ','Кухня Львів','Іва-Франківськ кухня'
+];
+// v7.52 QUOTA-SAFE localStorage wrapper (спільний патерн): setItem без крашу.
+function safeSetItem(key, value){
+  try { localStorage.setItem(key, value); return true; }
+  catch(e){
+    var quota = e && (e.name==='QuotaExceededError' || e.code===22 || e.code===1014 || /quota/i.test(String(e.message||'')));
+    if(!quota){ console.warn('[safeSetItem] '+key+':', e && e.message); return false; }
+    ['crm_att_v1','crm_year_v1','crm_pay_v3','crm_cli_v3','crm_locs_v3'].forEach(function(k){ if(k && k!==key){ try{ localStorage.removeItem(k); }catch(_){} } });
+    try { localStorage.setItem(key, value); return true; }
+    catch(e2){ console.warn('[safeSetItem] quota — "'+key+'" пропущено'); return false; }
+  }
+}
+function locationRank(name){
+  var i = LOCATION_ORDER.indexOf(String(name == null ? '' : name).trim());
+  return i === -1 ? 999 : i;
+}
+function sortByLocationOrder(arr, getName){
+  return (arr || []).slice().sort(function(a, b){
+    var na = getName ? getName(a) : a, nb = getName ? getName(b) : b;
+    var ra = locationRank(na), rb = locationRank(nb);
+    return ra - rb || String(na == null ? '' : na).localeCompare(String(nb == null ? '' : nb), 'uk');
+  });
+}
+function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
+
+var CURRENT_PAGE = 'map';
+function $(id){ return document.getElementById(id); }
+function isNetworkRole(role){ return NETWORK_ROLES.indexOf(String(role||'').toLowerCase()) !== -1; }
+var PERMISSIONS = {
+  cfo: 'all',
+  ceo: [
+    'clients_list','payments','attendance_kids','recalc',
+    'employees','timesheet_staff','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'opex','categories','salary','activities','activities-view','activities-edit',
+    'predmetnyky',
+    'attendance-view','attendance-edit',
+    'export-payments',
+    'client_birthdays',
+    'card-employee-info',
+    'card-employee-salary-button','card-employee-vacation-button','card-employee-sick-button',
+    'card-employee-salary-tab','card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract','card-child-fees',
+    'card-child-vacations','card-child-payments','card-child-history',
+    'card-child-notes','card-child-health',
+    'finance','medical','salary-mgmt','hr-actions',
+    'loccard'   // v7.326: Картка локації (редагування)
+  ],
+  cco: [
+    'clients_list','payments','attendance_kids','recalc',
+    'employees','timesheet_staff','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'analytics_clients','analytics_hr',
+    'opex','categories','salary','overview_analytics',
+    'activities','activities-view','activities-edit',
+    'predmetnyky',
+    'attendance-view','attendance-edit',
+    'export-payments',
+    'client_birthdays',
+    'card-employee-info',
+    'card-employee-salary-button','card-employee-vacation-button','card-employee-sick-button',
+    'card-employee-salary-tab','card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract','card-child-fees',
+    'card-child-vacations','card-child-payments','card-child-history',
+    'card-child-notes','card-child-health',
+    'finance','medical','salary-mgmt','hr-actions'
+  ],
+  rnd_director: [
+    'dashboard',   // v7.494: дашборд (директор — своя локація; R&D — мережа) — як у index.html
+    /*R&D-opex*/ 'opex',
+    /*R&D+*/ 'card-child-development','card-child-health','activities-edit','attendance-edit',
+    'clients_list','attendance_kids',
+    'employees','timesheet_staff','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'activities','activities-view',
+    'predmetnyky',
+    'attendance-view',
+    'client_birthdays',
+    'card-employee-info',
+    'card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract',
+    'card-child-vacations','card-child-notes',
+    'loccard'   // v7.326: Картка локації (редагування)
+  ],
+  hr_trainer: [
+    'clients_list','attendance_kids',
+    'employees','timesheet_staff','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'attendance-view',
+    'client_birthdays',
+    'card-employee-info',
+    'card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract',
+    'card-child-vacations','card-child-notes',
+    'loccard'   // v7.326: Картка локації (редагування)
+  ],
+  legal: [
+    'clients_list',
+    'employees',
+    'client_birthdays',
+    'card-employee-info',
+    'card-child-banner','card-child-contract',
+    // v7.394: ✗ card-child-payments, ✗ card-child-history, ✗ finance — фінанси юристу не показуємо; v7.395: ✗ card-child-vacations (суми знижок)
+    'card-child-notes',
+    'loccard'   // v7.392: Картка локації (ліцензії, оренда)
+  ],
+  hr: 'all',
+  // v7.237: меню директора починається зі «Списку дітей». Прибрано з САМОЇ
+  // матриці (а не лише з видимості): dashboard, tasks, analytics_clients,
+  // analytics_hr — інакше пункт зникав із сайдбару, але сторінка лишалась
+  // доступною за прямим посиланням і через #hash.
+  director: [
+    'dashboard',   // v7.494: дашборд (директор — своя локація; R&D — мережа) — як у index.html
+    'clients_list','payments','attendance_kids',
+    'needs_attention',   // v7.273: «Потребують уваги» — CFO усі локації, директорка своя
+    'cards_completion',  // v7.275: «Неповні картки» — CFO усі локації, директорка своя
+    'employees','timesheet_staff','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'opex','salary',   // v7.238: без categories і overview_analytics
+    'activities','activities-view','activities-edit',
+    'predmetnyky',
+    'attendance-view','attendance-edit',
+    'export-payments',
+    'client_birthdays',
+    'card-employee-info',
+    'card-employee-salary-button','card-employee-vacation-button','card-employee-sick-button',
+    'card-employee-salary-tab','card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract','card-child-fees',
+    'card-child-vacations','card-child-payments','card-child-history',
+    'card-child-notes','card-child-health',
+    'finance','medical','hr-actions',
+    'invoices',
+    'loccard'   // v7.327: Картка локації на всіх сторінках
+  ],
+  nurse: [                                                          // v7.215: без dashboard (доробка v7.204)
+    'clients_list','attendance_kids',
+    'employees','vacations','sick_leaves',
+    'calendar','vacation_schedule',
+    'medical',
+    'card-employee-info',
+    'card-employee-vacations-tab','card-employee-sickleave-tab',
+    'card-child-banner','card-child-contract','card-child-vacations',
+    'card-child-notes','card-child-health'
+  ],
+  vyhovatel: ['activities','predmetnyky','attendance-view','attendance-edit','clients_list','card-child-development']   // v7.214: +predmetnyky (шкільна вихователька веде свій клас)
+};
+(function(){
+  ['cco'].forEach   /* v7.327: без CEO/R&D/HR */(function(r){
+    if (Array.isArray(PERMISSIONS[r])){ PERMISSIONS[r].push('tasks'); PERMISSIONS[r].push('tasks-create'); }
+  });
+  PERMISSIONS.cmo = ['tasks','tasks-create'];   // v7.392: дашборд — лише CFO
+})();
+
+
+// v7.247 ПРАВА, ПРИВ'ЯЗАНІ ДО ЛОКАЦІЇ. Матриця зіставляє роль із правом і умову
+// «тільки в цій локації» виразити не може. Тому для вихователя Школи 228 права
+// додаються в рантаймі — один раз, коли вже відома сесія. Далі все інше
+// (hasPerm, goPerm, #hash-роутинг, applyRoleVisibility, гейти сторінок)
+// працює без окремих винятків у кожному місці.
+// Вихователі решти локацій нічого не отримують.
+var SCHOOL228_LOC = 'Школа 228';
+var SCHOOL_INV_LOCS = ['Школа 228', 'Школа Осокорки', "Школа Кар'єрна"];   // v7.351
+var _locPermsDone = false;
+function _applyLocScopedPerms(){
+  if (_locPermsDone) return;
+  var u = null;
+  try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
+  if (!u || !u.role) return;                       // сесії ще немає — спробуємо пізніше
+  var r   = String(u.role || '').toLowerCase().trim();
+  var loc = String(u.origLoc || u.loc || '').trim();
+  if (r === 'vyhovatel' && loc === SCHOOL228_LOC && Array.isArray(PERMISSIONS.vyhovatel)){
+    ['attendance_kids','meals'].forEach(function(p){
+      if (PERMISSIONS.vyhovatel.indexOf(p) === -1) PERMISSIONS.vyhovatel.push(p);
+    });
+  }
+  // v7.351: «Рахунки» — вихователям ШКІЛ (садки — ні). На сторінці рахунків вихователь бачить свою школу,
+  // без «Надіслати всім» і «Перерахувати локацію».
+  if (r === 'vyhovatel' && SCHOOL_INV_LOCS.indexOf(loc) !== -1 && Array.isArray(PERMISSIONS.vyhovatel)){
+    if (PERMISSIONS.vyhovatel.indexOf('invoices') === -1) PERMISSIONS.vyhovatel.push('invoices');
+  }
+  _locPermsDone = true;
+}
+
+// v7.241 ХАРЧУВАННЯ — доступ: CFO (усі локації) + директорка Школи 228. Більше ніхто.
+// Право 'meals' у матриці не роздається нікому: cfo проходить як 'all', а для
+// director вирішує локація, чого матриця роль-до-права виразити не може.
+// Замінює сніпет v7.105, який показував пункт усім мережевим ролям і будь-якій
+// директорці з каталогом харчування (асинхронний fetch на кожній сторінці).
+var MEALS_LOC = 'Школа 228';
+function canSeeMeals(){
+  // v7.242: НЕ через window.S — в index.html стан оголошено як `const S`, а
+  // const/let не чіпляються до window, тож window.S там undefined і пункт
+  // ховався від усіх, зокрема від CFO. Пряме звертання до S бачить і const,
+  // і var (script-level lexical scope спільний для всіх <script> сторінки).
+  var u = null;
+  try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){ u = null; }
+  if (!u) return false;
+  var r = String(u.role || '').toLowerCase().trim();
+  if (r === 'cfo') return true;                       // hr теж 'all', але харчування не бачить
+  if (r === 'director')  return String(u.origLoc || u.loc || '').trim() === MEALS_LOC;
+  if (r === 'vyhovatel') return String(u.origLoc || u.loc || '').trim() === MEALS_LOC;   // v7.247
+  return false;
+}
+function applyMealsVisibility(){
+  document.querySelectorAll('[data-permission="meals"]').forEach(function(el){
+    el.style.display = canSeeMeals() ? '' : 'none';
+  });
+}
+
+function applyRoleVisibility(){
+  _applyLocScopedPerms();   // v7.247
+  if (!S || !S.user || !S.user.role) return;
+  var role = String(S.user.role || '').toLowerCase().trim();
+  var allowed = PERMISSIONS[role];
+  document.querySelectorAll('[data-permission]').forEach(function(el){
+    var perm = el.dataset.permission;
+    var visible = (allowed === 'all') || (Array.isArray(allowed) && allowed.indexOf(perm) !== -1);
+    el.style.display = visible ? '' : 'none';
+  });
+  var _isNetFCRC = canSeeTopNet(role);   // v7.326
+  var _fcEl = document.getElementById('navFillControl'); if (_fcEl) _fcEl.style.display = _isNetFCRC ? '' : 'none';
+  var _rcEl = document.getElementById('navReconcile');   if (_rcEl) _rcEl.style.display = _isNetFCRC ? '' : 'none';
+  var _srEl = document.getElementById('navSalaryRecon'); if (_srEl) _srEl.style.display = _isNetFCRC ? '' : 'none';
+  // v7.239: блок v6.99 прибрано. Він ховав у director dashboard/tasks/analytics_*/
+  // categories/overview_analytics, яких із v7.237–v7.238 немає в самій матриці.
+  // Подвійна логіка (матриця + окремий список приховувань) і була причиною того,
+  // що пункт зникав із меню, а сторінка лишалась доступною за посиланням.
+  // Єдине джерело прав — PERMISSIONS.
+  applyMealsVisibility();   // v7.241: харчування — CFO + директорка Школи 228
+
+  document.querySelectorAll('[data-section]').forEach(function(section){
+    var name = section.dataset.section;
+    var items = document.querySelectorAll('[data-permission][data-parent="' + name + '"]');
+    var any = false;
+    items.forEach(function(it){ if (it.style.display !== 'none') any = true; });
+    section.style.display = any ? '' : 'none';
+  });
+}
+
+function hasPerm(p){
+  _applyLocScopedPerms();   // v7.247
+  if (!S || !S.user || !S.user.role) return false;
+  var r = String(S.user.role || '').toLowerCase().trim();
+  var allowed = PERMISSIONS[r];
+  if (allowed === 'all') return true;
+  return Array.isArray(allowed) && allowed.indexOf(p) !== -1;
+}
+
+function goPerm(perm){
+  // v7.237: перехід тільки з правом (див. index.html).
+  if (typeof hasPerm === 'function' && !hasPerm(perm)) return;
+  var items = document.querySelectorAll('[data-permission="' + perm + '"]');
+  var target = items[0] && items[0].dataset.permPage;
+  if (target === CURRENT_PAGE) return;
+  var targetFile = target === 'clients'    ? 'clients.html'
+                 : target === 'opex'       ? 'opex.html'
+                 : target === 'categories' ? 'categories.html'
+                 : target === 'salary'     ? 'salary.html'
+                 : target === 'activities' ? 'activities.html'
+                 : target === 'predmetnyky'? 'predmetnyky.html'
+                 : target === 'analytics'  ? 'analytics.html'
+                 : 'index.html';
+  location.href = targetFile + '#' + perm;
+}
+
+function roleLabel(role){
+  return ({
+    hr:'CFO', cfo:'CFO', ceo:'CEO', cco:'CCO',
+    rnd_director:'R&D Director', hr_trainer:'L&D', legal:'Legal', cmo:'CMO',
+    director:'Директор', nurse:'Медсестра', vyhovatel:'Вихователь'
+  })[String(role||'').toLowerCase()] || role;
+}
+
+function avatarText(role){
+  return ({
+    hr:'CFO', cfo:'CFO', ceo:'CEO', cco:'CCO',
+    rnd_director:'R&D', hr_trainer:'L&D', legal:'Lg', cmo:'CMO',
+    director:'Д', nurse:'М', vyhovatel:'В'
+  })[String(role||'').toLowerCase()] || '?';
+}
+
+function locLabel(){
+  if (!S.user) return '';
+  if (isNetworkRole(S.user.role)) return 'Всі локації';
+  return S.user.loc || '';
+}
+
+function updUserUI(){
+  if (!S.user) return;
+  var r = S.user.role;
+  $('uName').textContent   = roleLabel(r);
+  $('uLoc').textContent    = locLabel();
+  $('uAvatar').textContent = avatarText(r);
+  applyRoleVisibility();
+}
+
+function toggleSidebar(){ var s=$('sidebar'); if(s) s.classList.toggle('open'); }
+// Підсвітка поточного пункту меню.
+function markActiveNav(){
+  document.querySelectorAll('.nav-item').forEach(function(el){ el.classList.remove('active'); });
+  var el = document.getElementById('navClientMap');
+  if (el) el.classList.add('active');
+}
+
+function readSession(){ try{ var s=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');
+  if(!s||!s.user||!s.t) return null; if(typeof s.user.role!=='string') return null; if(Date.now()-s.t>SESSION_TTL_MS) return null;
+  s.user.role=String(s.user.role||'').toLowerCase().trim();
+  if(NETWORK_ROLES.indexOf(s.user.role)!==-1 && s.user.loc!==''){ s.user.origLoc=s.user.loc; s.user.loc=''; }
+  return s.user; }catch(e){ return null; } }
+function isHR(){ return S.user && NETWORK_ROLES.indexOf(S.user.role)!==-1; }
+// v7.502: «🚪 Вийти» — сесія геть і на головний вхід (функції doLogout на цій сторінці не було — кнопка не працювала)
+function doLogout(){ try { localStorage.removeItem('mkids_session'); } catch(e){} window.location.href = 'index.html'; }
+function goLogin(){ document.body.innerHTML='<div style="padding:60px;text-align:center;font-family:system-ui"><div style="font-size:44px">🔒</div><h2>Потрібно увійти</h2><p style="color:#64748b">Відкрийте головний застосунок і увійдіть.</p><a href="index.html" style="display:inline-block;margin-top:10px;padding:12px 20px;background:#2563eb;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Увійти →</a></div>'; }
+
+// ── API ──
+async function _fetch(url,opts){ var c=new AbortController(); var t=setTimeout(function(){c.abort();},45000);
+  try{ var o=Object.assign({redirect:'follow'},opts||{}); o.signal=c.signal; var r=await fetch(url,o); clearTimeout(t); return r; }
+  catch(e){ clearTimeout(t); throw e; } }
+// v7.105: cloudFetch — таймаут 45с + 2 повтори (1с,3с) лише на мережевий збій. ТІЛЬКИ для читань (GET); записи (apiPost) не ретраїмо.
+var _CF_RETRIES=[1000,3000]; function _cfSleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+/* v7.110 токен-авторизація: токен у localStorage['mkids_session'].token; додаємо в КОЖЕН запит (GET-param / POST-body). */
+function _authTok(){ try { return (JSON.parse(localStorage.getItem('mkids_session')||'null')||{}).token || ''; } catch(e){ return ''; } }
+function _tokUrl(u){ var t=_authTok(); if(!t) return u; return /[?&]token=/.test(u) ? u : (u + (u.indexOf('?')>=0?'&':'?') + 'token=' + encodeURIComponent(t)); }
+function _tokBody(b){ try{ if(b && typeof b==='object' && b.token==null) b.token=_authTok(); }catch(e){} return b; }
+async function cloudFetch(url,opts){ opts=opts||{}; url=_tokUrl(url); var tmo=opts.timeoutMs||45000, del=opts.retries||_CF_RETRIES;
+  var init=Object.assign({redirect:'follow'},opts.fetch||{}), n=del.length+1, last;
+  for(var i=0;i<n;i++){ var c=new AbortController(); var t=setTimeout(function(){try{c.abort();}catch(_){}},tmo);
+    try{ var r=await fetch(url,Object.assign({},init,{signal:c.signal})); clearTimeout(t);
+      if(r&&r.status>=500&&i<n-1){ await _cfSleep(del[i]); continue; } // 5xx/SW-офлайн(503) → повтор
+      return r; }
+    catch(e){ clearTimeout(t); last=e; if(i<n-1){ await _cfSleep(del[i]); continue; } throw last; } } throw last; }
+var _CLAB={ sync:{t:'☁️ Синхронізація…',c:'#e67e22'}, ok:{t:'☁️ Синхронізовано',c:'#16a34a'}, err:{t:'⚠️ Помилка хмари',c:'#dc2626'}, none:{t:'',c:'#94a3b8'} };
+function setCloudStatus(state,reason){ var el=document.getElementById('syncStatus'); if(!el)return; var s=_CLAB[state]||_CLAB.none;
+  // v7.244: причину показуємо і для 'sync' — інакше відлік «збереження через 5с»
+  // не було видно, а індикатор лишився єдиним джерелом стану.
+  el.textContent=((state==='err'||state==='sync')&&reason)?(s.t+' · '+reason):s.t;
+  el.style.color=s.c; el.title=(state==='err'&&reason)?('Не завантажилось: '+reason):''; }
+async function apiGet(action,qs){ var r=await cloudFetch(CFG.SCRIPT_URL+'?action='+action+(qs?'&'+qs:'')); return r.json(); }
+async function apiPost(body){ var r=await _fetch(CFG.SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(_tokBody(body))});
+  var txt=await r.text(); try{ return JSON.parse(txt); }catch(_){ return {ok:true,_assumed:true}; } }
+function enc(s){ return encodeURIComponent(s); }
+
+function toast(msg){ var t=document.getElementById('toast'); if(!t){ console.warn('[map] toast:',msg); return; } t.textContent=msg; t.classList.add('show'); setTimeout(function(){t.classList.remove('show');},2600); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+function fmtG(n){ return (Number(n)||0).toLocaleString('uk-UA')+' ₴'; }
+function shortLabel(name){ var w=String(name||'').trim().split(/\s+/); return (w.map(function(x){return (x[0]||'').toUpperCase();}).join('').slice(0,3))||'?'; }
+function markKey(child,date,itemId){ return child+'||'+date+'||'+itemId; }
+
+// ═══ v7.693 «🕘 РОЗКЛАД ДНЯ» ═══════════════════════════════════════════════════
+// Сітка групи пн–пт × 8:00–19:00 по 30 хв. Права перевіряє сервер (getDaySchedule віддає read/edit для кожної групи):
+// CFO — усі, директор — групи своєї локації, вихователь — лише своя група (картка HR або код групи від директора).
+var DS = { data:null, loc:'', group:'', grid:null, orig:null, age:'', dirty:false, saving:false };
+var DS_CODES_KEY = 'mk_ds_codes', DS_LOC_KEY = 'mk_ds_loc';
+// Підсвітка — як у шаблоні CFO (умовне форматування «Приклад»): перше правило, що спрацювало
+var DS_KW = [['k-food', ['сніданок','обід','полуден','вечер','харч'], 'Харчування'], ['k-less', ['занятт'], 'Заняття'], ['k-club', ['гурт'], 'Гурток'],
+             ['k-walk', ['прогул'], 'Прогулянка'], ['k-sleep', ['сон'], 'Сон'], ['k-door', ['прийом','вихід','ранков','зустріч'], 'Прийом / вихід дітей']];
+function dsKwClass(t){ t = String(t || '').toLowerCase(); for (var i = 0; i < DS_KW.length; i++) if (DS_KW[i][1].some(function(w){ return t.indexOf(w) >= 0; })) return DS_KW[i][0]; return ''; }
+function dsIsCont(t){ return /^\s*[—–-]{1,3}\s*$/.test(String(t || '')); }
+function dsSlot(i){ function t(m){ return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); } var a = 480 + i * 30; return t(a) + '–' + t(a + 30); }
+function dsCodes(){ try { return JSON.parse(localStorage.getItem(DS_CODES_KEY) || '{}') || {}; } catch(e){ return {}; } }
+function dsSetCode(loc, g, c){ var m = dsCodes(); if (c) m[loc + '|' + g] = c; else delete m[loc + '|' + g]; try { localStorage.setItem(DS_CODES_KEY, JSON.stringify(m)); } catch(e){} }
+function dsCodesFor(loc){ var m = dsCodes(), o = {}; Object.keys(m).forEach(function(k){ var i = k.indexOf('|'); if (k.slice(0, i) === loc) o[k.slice(i + 1)] = m[k]; }); return o; }
+function dsCur(){ return DS.data && (DS.data.groups || []).filter(function(g){ return g.group === DS.group; })[0] || null; }
+function myLoc(){ return String((S.user && (S.user.loc || S.user.origLoc)) || '').trim(); }
+
+async function dsLoad(keepGroup){
+  if (DS.dirty && !confirm('Є незбережені зміни. Відкинути їх?')) return;
+  setCloudStatus('sync');
+  var want = DS.loc || (function(){ try { return localStorage.getItem(DS_LOC_KEY) || ''; } catch(e){ return ''; } })() || myLoc();
+  var qs = 'actorId=' + enc(S.user.id) + '&loc=' + enc(want) + '&codes=' + enc(JSON.stringify(dsCodesFor(want)));
+  var r; try { r = await apiGet('getDaySchedule', qs); } catch(e){ setCloudStatus('err', e && e.message); return; }
+  if (!r || !r.ok){ setCloudStatus('err', r && r.error); document.getElementById('body').innerHTML = '<div class="empty">' + esc((r && r.error) || 'Помилка') + '</div>'; return; }
+  setCloudStatus('ok');
+  DS.data = r; DS.loc = r.loc; DS.dirty = false;
+  try { localStorage.setItem(DS_LOC_KEY, r.loc); } catch(e){}
+  var gs = r.groups || [], own = (r.me && r.me.ownGroups) || [];
+  if (!(keepGroup && gs.some(function(g){ return g.group === DS.group; }))){
+    var pick = gs.filter(function(g){ return own.indexOf(g.group) >= 0; })[0] || gs.filter(function(g){ return g.read; })[0] || gs[0];
+    DS.group = pick ? pick.group : '';
+  }
+  dsFillLocs(); dsSelect(DS.group, true);
+}
+function dsFillLocs(){
+  var sel = document.getElementById('locSel'), L = (DS.data && DS.data.locs) || [];
+  sel.innerHTML = L.map(function(l){ return '<option' + (l === DS.loc ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('');
+  sel.style.display = L.length > 1 ? '' : 'none';
+}
+function dsSelect(g, force){
+  if (!force && DS.dirty && !confirm('Є незбережені зміни. Відкинути їх?')) return;
+  DS.group = g; var c = dsCur();
+  DS.grid = c && c.grid ? c.grid.map(function(col){ return col.slice(); }) : null;
+  DS.orig = DS.grid ? DS.grid.map(function(col){ return col.slice(); }) : null;
+  DS.age = c ? (c.age || '') : ''; DS.dirty = false;
+  dsRender();
+}
+function dsTabs(){
+  var own = (DS.data.me && DS.data.me.ownGroups) || [];
+  document.getElementById('grpTabs').innerHTML = (DS.data.groups || []).map(function(g){
+    var lock = !g.read, mine = own.indexOf(g.group) >= 0;
+    return '<button class="gtab' + (g.group === DS.group ? ' on' : '') + (lock ? ' lock' : '') + '" data-g="' + esc(g.group) + '">' + (lock ? '🔒 ' : (mine ? '⭐ ' : '')) + esc(g.group) +
+      '<small>' + (g.filled ? g.filled + '/110' : 'порожньо') + '</small></button>';
+  }).join('') || '<span class="muted">У локації немає груп з дітьми.</span>';
+  document.querySelectorAll('#grpTabs .gtab').forEach(function(b){ b.onclick = function(){ dsSelect(b.getAttribute('data-g')); }; });
+}
+function dsRender(){
+  dsTabs();
+  var c = dsCur(), body = document.getElementById('body');
+  if (!c){ body.innerHTML = '<div class="empty">Оберіть групу.</div>'; return; }
+  if (!c.read){
+    var isV = DS.data.me.role === 'vyhovatel';
+    body.innerHTML = '<div class="card"><div class="lockbox">🔒 <b>' + esc(c.group) + '</b><br>' +
+      (isV ? 'Вихователь бачить і редагує лише свою групу.<br>Введіть код групи (його дає директор локації):<br>' +
+             '<input id="codeIn" inputmode="numeric" maxlength="6" placeholder="••••••"><br><button class="btn" id="codeBtn">Відкрити</button>'
+           : 'Немає доступу до цієї групи.') + '</div></div>';
+    var cb = document.getElementById('codeBtn');
+    if (cb) cb.onclick = async function(){
+      var v = String(document.getElementById('codeIn').value || '').replace(/\D/g, ''); if (v.length < 4){ toast('Введіть код'); return; }
+      dsSetCode(DS.loc, c.group, v); await dsLoad(true);
+      var n = dsCur(); if (!n || !n.read){ dsSetCode(DS.loc, c.group, ''); toast('Код не підійшов'); } else toast('Групу відкрито');
+    };
+    return;
+  }
+  var ed = !!c.edit, days = ['Понеділок','Вівторок','Середа','Четвер','Пʼятниця'], h = [];
+  h.push('<div class="card"><div class="hd"><h3>' + esc(DS.loc) + ' · ' + esc(c.group) + '</h3><span class="muted">' +
+    (c.updatedAt ? 'Оновлено ' + esc(c.updatedAt) + (c.updatedBy ? ' · ' + esc(c.updatedBy) : '') : 'Ще не заповнено') + '</span>' +
+    (ed ? '' : '<span class="muted">· лише перегляд</span>') + '</div>');
+  h.push('<div class="dshead"><div class="f"><label>Група</label><div class="v">' + esc(c.group) + '</div></div>' +
+    '<div class="f"><label>Вік дітей' + (c.ageAuto ? ' <span title="За датами народження дітей групи">(з карток: ' + esc(c.ageAuto) + ')</span>' : '') + '</label>' +
+      (ed ? '<input id="ageIn" value="' + esc(DS.age) + '" placeholder="напр. 4–5 років">' : '<div class="v">' + esc(DS.age || '—') + '</div>') + '</div>' +
+    '<div class="f"><label>Вихователь (з HR)</label><div class="v">' + (c.educators.length ? esc(c.educators.join(', ')) : '<span class="muted">у картках HR не вказано групу</span>') + '</div></div></div>');
+  if (ed){
+    h.push('<div class="dsacts"><button class="btn g" id="saveBtn" disabled>💾 Зберегти</button>' +
+      '<button class="btn sec" id="copyBtn">📋 Скопіювати з іншої групи</button>' +
+      (DS.data.me.canCode ? '<button class="btn sec" id="codeGenBtn" title="Код для спільного акаунта вихователя локації">🔑 Код для вихователя</button>' : '') +
+      '<button class="btn sec" onclick="window.print()">🖨 Друк</button><span class="muted" id="dirtyLbl"></span></div>');
+  }
+  h.push('<div class="tblwrap"><table class="ds"><thead><tr><th class="tm">Час</th>' + days.map(function(d){ return '<th>' + d + '</th>'; }).join('') + '</tr></thead><tbody>');
+  for (var s = 0; s < 22; s++){
+    h.push('<tr><td class="tm">' + dsSlot(s) + '</td>');
+    for (var d = 0; d < 5; d++) h.push('<td class="c" data-d="' + d + '" data-s="' + s + '">' + (ed ? '<textarea rows="1" data-d="' + d + '" data-s="' + s + '"></textarea>' : '<div class="t"></div>') + '</td>');
+    h.push('</tr>');
+  }
+  h.push('</tbody></table></div>');
+  h.push('<div class="legend2">Кольори вмикаються самі за словом у клітинці: ' + DS_KW.map(function(k){ return '<span class="' + k[0] + '">' + k[2] + '</span>'; }).join('') + '<span style="background:#fff;border:1px solid var(--line)">«—» — продовження попередньої події</span></div>');
+  if (ed) h.push('<div class="hint">Кожен рядок — 30 хвилин. Якщо час не збігається з рядком — допишіть точний: «9:15–9:35 Заняття: мовлення». Довга подія — вписати лише в перший рядок, у наступних поставити «—». Зміни зберігаються кнопкою «💾 Зберегти» і потрапляють у журнал (хто, коли, що).</div>');
+  h.push('</div>');
+  body.innerHTML = h.join('');
+  dsPaintAll();
+  if (ed){
+    body.querySelectorAll('textarea').forEach(function(ta){
+      ta.addEventListener('input', function(){ DS.grid[+ta.dataset.d][+ta.dataset.s] = ta.value; dsMarkDirty(); dsPaintCol(+ta.dataset.d); });
+      ta.addEventListener('keydown', function(e){
+        if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); var n = body.querySelector('textarea[data-d="' + ta.dataset.d + '"][data-s="' + (+ta.dataset.s + 1) + '"]'); if (n) n.focus(); }
+      });
+    });
+    var ai = document.getElementById('ageIn'); if (ai) ai.addEventListener('input', function(){ DS.age = ai.value; dsMarkDirty(); });
+    document.getElementById('saveBtn').onclick = dsSave;
+    document.getElementById('copyBtn').onclick = dsCopyDlg;
+    var cg = document.getElementById('codeGenBtn'); if (cg) cg.onclick = dsCodeGen;
+  }
+}
+function dsPaintAll(){ for (var d = 0; d < 5; d++) dsPaintCol(d); }
+function dsPaintCol(d){
+  var prev = '';
+  for (var s = 0; s < 22; s++){
+    var td = document.querySelector('table.ds td.c[data-d="' + d + '"][data-s="' + s + '"]'); if (!td) continue;
+    var v = DS.grid[d][s] || '', cont = dsIsCont(v), cls = cont ? prev : dsKwClass(v);
+    if (!cont) prev = v.trim() ? cls : '';
+    td.className = 'c' + (cls ? ' ' + cls : '') + (cont ? ' cont' : '') + (DS.orig && DS.orig[d][s] !== v ? ' chg' : '');
+    var ta = td.querySelector('textarea'), t = td.querySelector('.t');
+    if (ta && ta !== document.activeElement && ta.value !== v) ta.value = v;
+    if (ta) ta.title = cont ? 'Продовження попередньої події' : '';
+    if (t) t.textContent = cont ? '↑' : v;
+  }
+}
+function dsMarkDirty(){
+  var c = dsCur(), n = 0;
+  for (var d = 0; d < 5; d++) for (var s = 0; s < 22; s++) if (DS.orig[d][s] !== DS.grid[d][s]) n++;
+  var ageCh = (c && (c.age || '') !== DS.age);
+  DS.dirty = n > 0 || ageCh;
+  var b = document.getElementById('saveBtn'); if (b) b.disabled = !DS.dirty || DS.saving;
+  var l = document.getElementById('dirtyLbl'); if (l) l.textContent = DS.dirty ? ('Не збережено: ' + n + ' клітинок' + (ageCh ? ' + вік' : '')) : '';
+}
+async function dsSave(){
+  if (DS.saving) return; DS.saving = true; dsMarkDirty(); setCloudStatus('sync', 'збереження');
+  var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, grid:DS.grid, age:DS.age, codes:dsCodesFor(DS.loc)}); }
+  catch(e){ r = {ok:false, error:e && e.message}; }
+  DS.saving = false;
+  if (!r || !r.ok || r._assumed){ setCloudStatus('err', (r && r.error) || 'не збережено'); toast('⚠️ ' + ((r && r.error) || 'Не збережено — спробуйте ще раз')); dsMarkDirty(); return; }
+  setCloudStatus('ok'); toast(r.changed ? '✅ Збережено: ' + r.changed + ' змін' : 'Змін немає');
+  DS.dirty = false; await dsLoad(true);
+}
+function dsModal(html){ document.getElementById('mcard').innerHTML = html; document.getElementById('modal').classList.add('show'); }
+function dsModalClose(){ document.getElementById('modal').classList.remove('show'); }
+function dsCopyDlg(){
+  var src = (DS.data.groups || []).filter(function(g){ return g.group !== DS.group && g.filled > 0; });
+  if (!src.length){ toast('У локації ще немає заповнених груп, з яких можна скопіювати'); return; }
+  dsModal('<h3 style="margin-top:0">📋 Скопіювати з іншої групи</h3><p class="muted">Розклад групи <b>' + esc(DS.group) + '</b> буде замінено копією. Потім його можна підправити й зберегти. Копія потрапить у журнал.</p>' +
+    '<select id="cpSel" class="flt" style="width:100%">' + src.map(function(g){ return '<option value="' + esc(g.group) + '">' + esc(g.group) + ' — ' + g.filled + ' клітинок</option>'; }).join('') + '</select>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" onclick="dsModalClose()">Скасувати</button><button class="btn" id="cpGo">Скопіювати</button></div>');
+  document.getElementById('cpGo').onclick = async function(){
+    var from = document.getElementById('cpSel').value; this.disabled = true;
+    var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, copyFrom:{loc:DS.loc, group:from}, codes:dsCodesFor(DS.loc)}); } catch(e){ r = {ok:false, error:e && e.message}; }
+    dsModalClose();
+    if (!r || !r.ok || r._assumed){ toast('⚠️ ' + ((r && r.error) || 'Не скопійовано')); return; }
+    toast(r.changed ? '✅ Скопійовано з «' + from + '»' : 'Розклади вже однакові'); DS.dirty = false; await dsLoad(true);
+  };
+}
+async function dsCodeGen(){
+  if (!confirm('Створити новий код для групи «' + DS.group + '»? Попередній код перестане діяти.')) return;
+  var r; try { r = await apiPost({action:'daySchedCode', actorId:S.user.id, loc:DS.loc, group:DS.group}); } catch(e){ r = {ok:false, error:e && e.message}; }
+  if (!r || !r.ok || !r.code){ toast('⚠️ ' + ((r && r.error) || 'Код не створено')); return; }
+  dsModal('<h3 style="margin-top:0">🔑 Код групи ' + esc(DS.group) + '</h3><div class="codebig">' + esc(r.code) + '</div>' +
+    '<p class="muted">Передайте код вихователю групи. Вихователь входить спільним акаунтом локації («Вихователь»), відкриває «🕘 Розклад дня», натискає на свою групу і вводить код. ' +
+    'Код відкриває лише цю групу. Новий код скасовує попередній. Код показується один раз.</p>' +
+    '<div style="text-align:right"><button class="btn" onclick="dsModalClose()">Готово</button></div>');
+}
+function markActiveNav(){
+  document.querySelectorAll('.nav-item').forEach(function(el){ el.classList.remove('active'); });
+  var el = document.getElementById('navDaySched'); if (el) el.classList.add('active');
+}
+async function init(){
+  S.user = readSession(); if (!S.user){ goLogin(); return; }
+  try { updUserUI(); markActiveNav(); } catch(e){ console.warn('[ds] шелл:', e && e.message); }
+  document.getElementById('locSel').addEventListener('change', function(){ if (DS.dirty && !confirm('Є незбережені зміни. Відкинути їх?')){ this.value = DS.loc; return; } DS.dirty = false; DS.loc = this.value; DS.group = ''; dsLoad(false); });
+  document.getElementById('refreshBtn').addEventListener('click', function(){ dsLoad(true); });
+  document.getElementById('modal').addEventListener('click', function(e){ if (e.target === this) dsModalClose(); });
+  window.addEventListener('beforeunload', function(e){ if (DS.dirty){ e.preventDefault(); e.returnValue = ''; } });
+  await dsLoad(false);
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+<script>
+/* v7.152: пункт «Ліди» — мережеві ролі + директорка; решті не показуємо. */
+(function(){
+  // v7.337: reveal() визначено одразу після пункту «Ліди» в меню; тут — лише перезапуск після входу/зміни ролі.
+  var reveal = window._revealLeadsMenu;
+  if (typeof reveal !== 'function') return;
+  if(typeof applyRoleVisibility==='function'){
+    var _o=applyRoleVisibility;
+    applyRoleVisibility=function(){ var r=_o.apply(this,arguments); try{reveal();}catch(e){} return r; };
+  }
+  window.addEventListener('load', function(){ setTimeout(reveal, 600); });
+})();
+</script>
+<script>
+/* v7.328: бокове меню не губить активний пункт при переході між сторінками.
+   Кожен перехід — нове завантаження сторінки, тож меню стартувало з верху; відколи в ньому
+   з'явилась «Картка локації» (v7.326/7.327), нижні пункти FINANCE опинились за краєм екрана.
+   Зберігаємо прокрутку меню перед переходом, відновлюємо після завантаження і, якщо активний
+   пункт усе одно поза видимою частиною, центруємо його. Другий прохід — після того, як
+   applyRoleVisibility сховає зайві пункти (висота меню змінюється). Ручну прокрутку не перебиваємо. */
+(function(){
+  var KEY = 'mk_sb_scroll', touched = false;
+  function sb(){ return document.getElementById('sidebar') || document.querySelector('.sidebar'); }
+  function save(){ var s = sb(); if (!s) return; try { sessionStorage.setItem(KEY, String(s.scrollTop)); } catch(e){} }
+  function restore(){
+    var s = sb(); if (!s || touched) return;
+    var v = null; try { v = sessionStorage.getItem(KEY); } catch(e){}
+    if (v != null) s.scrollTop = Number(v) || 0;
+    var a = s.querySelector('.nav-item.active');
+    if (a && a.offsetParent !== null){
+      var r = a.getBoundingClientRect(), R = s.getBoundingClientRect();
+      if (r.top < R.top || r.bottom > R.bottom) s.scrollTop += (r.top - R.top) - (R.height - r.height) / 2;
+    }
+  }
+  document.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('.nav-item')) save(); }, true);
+  window.addEventListener('pagehide', save);
+  window.addEventListener('load', function(){
+    var s = sb();
+    if (s){ ['wheel','touchmove','keydown'].forEach(function(ev){ s.addEventListener(ev, function(){ touched = true; }, {passive:true}); }); }
+    restore(); setTimeout(restore, 700);
+  });
+})();
+</script>
+</body>
+</html>

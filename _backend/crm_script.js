@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.693: «🕘 Розклад дня» — сітка групи пн–пт × 8:00–19:00 по 30 хв (аркуші «Розклад_дня», журнал «Розклад_дня_Журнал», коди груп «Розклад_дня_Коди»); GET getDaySchedule, POST daySchedSave (копія з іншої групи — copyFrom), daySchedCode; доступ на сервері: CFO усі, директор свої локації, вихователь лише своя група; Payment/Salary/розклад гуртків не чіпає
 // v7.692: bankHrCardsSend — директорам у тему Salary групи «Банк» список, що виправити в HR-картках своєї локації: статус «працює» з датою звільнення, рік замість ставки, порожня ставка (без сум ЗП); dryRun за замовчуванням
 // v7.689: квота ≤75 хв — черга рахунків: запасний тік 6 год (було 2), бюджети не частіше 1/год (відкладені — окремим коротким прогоном); розпізнавання: той самий файл (MD5) — з кешу, прочитаний файл без даних — одразу «помилка» без повторів; примітки раз на 4 год; знімки дашборда вдень лише при змінах (мін. 5 год); сума заявки > 1 000 000 ₴ або не число → «на перевірці» + ⚠️ CFO
 // v7.688: відомість на готівку — знову як рахує таблиця Salary для всіх рядків (перерахунок від дати початку, блокування й пропуск звільнених прибрано)
@@ -11100,7 +11101,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.692', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.693', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11214,6 +11215,7 @@ function doGet(e) {
     else if (action === 'getMealCatalog')            result = getMealCatalog(e.parameter.loc || '');                                                                    // v7.104 харчування — каталог
     else if (action === 'getMealMarks')              result = getMealMarks({loc:e.parameter.loc||'', year:e.parameter.year||'', month:e.parameter.month||''});          // v7.104 харчування — відмітки
     else if (action === 'getActivitiesCatalog')      result = getActivitiesCatalog(e.parameter && e.parameter.loc || '');
+    else if (action === 'getDaySchedule')            result = getDaySchedule(e.parameter || {});      // v7.693 розклад дня груп
     else if (action === 'getDopSchedule')            result = getDopSchedule(e.parameter || {});      // v7.668 розклад додаткових
     else if (action === 'getAttendanceMarks')         result = getAttendanceMarks(e.parameter || {});
     else if (action === 'dopExportQueueStatus')       result = dopExportQueueStatus();   // v7.594 черга експорту допів
@@ -11491,6 +11493,8 @@ function doPost(e) {
     else if (body.action === 'reconcileUndo'){              result = reconcileUndo(body || {}); try { CacheService.getScriptCache().remove(RC_PEND_CNT_KEY); } catch(_pc){} }
     else if (body.action === 'rcPendSkip')                  result = rcPendSkip(body || {}, false);   // v7.656
     else if (body.action === 'rcPendUnskip')                result = rcPendSkip(body || {}, true);    // v7.656
+    else if (body.action === 'daySchedSave')                result = daySchedSave(body || {});        // v7.693 розклад дня груп
+    else if (body.action === 'daySchedCode')                result = daySchedCode(body || {});        // v7.693 код групи вихователя
     else if (body.action === 'dopScheduleSave')             result = dopScheduleSave(body || {});     // v7.668 розклад додаткових (CFO)
     else if (body.action === 'rcAutoSet')                   result = rcAutoSet(body || {});           // v7.661 перемикач автовнесення (CFO id 1)
     else if (body.action === 'rcPendApply')                 result = rcPendApply(body || {});         // v7.660 швидке внесення / «Внести всі 🟢»
@@ -26929,6 +26933,227 @@ function getActivitiesCatalog(loc){
   } catch(e){
     return {ok: false, error: String(e && e.message || e)};
   }
+}
+
+// ── v7.693: РОЗКЛАД ДНЯ ГРУП («🕘 Розклад дня») ─────────────────────────────
+// Формат — шаблон CFO (аркуші «Як заповнювати», «Приклад»): група × пн–пт × 8:00–19:00 по 30 хв, клітинка — вільний текст,
+// «—» = продовження попередньої події. Групи — канонічні з системи (_loadRealGroups), вік — з дат народження дітей групи
+// (можна вписати вручну), вихователь — з HR (посада «вихователь», поле «Група»).
+// Аркуші CONFIG: «Розклад_дня» (loc | group | age | grid JSON 5×22 | updatedAt | updatedBy),
+//   «Розклад_дня_Журнал» (when | who | role | loc | group | op | changes), «Розклад_дня_Коди» (loc | group | hash | at | by).
+// ДОСТУП (на сервері): CFO — усі; директор — групи своїх локацій; вихователь — лише своя група: персональний акаунт,
+//   чиє ім'я збігається з карткою HR, або спільний акаунт локації + код групи (видає директор/CFO, без створення акаунтів);
+//   медсестра — перегляд своєї локації; інші мережеві ролі — перегляд. Особа — з токена (CLI-токен може вказати actorId для перевірок).
+// Payment, Salary, «Додаткові_Розклад» не чіпає.
+var DS_SHEET = 'Розклад_дня', DS_LOG = 'Розклад_дня_Журнал', DS_CODES = 'Розклад_дня_Коди';
+var DS_DAYS = ['Пн','Вт','Ср','Чт','Пт'], DS_SLOTS = 22, DS_START_MIN = 8 * 60;
+function _dsSlotLabel(i){ function t(m){ return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); } var a = DS_START_MIN + i * 30; return t(a) + '–' + t(a + 30); }
+// Чиста (тест): будь-що → сітка 5×22 рядків (обрізка до 300 символів)
+function _dsGridNorm(g){
+  var out = [];
+  for (var d = 0; d < 5; d++){
+    var col = (g && Array.isArray(g[d])) ? g[d] : [], row = [];
+    for (var s = 0; s < DS_SLOTS; s++) row.push(String(col[s] == null ? '' : col[s]).replace(/\s+/g, ' ').trim().slice(0, 300));
+    out.push(row);
+  }
+  return out;
+}
+function _dsGridFilled(g){ var n = 0; (g || []).forEach(function(c){ (c || []).forEach(function(x){ if (String(x || '').trim()) n++; }); }); return n; }
+// Чиста (тест): що змінилось → ['Пн 9:00–9:30: «a» → «b»', …]
+function _dsDiff(a, b){
+  a = _dsGridNorm(a); b = _dsGridNorm(b); var out = [];
+  for (var d = 0; d < 5; d++) for (var s = 0; s < DS_SLOTS; s++)
+    if (a[d][s] !== b[d][s]) out.push(DS_DAYS[d] + ' ' + _dsSlotLabel(s) + ': «' + a[d][s] + '» → «' + b[d][s] + '»');
+  return out;
+}
+// Чиста (тест): повних років на дату now; v — Date | 'дд.мм.рррр' | 'рррр-мм-дд'
+function _dsAgeYears(v, now){
+  var d = null;
+  if (v instanceof Date) d = v;
+  else { var s = String(v == null ? '' : v).trim(), m;
+    if ((m = s.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/))) d = new Date(+m[3], +m[2] - 1, +m[1]);
+    else if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) d = new Date(+m[1], +m[2] - 1, +m[3]); }
+  if (!d || isNaN(d.getTime())) return null;
+  var y = now.getFullYear() - d.getFullYear();
+  if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) y--;
+  return (y >= 0 && y <= 18) ? y : null;
+}
+function _dsYearsWord(n){ var a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? 'рік' : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? 'роки' : 'років'; }
+// Чиста (тест): вік групи «4–5 років» (від 6 дітей крайні по одному відкидаємо)
+function _dsAgeLabel(ages){
+  var a = (ages || []).filter(function(x){ return typeof x === 'number'; }).sort(function(x, y){ return x - y; });
+  if (!a.length) return '';
+  if (a.length >= 6) a = a.slice(1, -1);
+  var lo = a[0], hi = a[a.length - 1];
+  return (lo === hi ? String(lo) : lo + '–' + hi) + ' ' + _dsYearsWord(hi);
+}
+// Чиста (тест): вихователі групи з карток HR (items getEmployees-формату)
+function _dsEducators(items, loc, group, locGroups){
+  var gk = _predGroupKey(group), gn = normalizeGroupName(group), uniq = (locGroups || []).filter(function(g){ return normalizeGroupName(g) === gn; }).length <= 1;
+  var out = [];
+  (items || []).forEach(function(x){
+    if (!x || String(x.loc || '').trim() !== loc || x.archived || String(x.fired || '').trim()) return;
+    var st = String(x.stat || '').trim().toLowerCase(); if (st && st !== 'працює') return;
+    var pos = String(x.pos || '').toLowerCase(), school = /школ/i.test(String(x.typ || '')) || /^школа/i.test(loc);
+    if (!(/вихов/.test(pos) || (school && /вчител/.test(pos) && !/предмет/i.test(String(x.typ || ''))))) return;
+    var g = String(x.grp || '').trim(); if (!g) return;
+    var gc = (typeof _groupCanon === 'function') ? String(_groupCanon(loc, g) || g) : g;
+    if (_predGroupKey(gc) === gk || _predGroupKey(g) === gk || (uniq && normalizeGroupName(g) === gn)){
+      var nm = (String(x.last || '').trim() + ' ' + String(x.first || '').trim()).trim(); if (nm && out.indexOf(nm) < 0) out.push(nm);
+    }
+  });
+  return out;
+}
+// Чиста (тест): права. actor {role, loc, name}, ownGroups — групи вихователя (картка HR або код) → {read, edit}
+function _dsAccess(actor, loc, group, ownGroups){
+  var r = _roleKey(actor && actor.role);
+  if (!actor || !loc) return {read:false, edit:false};
+  if (r === 'cfo') return {read:true, edit:!actor.founder};
+  if (r === 'director'){ var my = _actorHasLoc(actor, loc); return {read:my, edit:my}; }
+  if (r === 'vyhovatel'){ var own = _actorHasLoc(actor, loc) && (ownGroups || []).indexOf(group) >= 0; return {read:own, edit:own}; }
+  if (r === 'nurse') return {read:_actorHasLoc(actor, loc), edit:false};
+  if (_empHasMgmtRole(r)) return {read:true, edit:false};
+  return {read:false, edit:false};
+}
+function _dsActor(actorId){
+  var me = (_CURRENT_AUTH && _CURRENT_AUTH.id && !_CURRENT_AUTH.cli) ? _CURRENT_AUTH.id : actorId;
+  try { return _getActor(me); } catch(_e){ return null; }
+}
+function _dsSheet(name, hdr){
+  var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(name);
+  if (!sh && hdr){ sh = ss.insertSheet(name); sh.getRange(1, 1, 1, hdr.length).setValues([hdr]); sh.setFrozenRows(1); }
+  return sh;
+}
+function _dsCodeHash(loc, group, code){ return _sha256('ds|' + loc + '|' + _predGroupKey(group) + '|' + String(code || '').replace(/\D/g, '')); }
+// Групи, які вихователь бачить: картка HR за ім'ям акаунта + групи з правильним кодом (codes {група: код})
+function _dsOwnGroups(actor, loc, groups, hrItems, codes){
+  var own = [];
+  if (_roleKey(actor && actor.role) !== 'vyhovatel') return own;
+  var nm = _nameFold(String(actor.name || ''));
+  (hrItems || []).forEach(function(x){
+    if (String(x.loc || '').trim() !== loc) return;
+    var a = _nameFold(String(x.last || '') + ' ' + String(x.first || '')), b = _nameFold(String(x.first || '') + ' ' + String(x.last || ''));
+    if (nm && (nm === a || nm === b)) groups.forEach(function(g){ if (_dsEducators([x], loc, g, groups).length && own.indexOf(g) < 0) own.push(g); });
+  });
+  codes = codes || {};
+  var want = Object.keys(codes).filter(function(g){ return groups.indexOf(g) >= 0 && String(codes[g] || '').replace(/\D/g, '').length >= 4; });
+  if (want.length){
+    var sh = _dsSheet(DS_CODES, null), map = {};
+    if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function(r){ map[String(r[0]).trim() + '|' + _predGroupKey(r[1])] = String(r[2]); });
+    want.forEach(function(g){ var h = map[loc + '|' + _predGroupKey(g)]; if (h && h === _dsCodeHash(loc, g, codes[g]) && own.indexOf(g) < 0) own.push(g); });
+  }
+  return own;
+}
+function _dsHrItems(){
+  var sh = _getHrSheet(), n = sh.getLastRow() - 1; if (n < 1) return [];
+  return sh.getRange(2, 1, n, HR_COLS).getValues().map(function(r, i){ return _parseEmpRow(r, i + 2); }).filter(function(e){ return e.last || e.first; });
+}
+// Вік дітей груп локації з карток (активні) → {група: [роки]}
+function _dsKidAges(loc){
+  var out = {}, sh = getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS); if (!sh || sh.getLastRow() < 2) return out;
+  var hd = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var iL = hd.indexOf('Локація'), iG = hd.indexOf('Група'), iB = hd.indexOf('Дата народження'), iS = hd.indexOf('Статус');
+  if (iL < 0 || iG < 0 || iB < 0) return out;
+  var hi = Math.max(iL, iG, iB, iS), data = sh.getRange(2, 1, sh.getLastRow() - 1, hi + 1).getValues(), now = new Date();
+  data.forEach(function(r){
+    if (String(r[iL] || '').trim() !== loc) return;
+    var st = iS >= 0 ? String(r[iS] || '').trim() : ''; if (/^(graduated?|terminated|archived|deleted)$/i.test(st)) return;
+    var g = String(_groupCanon(loc, String(r[iG] || '').trim()) || '').trim(), y = _dsAgeYears(r[iB], now);
+    if (g && y != null) (out[g] = out[g] || []).push(y);
+  });
+  return out;
+}
+function _dsReadAll(){
+  var sh = _dsSheet(DS_SHEET, null), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(function(r, i){
+    var loc = String(r[0] || '').trim(), g = String(r[1] || '').trim(); if (!loc || !g) return;
+    var grid = null; try { grid = JSON.parse(String(r[3] || '[]')); } catch(_j){}
+    out[loc + '|' + g] = {row:i + 2, age:String(r[2] || ''), grid:_dsGridNorm(grid),
+      updatedAt:r[4] instanceof Date ? Utilities.formatDate(r[4], 'Europe/Kyiv', 'dd.MM.yyyy HH:mm') : String(r[4] || ''), updatedBy:String(r[5] || '')};
+  });
+  return out;
+}
+function _dsLocsFor(actor, all){
+  var r = _roleKey(actor.role);
+  if (r === 'cfo' || _empHasMgmtRole(r)) return all;
+  return all.filter(function(l){ return _actorHasLoc(actor, l); });
+}
+// GET getDaySchedule&actorId=&loc=&codes={"група":"код"} → {ok, me, locs, loc, groups:[{group, age, ageAuto, educators, read, edit, grid|null, filled, updatedAt, updatedBy}]}
+function getDaySchedule(p){
+  p = p || {};
+  var actor = _dsActor(p.actorId);
+  if (!actor) return {ok:false, code:'PERM_DENIED', error:'Увійдіть у систему'};
+  var role = _roleKey(actor.role);
+  if (['cfo','director','vyhovatel','nurse'].indexOf(role) < 0 && !_empHasMgmtRole(role)) return {ok:false, code:'PERM_DENIED', error:'Немає доступу до розкладу'};
+  var real = _loadRealGroups('') || {}, allLocs = sortByLocationOrder(Object.keys(real), function(x){ return x; });
+  var locs = _dsLocsFor(actor, allLocs), loc = String(p.loc || '').trim();
+  if (!loc || locs.indexOf(loc) < 0) loc = locs[0] || '';
+  var me = {id:actor.id, role:role, name:actor.name, loc:actor.loc, canCode:(role === 'cfo' && !actor.founder) || role === 'director'};
+  if (!loc) return {ok:true, me:me, locs:locs, loc:'', groups:[], days:DS_DAYS, slots:DS_SLOTS};
+  var groups = (real[loc] || []).slice(), codes = {}; try { codes = JSON.parse(String(p.codes || '{}')) || {}; } catch(_c){}
+  var hr = []; try { hr = _dsHrItems(); } catch(_h){}
+  var own = _dsOwnGroups(actor, loc, groups, hr, codes), saved = _dsReadAll(), ages = {}; try { ages = _dsKidAges(loc); } catch(_a){}
+  me.ownGroups = own;
+  var out = groups.map(function(g){
+    var acc = _dsAccess(actor, loc, g, own), s = saved[loc + '|' + g] || null, auto = _dsAgeLabel(ages[g] || []);
+    return {group:g, age:(s && s.age) || auto, ageAuto:auto, educators:_dsEducators(hr, loc, g, groups), read:acc.read, edit:acc.edit,
+            grid:acc.read ? (s ? s.grid : _dsGridNorm(null)) : null, filled:s ? _dsGridFilled(s.grid) : 0,
+            updatedAt:s ? s.updatedAt : '', updatedBy:s ? s.updatedBy : ''};
+  });
+  return {ok:true, me:me, locs:locs, loc:loc, groups:out, days:DS_DAYS, slots:DS_SLOTS};
+}
+// POST daySchedSave {actorId, loc, group, grid?, age?, copyFrom?:{loc, group}, codes?} — повна сітка групи; журнал змін
+function daySchedSave(body){
+  body = body || {};
+  var actor = _dsActor(body.actorId); if (!actor) return {ok:false, code:'PERM_DENIED', error:'Увійдіть у систему'};
+  var loc = String(body.loc || '').trim(), group = String(body.group || '').trim();
+  var real = _loadRealGroups(loc) || {}, groups = real[loc] || [];
+  if (groups.indexOf(group) < 0) return {ok:false, error:'Групи «' + group + '» немає в локації ' + loc};
+  var codes = body.codes || {}; if (typeof codes === 'string'){ try { codes = JSON.parse(codes); } catch(_c){ codes = {}; } }
+  var hr = []; try { hr = _dsHrItems(); } catch(_h){}
+  var own = _dsOwnGroups(actor, loc, groups, hr, codes), acc = _dsAccess(actor, loc, group, own);
+  if (!acc.edit) return {ok:false, code:'PERM_DENIED', error:_roleKey(actor.role) === 'vyhovatel' ? 'Вихователь редагує лише свою групу (потрібен код групи від директора)' : 'Немає права редагувати цю групу'};
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var saved = _dsReadAll(), cur = saved[loc + '|' + group] || null, grid, op = 'save', srcLbl = '';
+    if (body.copyFrom && body.copyFrom.group){
+      var fl = String(body.copyFrom.loc || loc).trim(), fg = String(body.copyFrom.group).trim();
+      if (fl !== loc && !(_roleKey(actor.role) === 'cfo' || (_roleKey(actor.role) === 'director' && _actorHasLoc(actor, fl))))
+        return {ok:false, code:'PERM_DENIED', error:'Копіювати можна лише з груп своєї локації'};
+      var src = saved[fl + '|' + fg]; if (!src || !_dsGridFilled(src.grid)) return {ok:false, error:'У групі «' + fg + '» розклад ще порожній'};
+      grid = src.grid; op = 'copy'; srcLbl = (fl !== loc ? fl + ' / ' : '') + fg;
+    } else grid = _dsGridNorm(body.grid);
+    var age = ('age' in body) ? String(body.age || '').trim().slice(0, 40) : (cur ? cur.age : '');
+    var diff = _dsDiff(cur ? cur.grid : null, grid);
+    if (cur && cur.age !== age) diff.unshift('Вік: «' + cur.age + '» → «' + age + '»');
+    if (!cur && age) diff.unshift('Вік: «» → «' + age + '»');
+    if (!diff.length) return {ok:true, changed:0};
+    var who = actor.name || actor.login || String(actor.id), now = new Date();
+    var sh = _dsSheet(DS_SHEET, ['Локація','Група','Вік дітей','Сітка (JSON 5×22)','Оновлено','Ким']);
+    var row = [loc, group, age, JSON.stringify(grid), now, who];
+    if (cur) sh.getRange(cur.row, 1, 1, 6).setValues([row]); else sh.appendRow(row);
+    var lg = _dsSheet(DS_LOG, ['Коли','Хто','Роль','Локація','Група','Дія','Що змінено','Клітинок']);
+    lg.appendRow([now, who, _roleKey(actor.role), loc, group, op === 'copy' ? 'копія з «' + srcLbl + '»' : 'зміна', diff.join('\n').slice(0, 45000), diff.length]);
+    return {ok:true, changed:diff.length, grid:grid, age:age, updatedAt:Utilities.formatDate(now, 'Europe/Kyiv', 'dd.MM.yyyy HH:mm'), updatedBy:who};
+  } finally { lock.releaseLock(); }
+}
+// POST daySchedCode {actorId, loc, group} — новий код групи для спільного акаунта вихователя (директор своєї локації / CFO); старий перестає діяти
+function daySchedCode(body){
+  body = body || {};
+  var actor = _dsActor(body.actorId), r = _roleKey(actor && actor.role), loc = String(body.loc || '').trim(), group = String(body.group || '').trim();
+  if (!actor || !((r === 'cfo' && !actor.founder) || (r === 'director' && _actorHasLoc(actor, loc)))) return {ok:false, code:'PERM_DENIED', error:'Код видає директор локації або CFO'};
+  if (((_loadRealGroups(loc) || {})[loc] || []).indexOf(group) < 0) return {ok:false, error:'Групи «' + group + '» немає в локації ' + loc};
+  var code = String(100000 + Math.floor(Math.random() * 900000)), who = actor.name || String(actor.id), now = new Date();
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = _dsSheet(DS_CODES, ['Локація','Група','Хеш коду','Коли','Ким']), n = sh.getLastRow() - 1, idx = -1;
+    if (n > 0) sh.getRange(2, 1, n, 2).getValues().forEach(function(x, i){ if (String(x[0]).trim() === loc && _predGroupKey(x[1]) === _predGroupKey(group)) idx = i; });
+    var row = [loc, group, _dsCodeHash(loc, group, code), now, who];
+    if (idx >= 0) sh.getRange(idx + 2, 1, 1, 5).setValues([row]); else sh.appendRow(row);
+    _dsSheet(DS_LOG, ['Коли','Хто','Роль','Локація','Група','Дія','Що змінено','Клітинок']).appendRow([now, who, r, loc, group, 'новий код групи', '', 0]);
+  } finally { lock.releaseLock(); }
+  return {ok:true, loc:loc, group:group, code:code};
 }
 
 // ── v7.668: РОЗКЛАД ДОДАТКОВИХ ЗАНЯТЬ ─────────────────────────────────────
