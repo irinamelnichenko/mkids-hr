@@ -11044,7 +11044,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.690', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.691', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -13037,6 +13037,16 @@ function _opYear(explicitYear, date, fallback){
   var d = (date === '' || date == null) ? null : _recParseDate(date);
   if (d && !isNaN(d.getTime()) && d.getFullYear() >= 2000 && d.getFullYear() < 2100) return d.getFullYear();
   return Number(fallback) || _kyivYear();
+}
+// v7.691 Чиста (тест): рік ПЛАТЕЖУ в Payment з урахуванням місяця, обраного вручну. Платіж січня «за грудень» (чи інший місяць
+//   попереднього року: обраний місяць пізніше за місяць платежу більш ніж на 6) — Payment попереднього року; явний рік — головніший.
+//   «Наперед» (12.2026 «за січень») не змінюється — як і було.
+function _rcTargetYear(explicitYear, date, month, fallback){
+  var ey = Number(explicitYear) || 0; if (ey >= 2000 && ey < 2100) return ey;
+  var y = _opYear(null, date, fallback), m = Number(month) || 0;
+  var d = (date === '' || date == null) ? null : _recParseDate(date);
+  if (d && !isNaN(d.getTime()) && m >= 1 && m <= 12 && m - (d.getMonth() + 1) > 6) return y - 1;
+  return y;
 }
 // Чиста (тест): рік запису журналу (для приміток) — явний рік колонки > дата; усе до PAY_BASE_YEAR = PAY_BASE_YEAR
 function _logYearOf(dateV, explicitY){
@@ -23408,7 +23418,8 @@ function rcPendApply(body){
     if (_rcPendIsApplied(it, L.applied, L.splitBase, L.noRef)) return put(k, 'dup', 'вже внесено');
     if (_rcIsNetPay(it.p, net)) return put(k, 'error', 'переказ між юрособами/ФОПами мережі — не вноситься');
     if (!accs[it.iban]) return put(k, 'error', 'рахунок не знайдено в Реквізити_Локацій');
-    var _iy = _opYear(null, (it.p || {}).date, kyY);   // v7.690
+    var _mo = Number(auto ? (it.prop || {}).month : body.month) || Number((it.prop || {}).month) || 0;
+    var _iy = _rcTargetYear(null, (it.p || {}).date, _mo, kyY);   // v7.690; v7.691 — «за грудень» у січні → 2026
     (byIb[it.iban + '|' + _iy] = byIb[it.iban + '|' + _iy] || []).push(k);
   });
   Object.keys(byIb).forEach(function(ibY){
@@ -31098,7 +31109,7 @@ function reconcileApply(body){
 function _reconcileApplyByYear(body){
   body = body || {};
   var items = body.items || [], fb = Number(body.year) || _kyivYear(), by = {}, ys = [];
-  items.forEach(function(it, i){ var y = _opYear(it && it.year, it && it.date, fb); if (!by[y]){ by[y] = []; ys.push(y); } by[y].push(i); });
+  items.forEach(function(it, i){ var y = _rcTargetYear(it && it.year, it && it.date, (it && Number(it.month)) || Number(body.month) || 0, fb); if (!by[y]){ by[y] = []; ys.push(y); } by[y].push(i); });   // v7.691
   var one = function(y, idx){ var b = {}; for (var k in body) b[k] = body[k]; b.year = y; if (idx) b.items = idx.map(function(i){ return items[i]; }); return _reconcileApplyCore(b, null); };
   if (ys.length <= 1) return one(ys[0] || fb, null);
   var out = {ok:true, loc:'', written:0, skipped:0, errors:0, details:new Array(items.length), prepayGuesses:0, years:ys}, errs = [];
@@ -53111,7 +53122,7 @@ function _notesDirtyKeys(action, body, result){
   switch (action){
     case 'reconcileApply':
       items.forEach(function(it){ var mo = Number(it.month) || Number(body.month) || 0;
-        if (!mo){ var d = _recParseDate ? _recParseDate(String(it.date || '')) : null; mo = d ? d.getMonth() + 1 : 0; } add('payment', result.loc, mo, _opYear(it.year, it.date, Y)); });
+        if (!mo){ var d = _recParseDate ? _recParseDate(String(it.date || '')) : null; mo = d ? d.getMonth() + 1 : 0; } add('payment', result.loc, mo, _rcTargetYear(it.year, it.date, mo, Y)); });
       break;
     case 'exportAttendance': case 'exportAttendanceToPayments':
       (result.months || (result.payments && result.payments.months) || []).forEach(function(m){ add('payment', body.loc, m); });

@@ -784,7 +784,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.567: примітки-розшифровки (Payment / OPEX / Salary) ──
 {
   const N = new Function([varLine('NOTE_TAG'), varLine('NOTE_USER_SEP'), fn('_noteRound'), fn('_noteMoney'), fn('_noteDay'), fn('_noteCompose'),
-    fn('_noteMerge'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_kyivYear'), fn('_opYear'), fn('_notesDirtyKeys')].join('\n') +
+    fn('_noteMerge'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_kyivYear'), fn('_opYear'), fn('_rcTargetYear'), fn('_notesDirtyKeys')].join('\n') +
     '\nreturn {_noteMoney, _noteDay, _noteCompose, _noteMerge, _noteDopLines, _noteIban4, _noteJoin, _notesDirtyKeys};')();
   // Ткаченко Вікторія (Позняки): «Бюджет доп» листопада = відмітки жовтня 6 030
   const tk = [['Арт', 370, '2026-10-01'], ['Логопед', 650, '2026-10-02'], ['Логопед', 650, '2026-10-06'], ['Лего', 370, '2026-10-08'], ['Театр', 500, '2026-10-19'],
@@ -2059,7 +2059,7 @@ if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
       SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
       _recParseDate: () => new Date(2026, 11, 1), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
       _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0, _kyivYear: () => 2026};
-    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? [varLine('PAY_BASE_YEAR'), fn('_opYear'), fn('_payRegFor'), fn('_reconcileApplyByYear')] : []).concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
+    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? [varLine('PAY_BASE_YEAR'), fn('_opYear'), fn('_rcTargetYear'), fn('_payRegFor'), fn('_reconcileApplyByYear')] : []).concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
     return {pay, log, RA};
   };
   const parts = (ref, amts, types) => amts.map((x, k) => ({childRow: 10 + k, childName: k ? 'Коваль Ігор' : 'Коваль Марта', amount: x, date: '01.12.2026', ref: ref + '/' + (k + 1), payerRaw: 'Петренко Олена',
@@ -2347,7 +2347,7 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
     {year: yr, bad, bor: [Y._payRegFor('Борщагівка', yr), Y._yearFileId('Борщагівка', yr)]}, {year: 2027, bad: [], bor: [null, '']});
   // reconcileApply: виписка через Новий рік — кожен рядок у файл свого року, details у порядку items
   const calls = [];
-  const RB = new Function('_reconcileApplyCore', '_kyivYear', '_recParseDate', 'trim', fn('_opYear') + '\n' + fn('_reconcileApplyByYear') + '\nreturn _reconcileApplyByYear;')(
+  const RB = new Function('_reconcileApplyCore', '_kyivYear', '_recParseDate', 'trim', fn('_opYear') + '\n' + fn('_rcTargetYear') + '\n' + fn('_reconcileApplyByYear') + '\nreturn _reconcileApplyByYear;')(
     (b) => { calls.push(b.year + ':' + b.items.map((x) => x.ref).join(',')); return {ok: true, loc: 'Тест', written: b.items.length, skipped: 0, errors: 0, details: b.items.map((x) => ({ref: x.ref, status: 'written'}))}; },
     () => 2027, new Function(fn('_recParseDate') + '\nreturn _recParseDate;')(), envY.trim);
   const ra = RB({iban: 'UA1', items: [{ref: 'A', date: '31.12.2026'}, {ref: 'B', date: '05.01.2027'}, {ref: 'C', date: '30.12.2026'}]});
@@ -2364,6 +2364,23 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
      fund: /_salaryEntryFor\(loc, Y - 1\)/.test(fn('_bankSalaryData')),
      fin: /2027\]/.test(varLine('FIN_YEARS')), pend: /_payRegFor\(loc, year\)/.test(fn('rcPendApply'))},
     {opexItem: true, opexSheet: true, salExtras: true, salRecon: true, yearly: true, debt: true, limits: true, fund: true, fin: true, pend: true});
+}
+
+// ── v7.691: платіж січня «за грудень» → Payment 2026 (сухий прогін) ──
+if (src.indexOf('\nfunction _rcTargetYear(') >= 0){
+  const TY = new Function('_kyivYear', [fn('_recParseDate'), fn('_opYear'), fn('_rcTargetYear')].join('\n') + '\nreturn _rcTargetYear;')(() => 2027);
+  check('2027 v7.691: місяць обрано вручну', '05.01.2027: за грудень / листопад → 2026; за січень, березень, липень, без місяця → 2027; явний рік головніший; 31.12 за грудень → 2026; 20.12.2026 за січень — як було (2026)',
+    [TY('', '05.01.2027', 12, 2027), TY('', '05.01.2027', 11, 2027), TY('', '05.01.2027', 1, 2027), TY('', '05.01.2027', 3, 2027), TY('', '05.01.2027', 7, 2027), TY('', '05.01.2027', 0, 2027),
+     TY(2027, '05.01.2027', 12, 2027), TY('', '31.12.2026', 12, 2027), TY('', '20.12.2026', 1, 2026), TY('', '15.02.2027', 12, 2027)],
+    [2026, 2026, 2027, 2027, 2027, 2027, 2027, 2026, 2026, 2026]);
+  const calls = [];
+  const RB = new Function('_reconcileApplyCore', '_kyivYear', 'trim', [fn('_recParseDate'), fn('_opYear'), fn('_rcTargetYear'), fn('_reconcileApplyByYear')].join('\n') + '\nreturn _reconcileApplyByYear;')(
+    (b) => { calls.push(b.year + ':' + b.items.map((x) => x.ref + '/' + (x.month || b.month || '')).join(',')); return {ok: true, loc: 'Тест', written: b.items.length, skipped: 0, errors: 0, details: b.items.map((x) => ({ref: x.ref, status: 'written'}))}; },
+    () => 2027, (x) => String(x == null ? '' : x).trim());
+  RB({iban: 'UA1', items: [{ref: 'A', date: '05.01.2027', month: 12}, {ref: 'B', date: '05.01.2027', month: 1}, {ref: 'C', date: '05.01.2027'}]});
+  RB({iban: 'UA1', month: 12, items: [{ref: 'D', date: '06.01.2027'}]});
+  check('2027 v7.691: сухий прогін звірки 05.01.2027', '«за грудень» (рядок або весь виклик) → Payment 2026 грудень; січень і без місяця → Payment 2027',
+    calls, ['2026:A/12', '2027:B/1,C/', '2026:D/12']);
 }
 
 // ── v7.689: квота + сума заявки ──
@@ -2544,7 +2561,7 @@ if (src.indexOf('\nfunction rcPendApply(') >= 0){
     _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0,
     _rcPendRead: () => store, _rcReqValues: () => [], _rcLocAccounts: () => accs, _rcNetEdr: () => ({}), Utilities: {formatDate: () => ''}, _kyivYear: () => 2026};
   const PA = new Function(...Object.keys(env3), ['RC_SPLIT_COL', 'RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_AUTO_MANUAL_RE', 'RC_NET_RE', 'RC_PA_KINDS', 'RC_PEND_FROM_DEF'].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? ['PAY_BASE_YEAR'] : []).map(varLine).join('\n') + '\n' +
-    ['trim', '_invMoneyUa', '_bankMoney', '_rcSplitBase', '_rcSplitText', '_factColForType', '_reconcileApplyCore', '_rcPendLogSets', '_rcPendIsApplied', '_rcIsNetPay', '_rcPaColMax', '_rcPaPartsErr', 'rcPendApply'].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? ['_opYear', '_payRegFor'] : []).map(fn).join('\n') +
+    ['trim', '_invMoneyUa', '_bankMoney', '_rcSplitBase', '_rcSplitText', '_factColForType', '_reconcileApplyCore', '_rcPendLogSets', '_rcPendIsApplied', '_rcIsNetPay', '_rcPaColMax', '_rcPaPartsErr', 'rcPendApply'].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? ['_opYear', '_rcTargetYear', '_payRegFor'] : []).map(fn).join('\n') +
     '\nreturn rcPendApply;')(...Object.values(env3));
   const one = (key, parts, x) => PA(Object.assign({actorId: 1, by: 'cfo', key, parts}, x || {})).results[0];
   const dry = one('R|D', [{row: 10, childName: 'Коваль Марта', amount: 1000, type: 'navch'}, {row: 11, childName: 'Коваль Ігор', amount: 500, type: 'extras'}], {dryRun: true});
