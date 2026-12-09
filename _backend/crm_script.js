@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.689: квота ≤75 хв — черга рахунків: запасний тік 6 год (було 2), бюджети не частіше 1/год (відкладені — окремим коротким прогоном); розпізнавання: той самий файл (MD5) — з кешу, прочитаний файл без даних — одразу «помилка» без повторів; примітки раз на 4 год; знімки дашборда вдень лише при змінах (мін. 5 год); сума заявки > 1 000 000 ₴ або не число → «на перевірці» + ⚠️ CFO
 // v7.688: відомість на готівку — знову як рахує таблиця Salary для всіх рядків (перерахунок від дати початку, блокування й пропуск звільнених прибрано)
 // v7.687: відомість на готівку не блокує рядки з чужими виплатами — рахує для людини з назви рядка, залишок з її початку роботи без чужих сум; «не працювала/не працював» за імʼям
 // v7.686: рядок Salary = одна людина — нова картка HR → свій рядок у блоці групи (діапазон підсумку, бюджет = ставка, ланцюжок з нуля); звільнення → «(звільнено ДД.ММ.РРРР)», нові суми не пишуться; salaryOwnerAudit → «Salary_Що_перевірити»; відомість на готівку не формує підозрілі рядки і рахує залишок лише з початку роботи людини; mergeEmployeeDuplicate {keepFields, sameMarksOk}
@@ -3662,6 +3663,7 @@ function _invApplyCaption(sh, hdr, rowNum, caption, source, dryRun){
     ss.getRange(ss.getLastRow() + 1, 1, items.length, INV_SPLIT_HEADER.length)
       .setValues(items.map(function(it){ return [id, it.name, it.amount, it.opex, now]; })); }
   try { res.amountSync = _invSyncAmount(sh, hdr, rowNum, false); } catch(_sa){ _tgErr('inv:amount', _sa); }   // v7.538
+  try { res.amountGuard = _invAmountGuard(sh, rowNum); } catch(_ag){ _tgErr('inv:amountGuard', _ag); }   // v7.689
   return res;
 }
 function _invRowsByMessageIds(sh, hdr, mids){
@@ -4103,8 +4105,11 @@ function _invProcessRow(sh, H, row, rowNum, dryRun){
   rep.sizeKB = Math.round(f.size/1024);
   rep.mime = f.mime;
 
-  var d = _invTextFromDrive(f.blob, fname || f.name);
-  var parsed = d.ok ? _invParseInvoiceText(d.text) : _invParseInvoiceText('');
+  // v7.689: той самий файл (за вмістом) уже розпізнавали — результат з кешу, без повторного OCR / ШІ
+  var _fk = _invFileKey(f.blob), _hit = null, _cache = CacheService.getScriptCache();
+  try { _hit = _fk ? JSON.parse(_cache.get('inv_ocr_' + _fk) || 'null') : null; } catch(_hc){ _hit = null; }
+  var d = _hit ? {ok:true, text:_hit.text || '', chars:(_hit.text || '').length, kind:'кеш'} : _invTextFromDrive(f.blob, fname || f.name);
+  var parsed = _hit ? _hit.parsed : (d.ok ? _invParseInvoiceText(d.text) : _invParseInvoiceText(''));
   rep.driveOk = !!d.ok;
   rep.driveChars = d.ok ? d.chars : 0;
   if (dryRun && d.ok) { rep.textPreview = String(d.text || '').slice(0, 1500); rep.driveKind = d.kind || ''; }   // v7.329+: діагностика
@@ -4113,7 +4118,8 @@ function _invProcessRow(sh, H, row, rowNum, dryRun){
 
   // Фолбек: немає ЄДРПОУ або суми — пробуємо LLM (якщо ключ заданий).
   var usedLlm = null;
-  if(!parsed.edrpou || !parsed.amount){
+  if(_hit){ rep.source = 'кеш (той самий файл)'; }
+  else if(!parsed.edrpou || !parsed.amount){
     var l = _invLlmExtract(f.blob, f.mime, fname || f.name);
     if(l.ok){
       usedLlm = l;
@@ -4136,8 +4142,12 @@ function _invProcessRow(sh, H, row, rowNum, dryRun){
 
   // Нічого змістовного — рахуємо спробу і лишаємо в черзі.
   if(!parsed.edrpou && !parsed.amount){
-    return _invFail(sh, H, rowNum, tries, 'не розпізнано (' + (rep.driveErr || rep.llmErr || 'порожній текст') + ')', rep, false);
+    // v7.689: файл прочитано, але даних немає — повтор дасть те саме: одразу «помилка» (повтор лише при збоях читання / ШІ)
+    var _final = d.ok && !rep.llmErr;
+    return _invFail(sh, H, rowNum, _final ? INV_MAX_TRIES - 1 : tries, 'не розпізнано (' + (rep.driveErr || rep.llmErr || 'порожній текст') + ')', rep, false);
   }
+  if(_fk && !_hit){ try { _cache.put('inv_ocr_' + _fk, JSON.stringify({parsed:{supplier:parsed.supplier, edrpou:parsed.edrpou, number:parsed.number, amount:parsed.amount, date:parsed.date, confidence:parsed.confidence},
+    text:String(d.ok ? d.text : '').slice(0, 30000)}), 21600); } catch(_cp){} }
 
   var set = function(name, val){ var c = col(name); if(c>=0) sh.getRange(rowNum, c+1).setValue(val); };
   set('постачальник', parsed.supplier);
@@ -4152,6 +4162,7 @@ function _invProcessRow(sh, H, row, rowNum, dryRun){
   set('лог', 'розпізнано ' + (rep.source||'?') + ' · ' + formatDate(new Date())
              + (usedLlm && usedLlm.model ? ' · '+usedLlm.model : ''));
   try { rep.amountSync = _invSyncAmount(sh, H, rowNum, false); } catch(_sa){ _tgErr('inv:amount', _sa); }   // v7.538: підпис головний
+  try { rep.amountGuard = _invAmountGuard(sh, rowNum); if (rep.amountGuard && rep.amountGuard.held){ rep.ok = true; return rep; } } catch(_ag){ _tgErr('inv:amountGuard', _ag); }   // v7.689
   try { rep.category = _invSmartCategory(sh, rowNum, {text: d.ok ? d.text : '', deadline: _EXEC_T0 + CAT_LLM_BUDGET_MS,
           getFile: function(){ var doc = _catDocBlock(f.blob, f.mime, fname || f.name); return doc ? {doc:doc} : {}; }}); } catch(_sc){ _tgErr('inv:cat', _sc); }   // v7.544
   rep.ok = true;   // v7.319: у групу нічого не пишемо — результат видно в листі (v7.538: крім питання «Сума X чи Y?»)
@@ -4198,13 +4209,23 @@ function ensureInvoiceTrigger(body){
 //   OPEX-файли локацій — ~36 с × 288 = 130–190 хв/добу при квоті 90.
 // v7.650: прапорець «є зміни» з причиною (для статистики повних тіків)
 function _invDirty(why){ try { PropertiesService.getScriptProperties().setProperty('INV_DIRTY', String(why || '1')); } catch(_d){} }
-var INV_TICK_IDLE_MS = 120 * 60 * 1000;   // v7.645: квота — повний тік без нових заявок раз на 2 год (нові заявки ставлять INV_DIRTY → одразу)
+var INV_TICK_IDLE_MS = 6 * 60 * 60 * 1000;   // v7.689: запасний повний тік раз на 6 год (було 2) — порожню чергу не крутимо
+var INV_BUDGET_GAP_MS = 60 * 60 * 1000;   // v7.689: перевірка бюджетів (OPEX-файли) — не частіше 1 разу на годину; зміни між прогонами — в наступному
+// v7.689: чи пора перевіряти бюджети (чиста — для тестів)
+function _invBudgetDue(lastRun, now){ var l = Number(lastRun) || 0; return !l || !(now - l < INV_BUDGET_GAP_MS); }   // v7.645: квота — повний тік без нових заявок раз на 2 год (нові заявки ставлять INV_DIRTY → одразу)
 function _invTickDue(dirty, last, now){ return !!dirty || !(now - (Number(last) || 0) < INV_TICK_IDLE_MS); }
 function _invoiceQueueTick__impl(){
   try { _invFlushIfDue(); } catch(e4){ _tgErr('inv:flush', e4); }   // v7.569 (лише властивість — дешево)
   var P = PropertiesService.getScriptProperties(), now = Date.now();
   var _dw = P.getProperty('INV_DIRTY');
-  if (!_invTickDue(_dw, P.getProperty('INV_TICK_FULL'), now)) return;
+  if (!_invTickDue(_dw, P.getProperty('INV_TICK_FULL'), now)){
+    // v7.689: відкладена перевірка бюджетів — окремо, без читання черги
+    var _due = Number(P.getProperty('INV_BUDGET_DUE')) || 0;
+    if (_due && now >= _due){ P.deleteProperty('INV_BUDGET_DUE'); var _tb = Date.now(), _bs0 = null;
+      try { P.setProperty('INV_BUDGET_RUN', String(now)); _bs0 = _bankBudgetSweep(); } catch(e5){ _tgErr('bank:sweep', e5); }
+      _trigAcc((_bs0 && _bs0.skipped) ? '·inv: бюджети (без змін — пропуск)' : '·inv: бюджети', _tb); }
+    return;
+  }
   P.deleteProperty('INV_DIRTY'); P.setProperty('INV_TICK_FULL', String(now));
   _trigCount('·inv: повний тік — ' + (_dw ? (_dw === '1' ? 'зміни' : _dw) : 'раз на 2 год'));   // v7.650: причина
   var t = Date.now();
@@ -4213,6 +4234,11 @@ function _invoiceQueueTick__impl(){
   _trigAcc('·inv: розпізнавання', t); t = Date.now();
   try { var cs = _catPendingSweep(_EXEC_T0 + CAT_LLM_BUDGET_MS); if (cs && cs.done >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка статей'); } catch(e3){ _tgErr('inv:catSweep', e3); }   // v7.544: стаття після пізнього підпису
   _trigAcc('·inv: статті', t); t = Date.now();
+  if (!_invBudgetDue(P.getProperty('INV_BUDGET_RUN'), now)){   // v7.689: квота — бюджети не частіше 1 разу на годину
+    if (!P.getProperty('INV_BUDGET_DUE')) P.setProperty('INV_BUDGET_DUE', String((Number(P.getProperty('INV_BUDGET_RUN')) || 0) + INV_BUDGET_GAP_MS));
+    _trigCount('·inv: бюджети відкладено'); return;
+  }
+  P.deleteProperty('INV_BUDGET_DUE'); P.setProperty('INV_BUDGET_RUN', String(now));
   var _bs = null; try { _bs = _bankBudgetSweep(); } catch(e2){ _tgErr('bank:sweep', e2); }   // v7.536: ⚠️ заявка понад бюджет → група «Банк»
   _trigAcc((_bs && _bs.skipped) ? '·inv: бюджети (без змін — пропуск)' : '·inv: бюджети', t);
 }
@@ -6646,6 +6672,31 @@ function _invSyncAmount(sh, H0, rowNum, dryRun){
   }
   return res;
 }
+// v7.689: сума заявки «схожа на гроші»: число > 0, не більше 1 000 000 ₴, не більше 2 знаків після коми
+var INV_AMOUNT_MAX = 1000000;
+function _invAmountSane(a){
+  if (a === '' || a === null || a === undefined) return true;   // суми ще немає — не про це
+  var n = Number(a); if (!isFinite(n) || !(n > 0) || n > INV_AMOUNT_MAX) return false;
+  return Math.abs(Math.round(n * 100) - n * 100) < 1e-6;
+}
+// Ключ файлу за вмістом (MD5) — однаковий файл, надісланий удруге, не розпізнається вдруге
+function _invFileKey(blob){
+  try { return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, blob.getBytes()).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); } catch(_e){ return ''; }
+}
+// Сума не схожа на гроші → заявка «на перевірці» (не приймається автоматично) + ⚠️ CFO особисто
+function _invAmountGuard(sh, rowNum){
+  var H = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String), col = function(n){ return H.indexOf(n); };
+  var row = sh.getRange(rowNum, 1, 1, sh.getLastColumn()).getValues()[0], st = String(row[col('статус')]).trim();
+  if (st !== INV_ST.PARSED && st !== INV_ST.NEW) return {skipped:st};
+  var amt = row[col('сума')]; if (_invAmountSane(amt)) return {ok:true};
+  var id = String(row[col('invoice_id')]), loc = String(row[col('локація')] || ''), lc = col('лог'), prev = String(row[lc] || '');
+  sh.getRange(rowNum, col('статус') + 1).setValue(INV_ST.REVIEW);
+  sh.getRange(rowNum, lc + 1).setValue((prev ? prev + ' · ' : '') + '⚠️ сума ' + String(amt).slice(0, 40) + ' не схожа на гроші — на перевірці CFO ' + formatDate(new Date()));
+  var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId());
+  if (to) _invSend(to, '⚠️ <b>Заявка #' + _htmlEsc(id) + (loc ? ' — ' + _htmlEsc(loc) : '') + '</b>: сума ' + _htmlEsc(String(amt).slice(0, 40)) +
+    ' не схожа на гроші (понад 1 000 000 ₴ або не число). Не прийнято — статус «на перевірці». Правильна — invoicePatch сума, помилкова — «відхилено».');
+  return {held:true, id:id, amount:String(amt)};
+}
 // Відповідь у групі на питання бота «Сума X чи Y?» → нова сума заявки.
 function _invOnAmountAnswer(msg, chatId){
   var rep = msg.reply_to_message; if (!rep || !(rep.from && rep.from.is_bot)) return null;
@@ -6656,6 +6707,7 @@ function _invOnAmountAnswer(msg, chatId){
     var m = /(\d[\d  ]*(?:[.,]\d{1,2})?)/.exec(String(msg.text || '')), amt = m ? _invSplitNum(m[1]) : 0;
     if (!(amt > 0)) return {ok:true, kind:'amount-answer', ignored:'без числа'};
     if (String(v[r][H.indexOf('статус')]).trim() === INV_ST.PAID) return {ok:true, kind:'amount-answer', ignored:'оплачено'};
+    if (!_invAmountSane(amt)) return {ok:true, kind:'amount-answer', ignored:'сума не схожа на гроші'};   // v7.689
     sh.getRange(r + 1, H.indexOf('сума') + 1).setValue(amt);
     var lc = H.indexOf('лог') + 1, prev = String(sh.getRange(r + 1, lc).getValue() || '');
     sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'сума ' + amt + ' — відповідь у групі ' + _invAuthor(msg) + ' ' + formatDate(new Date()));
@@ -10964,7 +11016,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.688', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.689', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16253,9 +16305,9 @@ function _dashSnapshotDue(){
 }
 // v7.645: квота — повний знімок раз на ніч (перший тік ≥ 05:00); вдень — лише коли дашборд відкривали за 3 год
 //   і частина змінилась (версії кешу) не частіше 1 разу на 2 год, або знімок от-от вийде з кешу (TTL 6 год).
-var DSNAP_DAY_MIN_AGE_S = 10800, DSNAP_DAY_MAX_AGE_S = 19800;   // v7.650: мін. 3 год (було 2)
+var DSNAP_DAY_MIN_AGE_S = 18000, DSNAP_DAY_MAX_AGE_S = 19800;   // v7.650: мін. 3 год (було 2); v7.689: мін. 5 год і лише при змінах
 function _dsDayStale(meta, sig, nowMs){ if (!meta) return true; var age = nowMs - (Number(meta.at) || 0);
-  return !(age < DSNAP_DAY_MAX_AGE_S * 1000) || (meta.sig !== sig && !(age < DSNAP_DAY_MIN_AGE_S * 1000)); }
+  return meta.sig !== sig && !(age < DSNAP_DAY_MIN_AGE_S * 1000); }   // v7.689: без змін не перебудовуємо — застарілий знімок добудує getDashboard на запит (не тригер)
 function _dashSnapshotTick__impl(){
   var now = new Date(), h = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   if (h < 5 || h >= 21) return;
@@ -52857,7 +52909,7 @@ function _notesMarkDirty(keys){
 }
 // Тригер: черга + раз на добу (після 03:00 за Києвом) повний прохід поточного й попереднього місяця.
 // v7.568: без власного тригера — раз на 10 хв із tgSlaCheck (5 хв), бюджет 2 хв.
-var NOTES_TICK_EVERY_MS = 2 * 60 * 60 * 1000;   // v7.650
+var NOTES_TICK_EVERY_MS = 4 * 60 * 60 * 1000;   // v7.650; v7.689 — раз на 4 год (квота), лише коли є зміни
 var NOTES_DAILY_FULL = false;   // v7.645: був щоденний повний прохід (≈48 хв/добу) — тепер лише зміни (оплати, допи, бюджети, OPEX, ЗП)
 function _notesTickPiggy(){
   var P = PropertiesService.getScriptProperties(), last = Number(P.getProperty('NOTES_LAST_TICK')) || 0;

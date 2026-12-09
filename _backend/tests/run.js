@@ -1763,8 +1763,8 @@ if (src.indexOf('\nfunction _cardsFromPayPlan(') >= 0){
 if (src.indexOf('\nfunction _invTickDue(') >= 0){
   const Q = new Function(/\nvar INV_TICK_IDLE_MS[^\n]*/.exec(src)[0] + '\n' + (/\nvar DSNAP_MIN_AGE_S[^\n]*/.exec(src) || [''])[0] + '\n' + fn('_invTickDue') + '\n' + fn('_dsStale') + ';return {_invTickDue, _dsStale};')();
   const now = 1e12;
-  check('квота: черга рахунків за подією', 'повний прохід — є нове (вебхук) або минуло 2 год (v7.645); інакше тік порожній',
-    {dirty: Q._invTickDue('1', now - 60000, now), idle: Q._invTickDue(null, now - 60 * 60000, now), late: Q._invTickDue(null, now - 121 * 60000, now), first: Q._invTickDue(null, null, now)},
+  check('квота: черга рахунків за подією', 'повний прохід — є нове (вебхук) або минуло 6 год (v7.689; було 2); інакше тік порожній',
+    {dirty: Q._invTickDue('1', now - 60000, now), idle: Q._invTickDue(null, now - 121 * 60000, now), late: Q._invTickDue(null, now - 361 * 60000, now), first: Q._invTickDue(null, null, now)},
     {dirty: true, idle: false, late: true, first: true});
   check('квота: знімки дашборда', 'частина перебудовується, коли знімок застарів, або коли змінились дані — але не частіше 1 разу на годину (v7.616)',
     {same: Q._dsStale({sig: '1,2', at: now - 600000}, '1,2', 10800, now), changed10m: Q._dsStale({sig: '1,2', at: now - 600000}, '1,3', 10800, now), changed2h: Q._dsStale({sig: '1,2', at: now - 7200000}, '1,3', 10800, now),
@@ -2227,9 +2227,9 @@ if (src.indexOf('\nfunction _bankSweepSig(') >= 0){
   check('квота: бюджети лише при змінах', 'ті самі заявки — той самий відбиток (пропуск без OPEX); стаття змінилась — новий; заявка не підключеної групи — без впливу',
     {same: s1 === s2, changed: s1 !== Q._bankSweepSig(v3, H, g, since), other: s1 === Q._bankSweepSig(v4, H, g, since)}, {same: true, changed: true, other: true});
   const now = 1e12;
-  check('квота: знімок дашборда вдень', 'дані не змінились і знімок свіжий — ні; змінились, але < 3 год — ні; змінились ≥ 3 год — так; знімок ≥ 5,5 год — так',
-    {a: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'x', now), b: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'y', now), c: Q._dsDayStale({sig: 'x', at: now - 11000e3}, 'y', now), d: Q._dsDayStale({sig: 'x', at: now - 20000e3}, 'x', now), e: Q._dsDayStale(null, 'x', now)},
-    {a: false, b: false, c: true, d: true, e: true});
+  check('квота: знімок дашборда вдень', 'v7.689: без змін — ні (навіть старий); змінились < 5 год — ні; змінились ≥ 5 год — так; знімка немає — так',
+    {a: Q._dsDayStale({sig: 'x', at: now - 3600e3}, 'x', now), b: Q._dsDayStale({sig: 'x', at: now - 11000e3}, 'y', now), c: Q._dsDayStale({sig: 'x', at: now - 18100e3}, 'y', now), d: Q._dsDayStale({sig: 'x', at: now - 20000e3}, 'x', now), e: Q._dsDayStale(null, 'x', now)},
+    {a: false, b: false, c: true, d: false, e: true});
   const o = {invoiceQueueTick: {ms: 40 * 60000}, '·inv: бюджети': {ms: 30 * 60000}, notesTick: {ms: 35 * 60000}};
   check('квота: контроль 70 хв', 'розбивка «·…» у суму не йде; 75 хв > 70 — текст з тригерами',
     {tot: Q._quotaTotalMin(o), txt: /75 хв з 90/.test(Q._quotaWarnText(o, '2026-12-03')) && !/inv: бюджети/.test(Q._quotaWarnText(o, '2026-12-03'))}, {tot: 75, txt: true});
@@ -2295,6 +2295,20 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
   const C = FD._finParseCF([[], [], h3, h4, inR, cum, ['Остаток ДС на начало', 500]]);
   check('фін. дашборд: CF 2021 (рос.)', 'вересень–грудень 2020 пропускаються; колонка «Факт» поруч із назвою місяця; рос. мітки',
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
+}
+
+// ── v7.689: квота + сума заявки ──
+if (src.indexOf('\nfunction _invAmountSane(') >= 0){
+  const H = new Function('var INV_AMOUNT_MAX = 1000000, INV_BUDGET_GAP_MS = 3600000, DSNAP_DAY_MIN_AGE_S = 18000, DSNAP_DAY_MAX_AGE_S = 19800;\n' +
+    ['_invAmountSane','_invBudgetDue','_dsDayStale'].map(fn).join('\n') + '\nreturn {_invAmountSane,_invBudgetDue,_dsDayStale};')();
+  check('Рахунки v7.689: сума схожа на гроші', '8,07e+26, понад 1 млн, NaN, 3 знаки — ні; 1 000 000 і 15,10 — так; порожня — не перевіряється',
+    [8.070201000000518e+26, 1000000.01, 'abc', 12.345, 0, -5, 1000000, 15.1, 2617.2, ''].map(H._invAmountSane),
+    [false, false, false, false, false, false, true, true, true, true]);
+  check('Квота v7.689: бюджети не частіше 1/год', 'через 30 хв — ні, через 61 хв — так, вперше — так',
+    [H._invBudgetDue(1000, 1000 + 30 * 60000), H._invBudgetDue(1000, 1000 + 61 * 60000), H._invBudgetDue(null, 5)], [false, true, true]);
+  check('Квота v7.689: знімок дашборда вдень', 'без змін — не перебудовується навіть старий; зі змінами — лише після 5 год',
+    [H._dsDayStale({sig:'a', at:0}, 'a', 6 * 3600000), H._dsDayStale({sig:'a', at:0}, 'b', 4 * 3600000), H._dsDayStale({sig:'a', at:0}, 'b', 5.1 * 3600000), H._dsDayStale(null, 'a', 1)],
+    [false, false, true, true]);
 }
 
 // ── v7.686: рядок Salary = одна людина ──
