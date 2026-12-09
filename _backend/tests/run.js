@@ -2299,8 +2299,8 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
 
 // ── v7.686: рядок Salary = одна людина ──
 if (src.indexOf('\nfunction _salAuditRows(') >= 0){
-  const H = new Function(['_lat2cyr','_colLetter'].map(fn).join('\n') + '\n' + ['_salFiredMark','_salFiredBlocks','_salDmy','_salNmTok','_salRowCards','_salCovers','_salBestCard','_salStartMonth','_salLogYear','_salAuditRows','_salNewRowCells','_salInherited','_salNotWorked','_salOwnCarry'].map(fn).join('\n') +
-    '\nreturn {_salFiredBlocks,_salAuditRows,_salStartMonth,_salNewRowCells,_salLogYear,_salInherited,_salNotWorked,_salOwnCarry};')();
+  const H = new Function(['_lat2cyr','_colLetter'].map(fn).join('\n') + '\n' + ['_salFiredMark','_salFiredBlocks','_salDmy','_salNmTok','_salRowCards','_salCovers','_salBestCard','_salStartMonth','_salLogYear','_salAuditRows','_salNewRowCells','_salNotWorked'].map(fn).join('\n') +
+    '\nreturn {_salFiredBlocks,_salAuditRows,_salStartMonth,_salNewRowCells,_salLogYear,_salNotWorked};')();
   const ms = (f) => Array.from({length:12}, (_, i) => ({month:i + 1, fact:f[i] || 0, budget:0}));
   const cards = [{last:'Тестова', first:'Анна', stat:'звільнена', wday:'01.01.2026', fired:'23.10.2026'},
                  {last:'Нова', first:'Ольга', stat:'працює', wday:'03.11.2026'}];
@@ -2312,17 +2312,9 @@ if (src.indexOf('\nfunction _salAuditRows(') >= 0){
     {r19: (a.byRow[19] || []).map(x => x.kind).sort(), fx: (a.byRow[19] || []).filter(x => x.kind === 'foreign-pay').map(x => [x.month, x.amount])[0], r20: !!a.byRow[20], start: H._salStartMonth(a.cardOf[19], 2026)},
     {r19: ['foreign-pay', 'not-working'], fx: [9, 40], r20: false, start: 11});
   const mm = (b, f) => b.map((x, i) => ({month:i + 1, budget:x, fact:f[i]}));
-  check('Salary v7.686: успадкований залишок', 'ланцюжок без обнулень → залишок до початку віднімається; обнулення CFO → 0',
-    {cont: H._salInherited({10:-13216, 11:-13216}, mm([0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0]), 11, 11),
-     reset: H._salInherited({3:-5249, 4:-9023, 9:0}, mm([0,0,0,13600,13600,0,0,0,0,0,0,0],[0,0,0,17374,13600,0,0,0,0,0,0,0]), 4, 9)},
-    {cont: -13216, reset: 0});
   check('Salary v7.687: стать у примітці', 'жіночі імена на -а/-я, чоловічі винятки (Микола, Ілля)',
     ['Олена', 'Наталія', 'Сергій', 'Микола', 'Ілля', 'Борис'].map(H._salNotWorked),
     ['не працювала', 'не працювала', 'не працював', 'не працював', 'не працював', 'не працював']);
-  check('Salary v7.687: залишок без чужих сум', 'з місяця початку; чужа сума місяця не рахується як виплата людині',
-    {own: H._salOwnCarry(mm([0,0,0,0,0,0,10000,10000,10000,10000,10000,10000],[0,0,0,0,0,0,14410,10000,9000,10000,0,0]), 7, 12, [{month:7, amount:4410}]),
-     before: H._salOwnCarry(mm([5,5,5,5,5,5,10,10,10,10,10,10],[9,9,9,9,9,9,10,10,10,10,10,10]), 7, 12, [{month:3, amount:9}])},
-    {own: 11000, before: 0});
   check('Salary v7.686: звільнення', 'після місяця розрахунку (звільнення + 1) нові суми не пишуться; грудень у січні — попередній рік',
     {nov: H._salFiredBlocks('Помічник Т (звільнено 23.10.2026)', 2026, 11), dec: H._salFiredBlocks('Помічник Т (звільнено 23.10.2026)', 2026, 12),
      plain: H._salFiredBlocks('Помічник Т', 2026, 12), ly: H._salLogYear('04.01.2027', 12)},

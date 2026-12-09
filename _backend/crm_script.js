@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
-// v7.687: відомість на готівку не блокує рядки з чужими виплатами — рахує для людини з назви рядка, залишок з її початку роботи без чужих сум (_salOwnCarry); «не працювала/не працював» за імʼям
+// v7.688: відомість на готівку — знову як рахує таблиця Salary для всіх рядків (перерахунок від дати початку, блокування й пропуск звільнених прибрано)
+// v7.687: відомість на готівку не блокує рядки з чужими виплатами — рахує для людини з назви рядка, залишок з її початку роботи без чужих сум; «не працювала/не працював» за імʼям
 // v7.686: рядок Salary = одна людина — нова картка HR → свій рядок у блоці групи (діапазон підсумку, бюджет = ставка, ланцюжок з нуля); звільнення → «(звільнено ДД.ММ.РРРР)», нові суми не пишуться; salaryOwnerAudit → «Salary_Що_перевірити»; відомість на готівку не формує підозрілі рядки і рахує залишок лише з початку роботи людини; mergeEmployeeDuplicate {keepFields, sameMarksOk}
 // v7.685: «Перерахувати закритий місяць» (salaryRecalcClosed, CFO) — ЗП допів заново з поточними обʼєднаннями/поділами, лише клітинки експорту; Школа Кар'єрна пише лише в рядки «<заняття> (школа)» у Salary Кар'єрної
 // v7.684: v7.683 СКАСОВАНО (CFO 08.12) — ЗП допів «За заняття» знову група × дата з урахуванням обʼєднань і поділів (як «Аналітика»); dopSalaryAudit прибрано
@@ -10963,7 +10964,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.687', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.688', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -38542,30 +38543,11 @@ function _salBestCard(cards){
   });
   return a[0] || null;
 }
-// Успадкований залишок: залишок місяця перед початком роботи, якщо ланцюжок від нього до from не обнулювали
-// (кожна клітинка = попередня + бюджет − факт). Обнулення/правка CFO → 0 (довіряємо клітинці).
-function _salInherited(g, ms, startM, from){
-  if (!g || !g.hasOwnProperty(startM - 1)) return 0;
-  var b0 = Number(g[startM - 1]) || 0; if (!b0) return 0;
-  var prev = b0;
-  for (var k = startM; k <= from; k++){
-    var mk = ms[k - 1] || {}, exp = prev + (Number(mk.budget) || 0) - (Number(mk.fact) || 0);
-    if (g.hasOwnProperty(k)){ if (Math.abs(Number(g[k]) - exp) > 1) return 0; prev = Number(g[k]); } else prev = exp;
-  }
-  return b0;
-}
 // v7.687: «не працювала/не працював» — стать за імʼям з HR (статі в картці немає): -а/-я жіночі, крім чоловічих винятків
 function _salNotWorked(first){
   var f = String(first || '').trim().split(/\s+/)[0].toLowerCase();
   var male = {'микола':1, 'ілля':1, 'кузьма':1, 'лука':1, 'хома':1, 'сава':1, 'савва':1, 'фома':1, 'мина':1, 'никита':1, 'нікіта':1};
   return (/[ая]$/.test(f) && !male[f]) ? 'не працювала' : 'не працював';
-}
-// v7.687: власний залишок людини: Σ(бюджет − (факт − чужі суми)) з місяця початку по M−1 (клітинки залишку не беремо — там чужий ланцюжок)
-function _salOwnCarry(ms, startM, month, foreign){
-  var fx = {}; (foreign || []).forEach(function(x){ if (x.month) fx[x.month] = (fx[x.month] || 0) + (Number(x.amount) || 0); });
-  var b = 0;
-  for (var m = Math.max(startM, 1); m <= month - 1; m++){ var mm = ms[m - 1] || {}; b += (Number(mm.budget) || 0) - ((Number(mm.fact) || 0) - (fx[m] || 0)); }
-  return Math.round(b);
 }
 function _salStartMonth(card, year){
   var st = card ? _salDmy(card.wday || card.hired) : null;
@@ -38815,26 +38797,16 @@ function cashPayoutSheet(body){
       } catch(_b){}
     }
     var SKIP = {section_header:true, group_header:true, subtotal:true};
-    var out = [], blocked = [];
-    // v7.686: перевірка власника рядка (назва ≠ кому записані виплати / суми до початку роботи) → рядок не у відомості
-    var aud = null; try { aud = _salaryOwnerAudit(loc, year, sd); } catch(_au){ aud = null; }
+    var out = [];   // v7.688: суми — як рахує сама таблиця Salary (без перерахунку від дати початку, без блокування); «Salary_Що_перевірити» — лише список
     (sd.rows || []).forEach(function(r){
       if (r._section !== 'main') return;                        // лише основний штат
       if (!r._category || SKIP[r._category]) return;             // не заголовки/підсумки
-      // v7.687: рядок із чужими виплатами НЕ блокується — відомість для людини з назви рядка, залишок лише з її початку роботи, чужі суми не враховуються
-      var _fp = aud ? (aud.byRow[r.row] || []).filter(function(x){ return x.kind === 'foreign-pay'; }) : [];
-      if (_salFiredBlocks(r.name, year, month)) return;          // v7.686: звільнена — після розрахунку не видаємо
       var ms = r.months || [], cur = ms[month - 1] || {};
       var bud = Math.round(Number(cur.budget) || 0), paid = Math.round(Number(cur.fact) || 0);
       // залишок M−1: останній місяць ≤ M−1 із числом у колонці залишку, далі докочуємо бюджет − факт
       var g = balGrid[r.row] || {}, from = 0, prevBal = 0;
       for (var bm = month - 1; bm >= 1; bm--) if (g.hasOwnProperty(bm)){ from = bm; prevBal = g[bm]; break; }
       if (!from) from = 1;                                       // ланцюжок із лютого: січень не входить
-      // v7.686: залишок — лише за місяці роботи ЦІЄЇ людини (картка HR: дата початку). Раніше — уся історія рядка.
-      var startM = aud ? _salStartMonth(aud.cardOf[r.row], year) : 1;
-      if (_fp.length){ prevBal = _salOwnCarry(ms, startM, month, _fp); from = month - 1; }
-      else if (startM > from){ from = startM - 1; prevBal = 0; }
-      else if (startM > 1) prevBal -= _salInherited(g, ms, startM, from);   // ланцюжок без обнулень від чужої історії — мінус успадковане
       for (var fm = from + 1; fm <= month - 1; fm++) prevBal += (Number((ms[fm - 1] || {}).budget) || 0) - (Number((ms[fm - 1] || {}).fact) || 0);
       prevBal = Math.round(prevBal);
       var cash = bud - paid + prevBal;
@@ -38863,7 +38835,7 @@ function cashPayoutSheet(body){
     var blob = Utilities.newBlob(html, 'text/html', filename).getAs('application/pdf');
     blob.setName(filename);
     return {ok:true, pdfBase64:Utilities.base64Encode(blob.getBytes()), filename:filename,
-            loc:loc, month:month, year:year, parts:parts, count:rows.length, total:total, rows:rows, blocked:blocked};
+            loc:loc, month:month, year:year, parts:parts, count:rows.length, total:total, rows:rows};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 
