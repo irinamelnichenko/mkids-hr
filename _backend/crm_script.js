@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.696: tgInvoiceCbTest — тестова кнопка в групу «Банк» (send/check/clean), перевірка, що натискання доходять до бота
 // v7.695: «Онлайн» (школи) — реєстр CONFIG «Онлайн_навчання» + журнал; у місяці онлайну до сплати = онлайн-сума (+ залишок у бюджеті понад договір) для «Боржників», рахунків і ліміту автовнесення; Payment/договір без змін; onlineCandidates (CFO). Бот рахунків: кнопки статті (inline), «Зарплата» → ЗП (Salary), «Не рахунок»; сума-дата (30,11) не приймається — «Яка сума?» з кнопкою; розбір «Разом:\r\n 4 860,0»; tgInvoiceAllowCallbacks
 // v7.694: bankHrGroupsSend — директорам у тему Salary групи «Банк»: у картках HR вихователів точна назва групи з номером, як у системі, і вихователь для груп без нього (dryRun)
 // v7.693: «🕘 Розклад дня» — сітка групи пн–пт × 8:00–19:00 по 30 хв (аркуші «Розклад_дня», журнал «Розклад_дня_Журнал», коди груп «Розклад_дня_Коди»); GET getDaySchedule, POST daySchedSave (копія з іншої групи — copyFrom), daySchedCode; доступ на сервері: CFO усі, директор свої локації, вихователь лише своя група; Payment/Salary/розклад гуртків не чіпає
@@ -3461,6 +3462,30 @@ function tgInvoiceAllowCallbacks(body){
   var p = {url:url, allowed_updates:['message','edited_message','callback_query'], drop_pending_updates:false}; if (secret) p.secret_token = secret;
   var r = _invApi('setWebhook', p), after = _invApi('getWebhookInfo', {});
   return {ok:!!(r && r.ok), telegram:r && r.description, allowed:after && after.result && after.result.allowed_updates, pending:after && after.result && after.result.pending_update_count};
+}
+
+// v7.696: POST {action:'tgInvoiceCbTest', actorId, loc, mode:'send'|'check'|'clean', nonce?} (CFO) — перевірка, що натискання кнопок
+//   доходять до бота: send — тестове повідомлення з кнопкою в групу «Банк — loc» (без журналу груп), check — чи натиснули, clean — видалити.
+function tgInvoiceCbTest(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var P = PropertiesService.getScriptProperties(), mode = String(body.mode || 'check'), loc = String(body.loc || '').trim();
+  if (mode === 'send'){
+    var to = _bankChatFor(_bankGroups(), loc, _invChatId(), _invProp('INVOICE_CFO_CHAT_ID')); if (!to) return {ok:false, error:'група «Банк — ' + loc + '» не підключена'};
+    var nonce = String(Date.now()).slice(-9);
+    var r = _bankPost(loc, to, '🧪 Перевірка кнопок бота (тест CFO). Натисніть кнопку нижче — повідомлення потім буде прибрано.', 'opex', 0,
+                      {reply_markup:{inline_keyboard:[[{text:'🧪 Натиснути', callback_data:'ping|' + nonce}]]}});
+    if (!(r && r.ok)) return {ok:false, error:(r && r.description) || 'не надіслано'};
+    P.setProperty('cbping_' + nonce, JSON.stringify({pressed:false, chat:String(r.chat || to), mid:r.result.message_id, sent:new Date().toISOString()}));
+    return {ok:true, nonce:nonce, chat:String(r.chat || to), message_id:r.result.message_id};
+  }
+  var k = 'cbping_' + String(body.nonce || ''), st = null; try { st = JSON.parse(P.getProperty(k) || 'null'); } catch(_j){}
+  if (!st) return {ok:false, error:'тест ' + body.nonce + ' не знайдено'};
+  if (mode === 'clean'){
+    var d = _invApi('deleteMessage', {chat_id:st.chat, message_id:st.mid}); P.deleteProperty(k);
+    return {ok:true, deleted:!!(d && d.ok), telegram:d && d.description, pressed:!!st.pressed};
+  }
+  return {ok:true, pressed:!!st.pressed, who:st.who || '', at:st.at || ''};
 }
 
 // ── ЕТАП 1: тихий прийом ────────────────────────────────────────────────────
@@ -7217,6 +7242,13 @@ function _invOnCallback(cq){
   var ack = function(t){ try { _invApi('answerCallbackQuery', {callback_query_id:cq.id, text:t || '✅'}); } catch(_a){} };
   var who = [cq.from && cq.from.first_name, cq.from && cq.from.last_name].filter(Boolean).join(' ') || (cq.from && cq.from.username) || '';
   var parts = data.split('|'), id = parts[1] || '';
+  if (parts[0] === 'ping'){   // v7.696: перевірка кнопок (tgInvoiceCbTest) — без заявки, нічого не пише в таблиці
+    var P = PropertiesService.getScriptProperties(), k = 'cbping_' + id;
+    if (!P.getProperty(k)){ ack('Тест уже прибрано'); return {ok:true, ignored:'ping-old'}; }
+    P.setProperty(k, JSON.stringify({pressed:true, who:who, at:new Date().toISOString(), chat:chatId, mid:msg.message_id}));
+    try { _invApi('editMessageText', {chat_id:chatId, message_id:msg.message_id, parse_mode:'HTML', text:'🧪 Перевірка кнопок: ✅ натискання дійшло' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '. Повідомлення буде прибрано.'}); } catch(_e){}
+    ack('✅ Дійшло'); return {ok:true, kind:'ping', id:id};
+  }
   var inv = _invRowById(id); if (!inv){ ack('Заявку не знайдено'); return {ok:true, ignored:'cb-no-invoice'}; }
   var bankLoc = _bankLocOfChat(_bankGroups(), chatId), own = chatId === String(_invChatId() || '') || String(inv.chat) === chatId;
   if (!bankLoc && !own){ ack('Не ця група'); return {ok:true, ignored:'cb-chat'}; }
@@ -11264,7 +11296,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.695', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.696', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11702,6 +11734,7 @@ function doPost(e) {
     else if (body.action === 'tgAdminSetup')              result = tgAdminSetup(body || {});   // ЕТАП 1 бот лідів: chat_id+секрет+лист
     else if (body.action === 'tgSetWebhook')              result = tgSetWebhook(body || {});   // ЕТАП 2 бот лідів: реєстрація вебхука
     else if (body.action === 'tgInvoiceSetup')            result = tgInvoiceSetup(body || {});      // v7.312 бот рахунків: chat_id+секрет+лист
+    else if (body.action === 'tgInvoiceCbTest')           result = tgInvoiceCbTest(body || {});           // v7.696 перевірка натискань
     else if (body.action === 'tgInvoiceAllowCallbacks')   result = tgInvoiceAllowCallbacks(body || {});   // v7.695 кнопки бота рахунків
     else if (body.action === 'tgInvoiceSetWebhook')       result = tgInvoiceSetWebhook(body || {});  // v7.312 бот рахунків: реєстрація вебхука
     else if (body.action === 'processInvoiceQueue')       result = processInvoiceQueue(body || {});  // v7.316 розпізнавання рахунків (dryRun за замовч. false)
