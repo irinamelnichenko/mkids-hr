@@ -5533,8 +5533,8 @@ function _bankCfgRow(loc){
 function _bankYM(now){ return Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM'); }
 
 // ── дані однієї локації ──
-function _bankOpexCats(loc, m){
-  var ls = _opexLocSheet(loc); if (!ls) return [];
+function _bankOpexCats(loc, m, y){
+  var ls = _opexLocSheet(loc, Number(y) || _kyivYear()); if (!ls) return [];   // v7.690: «Ліміти» і ⚠️ «понад бюджет» — OPEX поточного року
   var sh = ls.sheet, V = sh.getRange(1, 1, Math.max(sh.getLastRow(), 30), 37).getValues();
   return _opexEditableRows(V).filter(function(r){ return r.kind === 'budget'; }).map(function(r){
     return {name:r.name, budget:_opexNum(V[r.row - 1][_opexBudgetCol(m) - 1]), spent:_opexNum(V[r.row - 1][(m - 1) * 3 + 1])}; });
@@ -5659,7 +5659,7 @@ function _bankSuspectNotify(loc, items){
 }
 // v7.606: діти (бюджет / факт місяця M, переплата попередніх місяців) і «Факт вступ» по місяцях — з рядків «Оплати-Рік» або
 //   _aggYearLocRows (однаковий формат). Спільне для боржників груп «Банк» і рахунків батькам — одна логіка.
-function _bankKidsFromRows(rows, M, Y){
+function _bankKidsFromRows(rows, M, Y, prevRows){
   var by = {}, facts = {}, cu = {};
   // v7.648: місяці, закриті CFO (≤ закритого, рік Y), — їхня переплата/борг уже в бюджеті наступного, «переплату попередніх місяців» не рахуємо
   var upTo = function(l){ if (typeof _cfoClosedUpTo !== 'function') return 0; if (!cu.hasOwnProperty(l)) cu[l] = _cfoClosedUpTo(l, Number(Y) || PAY_BASE_YEAR); return cu[l]; };
@@ -5677,12 +5677,27 @@ function _bankKidsFromRows(rows, M, Y){
     var f = facts[k] || (facts[k] = {name:name, months:[0,0,0,0,0,0,0,0,0,0,0,0]});
     for (var m = 1; m <= 12; m++) f.months[m - 1] += toNum(row[6 + (m - 1) * 6 + 2]);
   });
+  // v7.690: новий рік — залишок / переплата ГРУДНЯ минулого року (файл минулого року), поки CFO не закрила грудень; лише діти бюджету нового року
+  var cuP = {}, upToP = function(l){ if (typeof _cfoClosedUpTo !== 'function') return 0; if (!cuP.hasOwnProperty(l)) cuP[l] = _cfoClosedUpTo(l, (Number(Y) || PAY_BASE_YEAR) - 1); return cuP[l]; };
+  (prevRows || []).forEach(function(row){
+    var name = String(row[5] || '').trim(); if (!name || /^\(без імені/i.test(name) || row[row.length - 1] === 'так') return;
+    var x = by[_dopAnKid(name)]; if (!x || upToP(String(row[0] || '').trim()) >= 12) return;
+    var pb = 6 + 11 * 6, dn0 = toNum(row[pb]) - toNum(row[pb + 3]), dd0 = toNum(row[pb + 1]) - toNum(row[pb + 4]);
+    x.overN += dn0; x.overD += dd0;
+    if (dn0 >= BANK_DEBT_MIN) x.overMonths.n.push('грудень ' + ((Number(Y) || PAY_BASE_YEAR) - 1) + ' +' + _bankMoney(dn0));
+    if (dd0 >= BANK_DEBT_MIN) x.overMonths.d.push('грудень ' + ((Number(Y) || PAY_BASE_YEAR) - 1) + ' +' + _bankMoney(dd0));
+  });
   return {by:by, facts:facts};
 }
 function _bankDebtData(loc, now){
   var cfg = _bankCfgRow(loc); if (!cfg) return {kids:[], facts:{}, cards:[]};
   var Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
-  var rows = _aggYearLocRows(cfg, now, formatDate(now)), KF = _bankKidsFromRows(rows, M, Y), by = KF.by, facts = KF.facts;   // v7.606: спільне з рахунками
+  var cfgY = _payCfgRowYear(cfg, Y); if (!cfgY) return {kids:[], facts:{}, cards:[], Y:Y, M:M};   // v7.690: Payment року (закрита локація — порожньо)
+  var prevRows = null;   // v7.690: грудень минулого року — залишок / переплата, поки CFO його не закрила
+  if (Y > PAY_BASE_YEAR && !(typeof _cfoClosedUpTo === 'function' && _cfoClosedUpTo(loc, Y - 1) >= 12)){
+    var cfgP = _payCfgRowYear(cfg, Y - 1); if (cfgP) try { prevRows = _aggYearLocRows(cfgP, now, formatDate(now)); } catch(_pe){ Logger.log('[bank] грудень %s: %s', Y - 1, _pe && _pe.message); }
+  }
+  var rows = _aggYearLocRows(cfgY, now, formatDate(now)), KF = _bankKidsFromRows(rows, M, Y, prevRows), by = KF.by, facts = KF.facts;   // v7.606: спільне з рахунками
   var pm = _prevYM(Y, M);
   var inv = getInvoiceListData({loc:loc, payMonth:M, payYear:Y, extMonth:pm.m, extYear:pm.y});
   ((inv && inv.children) || []).forEach(function(ch){ var x = by[_dopAnKid(ch.payName || ch.name)]; if (x){ x.net = ch.studyNet; x.marks = Number(ch.extrasBreakdownSum) || 0; } });
@@ -5767,7 +5782,7 @@ function _bankDaily__impl(opts){
       var cats = null, _test = _bankMode(loc) === 'test';   // v7.558: тестовий режим — OPEX і Фонд ЗП так, перевищення ні
       var isMon = Utilities.formatDate(now, 'Europe/Kiev', 'u') === '1' || (_test && today === BANK_TEST_WEEKLY_EXTRA);
       if (want('opex') && (opts.force || (isMon && st.opexSent !== today))){
-        cats = cats || _bankOpexCats(loc, M);
+        cats = cats || _bankOpexCats(loc, M, Y);
         var q = _bankQueue(loc, cats, '', now);   // v7.627: лише рахунки поточного місяця; підозрілі — CFO особисто
         if (!opts.dryRun) _bankSuspectNotify(loc, q.suspect);
         var t3 = _bankOpexTexts(_bankLocTitle(loc), mName, _bankOpexCalc(cats, q.sum), dayLabel, day / new Date(Y, M, 0).getDate() * 100);   // v7.546
@@ -5776,7 +5791,7 @@ function _bankDaily__impl(opts){
         if (!opts.dryRun){ t3.forEach(function(t){ if (_bankSend(loc, t, 'opex').ok) r.sent++; }); st.opexSent = today; }
       }
       if (want('over') && !(_test && !opts.dryRun)){
-        cats = cats || _bankOpexCats(loc, M);
+        cats = cats || _bankOpexCats(loc, M, Y);
         var ov = _bankOverNew(cats, opts.dryRun ? {} : (st.over || {}), ym);
         var t4 = _bankOverTexts(_bankLocTitle(loc), mName, ov.items);
         r.texts.over = t4;
@@ -5784,7 +5799,7 @@ function _bankDaily__impl(opts){
       }
       // 💼 Фонд ЗП — щопонеділка (v7.548), лише розділи, без сум окремих співробітників
       if (want('salary') && (opts.force || (isMon && st.salarySent !== today))){
-        var SD = _bankSalaryData(loc, M);
+        var SD = _bankSalaryData(loc, M, Y);
         var _pv = null;   // v7.664: минулий місяць — виплати з виписок
         if (SD && M > 1) _pv = {name:String(MONTHS_CAL[M - 2] || '')};   // v7.665: виплачено — факт Salary; банк — лише контроль у bankSalaryPreview
         var t5 = SD ? _bankSalaryTexts(_bankLocTitle(loc), mName, SD, dayLabel, _pv) : [];
@@ -6302,21 +6317,33 @@ function _bankSalaryTexts(loc, monthName, S, dayLabel, prev){
   return _bankChunks(head, lines, rows.length ? '\n<b>Разом: залишок ' + _bankInt(T.plan - T.paid) + ' ₴</b>' : '', '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 // ── з Google / Telegram ──
-function _bankSalaryData(loc, M){
-  var reg = _salaryGetRegistry(); if (!reg.ok) return null;
-  var e = reg.rows.filter(function(x){ return x.loc === loc; })[0]; if (!e) return null;
+function _bankSalaryData(loc, M, Y){
+  Y = Number(Y) || _kyivYear();   // v7.690: поточний місяць — Salary року; січень — минулий (грудень) з Salary минулого року
+  var es = _salaryEntryFor(loc, Y); if (!es.ok) return null;
+  var e = es.entry;
   var g = _salaryReadGrids([e], 'old').grids[loc]; if (!g) return null;
-  var fi = (M - 1) * 3 + 1, bi = fi + 1, rows = [], pbi = M > 1 ? (M - 2) * 3 + 2 : -1;   // v7.664: бюджет минулого місяця (січень — немає)
+  var fi = (M - 1) * 3 + 1, bi = fi + 1, rows = [], pbi = M > 1 ? (M - 2) * 3 + 2 : -1;   // v7.664: бюджет минулого місяця
+  var pg = null;
+  if (M === 1){ var ep = _salaryEntryFor(loc, Y - 1); if (ep.ok){ try { pg = _salaryReadGrids([ep.entry], 'old').grids[loc]; } catch(_pg){} } }
   for (var rn = 4; rn <= g.data.length; rn++){
     var a = g.data[rn - 1] || [], yf = 0, yb = 0;
     for (var m = 1; m <= 12; m++){ var f0 = (m - 1) * 3 + 1; if (f0 < g.width) yf += _opexNum(a[f0]); if (f0 + 1 < g.width) yb += _opexNum(a[f0 + 1]); }
     rows.push({row:rn, name:String(a[0] || '').trim(), fact:yf, budget:yb, mf:fi < g.width ? _opexNum(a[fi]) : 0, mb:bi < g.width ? _opexNum(a[bi]) : 0,
                pmb:pbi > 0 && pbi < g.width ? _opexNum(a[pbi]) : 0, pmf:pbi > 1 && pbi - 1 < g.width ? _opexNum(a[pbi - 1]) : 0});
   }
+  if (pg){   // v7.690: грудень минулого року — окремими рядками (нараховано / виплачено), поточні суми 0
+    var dbi = 11 * 3 + 2;
+    for (var pr = 4; pr <= pg.data.length; pr++){
+      var pa = pg.data[pr - 1] || [], pmb = dbi < pg.width ? _opexNum(pa[dbi]) : 0, pmf = dbi - 1 < pg.width ? _opexNum(pa[dbi - 1]) : 0;
+      rows.push({row:-pr, name:String(pa[0] || '').trim(), fact:0, budget:0, mf:0, mb:0, pmb:pmb, pmf:pmf, prevYear:true});
+    }
+  }
   var ctx = _salarySubContext(loc), keep = null;
   if (ctx){
-    var set = _salaryBlockRowSet(_classifyAllSalaryRows(rows.filter(function(r){ return !_salaryIsSkippedRow(r.name); })), ctx.exclude);
-    keep = function(n){ return ctx.mine ? !!set[n] : !set[n]; };
+    var set = _salaryBlockRowSet(_classifyAllSalaryRows(rows.filter(function(r){ return !r.prevYear && !_salaryIsSkippedRow(r.name); })), ctx.exclude);
+    var setP = null;
+    if (pg){ setP = _salaryBlockRowSet(_classifyAllSalaryRows(rows.filter(function(r){ return r.prevYear && !_salaryIsSkippedRow(r.name); }).map(function(r){ var c = {}; for (var f in r) c[f] = r[f]; c.row = -r.row; return c; })), ctx.exclude); }
+    keep = function(n){ if (n < 0){ var hp = !!(setP && setP[-n]); return ctx.mine ? hp : !hp; } return ctx.mine ? !!set[n] : !set[n]; };
   }
   return _bankSalaryCalc(rows, keep);
 }
@@ -6486,7 +6513,8 @@ function bankDebtDiag(p){
   var now = new Date(), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M')), today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   var want = String(p.names || '').split(',').map(function(x){ return _bankWords(x).join(' '); }).filter(Boolean);
   var hit = function(n){ if (!want.length) return true; var w = ' ' + _bankWords(n).join(' ') + ' '; return want.some(function(q){ return w.indexOf(' ' + q.split(' ')[0] + ' ') >= 0 && (q.split(' ').length < 2 || w.indexOf(' ' + q.split(' ')[1]) >= 0); }); };
-  var rows = _aggYearLocRows(cfg, now, formatDate(now)), pay = [];
+  var _cfgY = _payCfgRowYear(cfg, _kyivYear(now)) || cfg;   // v7.690
+  var rows = _aggYearLocRows(_cfgY, now, formatDate(now)), pay = [];
   rows.forEach(function(r){
     var nm = String(r[5] || '').trim(); if (!nm || !hit(nm)) return;
     var mm = [];
@@ -11016,7 +11044,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.689', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.690', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11116,7 +11144,7 @@ function doGet(e) {
     else if (action === 'getSalaryExtrasRows')       result = getSalaryExtrasRows({loc:e.parameter.loc||''});     // v7.85+ рядки Salary extras для випадайки
     else if (action === 'getCategoryAnalytics')      result = getCategoryAnalytics(e.parameter.year || '', e.parameter.month || '');
     else if (action === 'getSalaryData')             result = getSalaryData(e.parameter.loc || '', e.parameter.year || '');
-    else if (action === 'salaryReconcileRows')       result = salaryReconcileRows(e.parameter.loc || '');
+    else if (action === 'salaryReconcileRows')       result = salaryReconcileRows(e.parameter.loc || '', e.parameter.year || '');
     else if (action === 'getSalaryOverview')         result = getSalaryOverview(e.parameter.year || '', String(e.parameter.nocache || '') === '1');   // v7.293 кеш 5 хв
     else if (action === 'diagSalaryOverviewCompare') result = diagSalaryOverviewCompare(e.parameter.year || '');   // v7.331 звірка старий/новий
     else if (action === 'getOverviewAnalytics')      result = getOverviewAnalytics(e.parameter.year || '', e.parameter.month || '');
@@ -11180,6 +11208,7 @@ function doGet(e) {
     else if (action === 'getAuditExports')             result = getAuditExports(e.parameter || {});   // v7.610 звірка експортів (лише читання)
     else if (action === 'getInvoicePrecheck')          result = getInvoicePrecheck(e.parameter || {});   // v7.530 перевірка перед розсилкою (читання)
     else if (action === 'diagSpreadsheet')            result = diagSpreadsheet(e.parameter || {});      // v7.362 перевірка файлу нової локації (лише читання)
+    else if (action === 'diag2027Routing')            result = diag2027Routing(e.parameter || {});      // v7.690 сухий прогін маршрутів року (лише читання)
     else if (action === 'getPaymentRowsWithoutCards') result = getPaymentRowsWithoutCards(e.parameter || {});   // v7.357 рядки Payment без картки
     else if (action === 'getLocRequisites')            result = getLocRequisites(e.parameter || {});   // v7.352 реквізити локацій (читання)
     else if (action === 'generateInvoicePDF')          result = generateInvoicePDF(e.parameter || {}); // v6.50
@@ -12968,7 +12997,7 @@ var PAY_FILES_BY_YEAR = {
     'Голосієво':      '18Y12bru2I46POjG0i2tdF5FRjwl0V2zF4XfU3PW_SiU',
     'Пуща':           '1wB5B4y6M4xg1xmLVhdWvvvNN9ki4KqF3EITHFDv5sCM',
     'Оранж':          '1_mvhVRd3Vst3wNdzYnwlXKvpv22cDo4tI12xVnKRhos',
-    'Борщагівка':     '177NbKwgOHkpr9j1-KpdaNaG8iSJu1JCNqIpI284JVHk',
+    // v7.690: Борщагівка закрита 30.11.2026 — у 2027 не потрібна (id 177NbK… був недійсний, «Document not found»)
     'Бровари':        '1uITJD2i6efLqa3gS_sXykgWys75bHP7w2V_kGkr7-Ec',
     'Кругла':         '1-5j7y6Wyx-0hjoSofWWRaiCJ2mOWP_HIgYZR9JCy9WU',
     'Бігова':         '1aFav6DhwJUrWUhjssYH1JstPJTxfZUoH_GC9SoCYt5I',
@@ -12988,6 +13017,57 @@ function _locClosed(loc){ return Object.prototype.hasOwnProperty.call(CLOSED_LOC
 // v7.469 (рішення CFO 21.10.2026): файли цих років — ЛИШЕ ЧИТАННЯ. Жодна дія системи в них не пише (новий договір,
 //   розірвання, перехід, чистка, бюджет, CF, OPEX, назви груп, пілот); прев'ю показують «лише читання». Зняти — прибрати рік звідси.
 var PAY_READONLY_YEARS = {};   // v7.639: 2027 розблоковано (рішення CFO 02.12.2026)
+// ═══ v7.690: ФАЙЛ РОКУ = РІК ОПЕРАЦІЇ (платежу / витрати / виплати / місяця розрахунку), а не сьогоднішня дата ═══════════
+//   Рік PAY_BASE_YEAR — реєстри CONFIG («Лист1», «OPEX», «Salary»), як і було; інший рік — файл того року з PAY_FILES_BY_YEAR
+//   (аркуші «Payment», «OPEX», «Salary»). Під-локація (Школа Кар'єрна) — файл хоста: у 2027 садок і школа Кар'єрної мають один
+//   спільний бюджет, витрати школи — в «OPEX» Кар'єрна_27 (окремого аркуша немає й не створюється). Закрита локація — файлу
+//   нового року немає → null, шлях пропускається без помилки. Грудень 2026 і раніше пишеться в 2026, як і було.
+function _kyivYear(d){ return Number(Utilities.formatDate(d || new Date(), 'Europe/Kiev', 'yyyy')); }
+// Чиста (тест): id файлу року для локації; '' — рік реєстру CONFIG, закрита локація або файлу немає
+function _yearFileId(loc, y){
+  y = Number(y) || PAY_BASE_YEAR;
+  if (y === PAY_BASE_YEAR || _locClosed(loc)) return '';
+  var sub = _subLocOf(loc), host = sub ? sub.host : trim(String(loc || '')), map = PAY_FILES_BY_YEAR[y];
+  return (map && map[host]) || '';
+}
+// Чиста (тест): рік операції — явний рік > дата (ДД.ММ.РРРР / РРРР-ММ-ДД / Date) > запасний (рік «сьогодні» за Києвом)
+function _opYear(explicitYear, date, fallback){
+  var y = Number(explicitYear) || 0;
+  if (y >= 2000 && y < 2100) return y;
+  var d = (date === '' || date == null) ? null : _recParseDate(date);
+  if (d && !isNaN(d.getTime()) && d.getFullYear() >= 2000 && d.getFullYear() < 2100) return d.getFullYear();
+  return Number(fallback) || _kyivYear();
+}
+// Чиста (тест): рік запису журналу (для приміток) — явний рік колонки > дата; усе до PAY_BASE_YEAR = PAY_BASE_YEAR
+function _logYearOf(dateV, explicitY){
+  var y = _opYear(explicitY, dateV, PAY_BASE_YEAR);
+  return y < PAY_BASE_YEAR ? PAY_BASE_YEAR : y;
+}
+// Реєстр Payment локації за роком — формат _getLocationPaymentRegistry (+ year); null — файлу року немає
+function _payRegFor(loc, year){
+  var reg = _getLocationPaymentRegistry(loc); if (!reg) return null;
+  var y = Number(year) || PAY_BASE_YEAR;
+  if (y === PAY_BASE_YEAR){ reg.year = y; return reg; }
+  var id = _yearFileId(loc, y); if (!id) return null;
+  return {typ:reg.typ, sheetId:id, sheetName:'Payment', colsPerMonth:reg.colsPerMonth, year:y};
+}
+// Чиста (тест): рядок реєстру CONFIG «Лист1» з файлом року y (агрегати «Оплати» / «Оплати-Рік», «Боржники»); null — файлу немає
+function _payCfgRowYear(cfgRow, y){
+  y = Number(y) || PAY_BASE_YEAR;
+  if (y === PAY_BASE_YEAR) return cfgRow;
+  var id = _yearFileId(trim(String(cfgRow[2] || '')), y); if (!id) return null;
+  var r = cfgRow.slice(); r[3] = id; r[4] = 'Payment'; return r;
+}
+// Salary за роком для ЗАПИСУ: рік реєстру — як _salaryOpenSheet; інший — аркуш «Salary» файлу року (під-локація — лише читання)
+function _salaryOpenSheetY(loc, year){
+  var y = Number(year) || PAY_BASE_YEAR;
+  if (y === PAY_BASE_YEAR) return _salaryOpenSheet(loc);
+  var e = _salaryEntryFor(loc, y); if (!e.ok) return {ok:false, error:e.error};
+  if (e.entry.virtual) return {ok:false, error:'Локація "' + loc + '" не має власного аркуша Salary — це блок у файлі хоста. Запис недоступний.'};
+  var ss = SpreadsheetApp.openById(e.entry.sheetId), sheet = ss.getSheetByName('Salary');
+  if (!sheet) return {ok:false, error:'Salary ' + y + ': аркуша «Salary» у файлі «' + ss.getName() + '» немає'};
+  return {ok:true, ss:ss, sheet:sheet, entry:e.entry, year:y};
+}
 function _payYearRO(y){ return !!PAY_READONLY_YEARS[Number(y)]; }
 function _payRO(y){ return {ok:false, code:'READ_ONLY', error:'Файли ' + y + ' — лише для читання (рішення CFO 21.10.2026)'}; }
 
@@ -16146,7 +16226,8 @@ function _yearlyLive(nocache, loc){
   for (var i = 1; i < cfg.length; i++){
     if (!trim(cfg[i][2]) || !trim(cfg[i][3])) continue;
     if (loc && _nameFold(trim(cfg[i][2])) !== _nameFold(loc)) continue;   // v7.497: лише файл обраної локації
-    try { Array.prototype.push.apply(v, _aggYearLocRows(cfg[i], now, upd)); } catch(e){ Logger.log('[_yearlyLive] %s: %s', cfg[i][2], e && e.message); }
+    var _cy = _payCfgRowYear(cfg[i], _kyivYear(now)); if (!_cy) continue;   // v7.690: файл поточного року
+    try { Array.prototype.push.apply(v, _aggYearLocRows(_cy, now, upd)); } catch(e){ Logger.log('[_yearlyLive] %s: %s', cfg[i][2], e && e.message); }
   }
   try { _cacheGzPutBig(key, {v:v}, 300); } catch(_c){}
   return v;
@@ -17712,9 +17793,11 @@ function _aggregatePayments__impl() {
   var errors  = [];
 
   var _cardsRef = {cards: null};   // v7.252: індекс активних карток, читається лише якщо є школа
+  var _aggY = _kyivYear(now);      // v7.690: файл поточного року
   for (var r = 1; r < configData.length; r++) {
     var cfgRow = configData[r];
     if (!trim(cfgRow[2]) || !trim(cfgRow[3])) continue;
+    cfgRow = _payCfgRowYear(cfgRow, _aggY); if (!cfgRow) continue;   // закрита локація — файлу року немає
     try {
       Array.prototype.push.apply(allRows, _aggLocRows(cfgRow, curJSMonth, monthName, updateStr, _cardsRef));
     } catch(e) {
@@ -19304,9 +19387,11 @@ function _aggregatePaymentsYearlyImpl() {
   var updateStr   = formatDate(now);
   var allRows     = [];
   var errors      = [];
+  var _aggY       = _kyivYear(now);   // v7.690: нічний перезбір читає файл поточного року (з 01.01.2027 — 2027)
   for (var r = 1; r < configData.length; r++) {
     var cfgRow = configData[r];
     if (!trim(cfgRow[2]) || !trim(cfgRow[3])) continue;
+    cfgRow = _payCfgRowYear(cfgRow, _aggY); if (!cfgRow) continue;   // закрита локація — файлу року немає
     try {
       Array.prototype.push.apply(allRows, _aggYearLocRows(cfgRow, now, updateStr));
     } catch(e) {
@@ -19389,7 +19474,8 @@ function refreshYearlyLoc(loc, opts){
     var cfg = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheets()[0].getDataRange().getValues(), cfgRow = null;
     for (var i = 1; i < cfg.length; i++) if (trim(cfg[i][2]) === loc && trim(cfg[i][3])){ cfgRow = cfg[i]; break; }
     if (!cfgRow) return {ok:false, error:'Локацію «' + loc + '» не знайдено в реєстрі'};
-    var now = new Date(), rows = _aggYearLocRows(cfgRow, now, formatDate(now));
+    var now = new Date(); cfgRow = _payCfgRowYear(cfgRow, _kyivYear(now)); if (!cfgRow) return {ok:true, skipped:'закрита локація — файлу року немає', loc:loc};   // v7.690
+    var rows = _aggYearLocRows(cfgRow, now, formatDate(now));
     var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY); if (!sh) return {ok:false, error:'Оплати-Рік не знайдено'};
     var vals = sh.getDataRange().getValues(), width = vals[0].length;
     var m = _yearlyMergeLoc(vals, loc, rows, width); if (m.error) return {ok:false, error:m.error};
@@ -22391,7 +22477,7 @@ var OPEX_CONTRACTORS_SHEET  = 'OPEX_Контрагенти';
 var OPEX_CONTRACTORS_HEADER = ['ЄДРПОУ', 'Назва_контрагента', 'Категорія', 'Локація', 'Ким', 'Коли'];
 var OPEX_EXP_LOG_SHEET      = 'OPEX_Витрати_Лог';
 // v7.86: +Статус (внесено/пропущено), +Причина — щоб рішення «не вносити» було видно в журналі.
-var OPEX_EXP_LOG_HEADER     = ['Локація', 'IBAN', 'Дата платежу', 'Референс', 'ЄДРПОУ', 'Сума', 'Категорія', 'Місяць', 'Коли', 'Ким', 'Статус', 'Причина', 'Контрагент', 'Призначення'];   // v7.567 + 2
+var OPEX_EXP_LOG_HEADER     = ['Локація', 'IBAN', 'Дата платежу', 'Референс', 'ЄДРПОУ', 'Сума', 'Категорія', 'Місяць', 'Коли', 'Ким', 'Статус', 'Причина', 'Контрагент', 'Призначення', 'Рік'];   // v7.567 + 2; v7.690 + рік файлу
 // v7.567: контрагент і призначення платежу для примітки OPEX/Salary — з рядка звірки (note / purpose) або з Банк_Призначення
 var _OPEX_BP_MEMO = null;
 function _opexLogExtra(it){
@@ -22609,7 +22695,13 @@ function resolveIbanLocs(list){
 }
 
 // Пер-лок OPEX-файл+лист із реєстру CONFIG 'OPEX'. → {sheet, listName} або null.
-function _opexLocSheet(loc){
+function _opexLocSheet(loc, year){
+  var y = Number(year) || PAY_BASE_YEAR;
+  if (y !== PAY_BASE_YEAR){   // v7.690: OPEX року — аркуш «OPEX» у файлі року (Школа Кар'єрна — «OPEX» Кар'єрна_27, спільний бюджет)
+    var yid = _yearFileId(loc, y); if (!yid) return null;
+    var ysh = SpreadsheetApp.openById(yid).getSheetByName('OPEX');
+    return ysh ? {sheet: ysh, listName: 'OPEX', year: y} : null;
+  }
   var reg = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('OPEX');
   if (!reg) return null;
   var regData = reg.getDataRange().getValues();
@@ -23306,7 +23398,7 @@ function rcPendApply(body){
   if (!dry){ lock = LockService.getScriptLock(); try { lock.waitLock(20000); } catch(_l){ return {ok:false, error:'Система зайнята (інша звірка триває) — спробуйте ще раз'}; } }
   try {   // v7.660: один прохід — журнал, реквізити, Payment читаються раз; запис тим самим ядром, що й звичайна звірка
   var logSh = _getReconcileLogSheet(), lv = logSh.getDataRange().getValues(), rq = _rcReqValues();
-  var st = _rcPendRead(), L = _rcPendLogSets(lv), net = _rcNetEdr(rq), accs = _rcLocAccounts(rq), year = new Date().getFullYear(), closed = _closedMonthsSet();
+  var st = _rcPendRead(), L = _rcPendLogSets(lv), net = _rcNetEdr(rq), accs = _rcLocAccounts(rq), closed = _closedMonthsSet(), kyY = _kyivYear();   // v7.690: рік — за датою платежу
   var res = {}, byIb = {}, out = {ok:true, dryRun:dry, auto:auto, written:0, results:[]}, books = {};
   var put = function(k, status, msg, extra){ res[k] = Object.assign({key:k, status:status, msg:msg || ''}, extra || {}); };
   keys.forEach(function(k){
@@ -23316,18 +23408,20 @@ function rcPendApply(body){
     if (_rcPendIsApplied(it, L.applied, L.splitBase, L.noRef)) return put(k, 'dup', 'вже внесено');
     if (_rcIsNetPay(it.p, net)) return put(k, 'error', 'переказ між юрособами/ФОПами мережі — не вноситься');
     if (!accs[it.iban]) return put(k, 'error', 'рахунок не знайдено в Реквізити_Локацій');
-    (byIb[it.iban] = byIb[it.iban] || []).push(k);
+    var _iy = _opYear(null, (it.p || {}).date, kyY);   // v7.690
+    (byIb[it.iban + '|' + _iy] = byIb[it.iban + '|' + _iy] || []).push(k);
   });
-  Object.keys(byIb).forEach(function(ib){
-    var a = accs[ib], loc = a.loc, bk = books[loc];
-    if (!bk){ var reg = _getLocationPaymentRegistry(loc);
-      if (!reg || !reg.sheetId){ byIb[ib].forEach(function(k){ put(k, 'error', 'локацію не знайдено в реєстрі'); }); return; }
+  Object.keys(byIb).forEach(function(ibY){
+    var ib = ibY.split('|')[0], year = Number(ibY.split('|')[1]) || kyY;   // v7.690: рахунок × рік дати платежу
+    var a = accs[ib], loc = a.loc, bk = books[loc + '|' + year];
+    if (!bk){ var reg = _payRegFor(loc, year);
+      if (!reg || !reg.sheetId){ byIb[ibY].forEach(function(k){ put(k, 'error', 'Payment ' + year + ': локацію не знайдено (реєстр / файл року)'); }); return; }
       var ss = SpreadsheetApp.openById(reg.sheetId), sh0 = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
-      bk = books[loc] = {reg:reg, sh:sh0, data:sh0.getDataRange().getValues(), used:{}}; }   // Payment локації — раз на виклик (2 рахунки однієї локації)
+      bk = books[loc + '|' + year] = {reg:reg, sh:sh0, data:sh0.getDataRange().getValues(), used:{}}; }   // Payment локації × року — раз на виклик
     var reg = bk.reg, sh = bk.sh, data = bk.data, used = bk.used;
     var cpm = Number(reg.colsPerMonth) || 5, LO = _paymentLayout(cpm), colMax = _rcPaColMax(_detectMonthColByHeader(data, 11), cpm);
     var shared = !!(a.types.studies && a.types.extras), defType = a.types.extras && !a.types.studies ? 'extras' : 'navch', items = [], owners = [];
-    byIb[ib].forEach(function(k){
+    byIb[ibY].forEach(function(k){
       var it = st.items[k], p = it.p, prop = it.prop || {}, parts, err = '';
       var month = Number(auto ? prop.month : body.month) || Number(prop.month) || Number(String(p.date || '').slice(3, 5)) || 0;
       if (auto){
@@ -23345,6 +23439,8 @@ function rcPendApply(body){
       for (var i = 0; !err && i < parts.length; i++){
         var q = parts[i], row0 = Number(q.row), t = q.type, amt = Math.round(Number(q.amount) * 100) / 100;
         if (!(row0 >= 3) || row0 >= data.length || !trim(String((data[row0] || [])[0] || ''))){ err = 'рядок ' + (row0 + 1) + ' без ПІБ у Payment'; break; }
+        if ((year !== PAY_BASE_YEAR || year !== kyY) && q.childName && _rcSurFold(trim(String(data[row0][0]))) !== _rcSurFold(q.childName)){   // v7.690
+          err = 'рядок ' + (row0 + 1) + ' у Payment ' + year + ' — «' + trim(String(data[row0][0])) + '», не ' + q.childName + ' — оберіть дитину ще раз'; break; }
         var orig = row0; row0 = _payRedirect(data, row0, month, loc, year);   // перехід між групами — рядок місяця (reconcileApply зробить те саме з orig)
         var fc = t === 'harch' ? (LO.factHarch == null ? -1 : mc + LO.factHarch) : _factColForType(mc, t === 'navch' ? 'studies' : t);
         if (fc < 0){ err = 'у Payment цієї локації немає колонки харчування'; break; }
@@ -23369,7 +23465,7 @@ function rcPendApply(body){
       put(k, dry ? 'dry' : 'plan', '', {loc:loc, month:month, plan:plan});
     });
     if (dry || !items.length) return;
-    var ap = _reconcileApplyCore({iban:ib, by:body.by || '', items:items}, {acct:a, reg:reg, sh:sh, data:data, logSh:logSh, lv:lv});
+    var ap = _reconcileApplyCore({iban:ib, by:body.by || '', items:items, year:year}, {acct:a, reg:reg, sh:sh, data:data, logSh:logSh, lv:lv});
     if (!ap.ok){ owners.forEach(function(k){ put(k, 'error', ap.error || 'помилка запису'); }); return; }
     var per = {}; (ap.details || []).forEach(function(d, j){ var k = owners[j]; (per[k] = per[k] || []).push(d); });
     Object.keys(per).forEach(function(k){
@@ -23393,9 +23489,10 @@ function getRcRoster(p){
   p = p || {};
   if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var loc = trim(p.loc); if (!loc) return {ok:false, error:'loc обовʼязковий'};
-  var reg = _getLocationPaymentRegistry(loc); if (!reg || !reg.sheetId) return {ok:false, error:'локацію не знайдено'};
-  var b = _buildPayerIndex(loc), lay = _paymentLayout(Number(reg.colsPerMonth) || 5);
-  return {ok:true, loc:loc, hasHarch:lay.factHarch != null, roster:(b.roster || []).map(function(r){ return {row:r.row, name:r.name, group:r.group || ''}; })};
+  var ry = Number(p.year) || _kyivYear();   // v7.690: рядки — з файлу року (для дати платежу іншого року rcPendApply перевіряє ПІБ рядка)
+  var reg = _payRegFor(loc, ry); if (!reg || !reg.sheetId) return {ok:false, error:'локацію не знайдено'};
+  var b = _buildPayerIndex(loc, ry), lay = _paymentLayout(Number(reg.colsPerMonth) || 5);
+  return {ok:true, loc:loc, year:ry, hasHarch:lay.factHarch != null, roster:(b.roster || []).map(function(r){ return {row:r.row, name:r.name, group:r.group || ''}; })};
 }
 // Запустити ОДИН РАЗ (з редактора або POST bankNightlySetup): нічний прогін о 05:00 (v7.405; було 06:30).
 // ═══ v7.671: АВТОВНЕСЕННЯ ВИТРАТ (OPEX) — та сама схема, що й для оплат батьків ═══════════════════════════════════════
@@ -23773,10 +23870,14 @@ function _cashActorOk(id){
 }
 function _cashLogSheet(create){ return _opexEnsureCfgSheet(CASH_LOG_SHEET, CASH_LOG_HEADER, create); }
 // Аркуш + рядки для типу. expense → OPEX-файл локації; salary → Salary-файл локації.
-function _cashTarget(kind, loc){
+function _cashTarget(kind, loc, year){   // v7.690: + рік запису → файл того року
+  var y = Number(year) || PAY_BASE_YEAR;
   if (kind === 'expense'){
-    var ls = _opexLocSheet(loc); if (!ls) return {error:'OPEX-файл для «' + loc + '» не знайдено в реєстрі'};
+    var ls = _opexLocSheet(loc, y); if (!ls) return {error:'OPEX ' + y + ' для «' + loc + '» не знайдено'};
     return {sheet:ls.sheet};
+  }
+  if (kind === 'salary' && y !== PAY_BASE_YEAR){
+    var so = _salaryOpenSheetY(loc, y); return so.ok ? {sheet:so.sheet} : {error:so.error};
   }
   if (kind === 'salary'){
     var e = null; (_salaryGetRegistry().rows || []).forEach(function(x){ if (x.loc === loc && !x.virtual) e = x; });
@@ -23807,8 +23908,9 @@ function cashOptions(params){
   if (!_cashActorOk(params.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var loc = String(params.loc || '').trim(), month = Number(params.month) || (new Date().getMonth() + 1);
   if (!loc) return {ok:false, error:'loc обовʼязковий'};
-  var fc = _cashFactCol(month), res = {ok:true, loc:loc, month:month, expense:[], salary:[], errors:{}};
-  var te = _cashTarget('expense', loc);
+  var cy = Number(params.year) || _kyivYear();   // v7.690
+  var fc = _cashFactCol(month), res = {ok:true, loc:loc, month:month, year:cy, expense:[], salary:[], errors:{}};
+  var te = _cashTarget('expense', loc, cy);
   if (te.error) res.errors.expense = te.error;
   else {
     var ev = te.sheet.getRange(1, 1, 30, Math.max(fc, 2)).getValues(), seen = {};
@@ -23820,7 +23922,7 @@ function cashOptions(params){
       res.expense.push({row:r, name:nm, raw:raw, fact:_opexNum(ev[r - 1][fc - 1])});
     }
   }
-  var ts = _cashTarget('salary', loc);
+  var ts = _cashTarget('salary', loc, cy);
   if (ts.error) res.errors.salary = ts.error;
   else {
     var lr = ts.sheet.getLastRow(), sv = lr >= 4 ? ts.sheet.getRange(4, 1, lr - 3, Math.max(fc, 2)).getValues() : [];
@@ -23845,7 +23947,7 @@ function cashAdd(body){
   if (year !== new Date().getFullYear()) return {ok:false, error:'Лише поточний рік (' + new Date().getFullYear() + ')'};
   if (_isMonthClosed(year, month)) return {ok:false, code:'CLOSED_MONTH', error:'Місяць ' + month + '.' + year + ' закрито'};
   if (kind === 'expense' && (row < 3 || row > 30)) return {ok:false, error:'Рядок статті OPEX має бути 3–30'};
-  var t = _cashTarget(kind, loc); if (t.error) return {ok:false, error:t.error};
+  var t = _cashTarget(kind, loc, year); if (t.error) return {ok:false, error:t.error};
   var lock = null;
   if (!dryRun){ lock = LockService.getScriptLock(); try { lock.waitLock(30000); } catch(_l){ return {ok:false, error:'LOCK_TIMEOUT'}; } }
   try {
@@ -23890,7 +23992,7 @@ function cashCancel(body){
     if (String(r[13]) !== 'внесено') return {ok:false, error:'Запис уже ' + r[13]};
     var kind = String(r[2]), loc = String(r[3]), row = Number(r[4]), year = Number(r[6]), month = Number(r[7]), amount = _opexNum(r[8]);
     if (_isMonthClosed(year, month)) return {ok:false, code:'CLOSED_MONTH', error:'Місяць ' + month + '.' + year + ' закрито'};
-    var t = _cashTarget(kind, loc); if (t.error) return {ok:false, error:t.error};
+    var t = _cashTarget(kind, loc, year); if (t.error) return {ok:false, error:t.error};
     var name = String(t.sheet.getRange(row, 1).getValue() || '').trim();
     if (_nameFold(name) !== _nameFold(r[5])) return {ok:false, error:'Рядок ' + row + ' тепер «' + name + '» — скасуйте вручну'};
     var cell = t.sheet.getRange(row, _cashFactCol(month)), before = _opexNum(cell.getValue()), f = _cashFormula(cell, -amount, _fxSep(t.sheet.getParent()));   // v7.434
@@ -24092,11 +24194,12 @@ function opexAddExpenses(body){
 
     // v7.86: контекст OPEX-файлу кешується ПЕР-ЛОКАЦІЄЮ (рядки можуть іти в різні локації).
     var ctxCache = {}, _opexTouched = {};   // v7.341
-    function getCtx(l){
-      l = String(l || '').trim();
-      if (ctxCache[l]) return ctxCache[l];
-      var ls = _opexLocSheet(l);
-      if (!ls) return (ctxCache[l] = {error: 'OPEX-файл для локації "' + l + '" не знайдено в реєстрі CONFIG.OPEX'});
+    function getCtx(l, y){   // v7.690: + рік операції → OPEX файлу того року
+      l = String(l || '').trim(); y = Number(y) || year;
+      var ck = l + '|' + y;
+      if (ctxCache[ck]) return ctxCache[ck];
+      var ls = _opexLocSheet(l, y);
+      if (!ls) return (ctxCache[ck] = {error: 'OPEX-файл для локації "' + l + '" (' + y + ') не знайдено' + (y === PAY_BASE_YEAR ? ' в реєстрі CONFIG.OPEX' : ' — файлу року немає')});
       var sheet = ls.sheet;
       var lastRow = Math.max(sheet.getLastRow(), 30);
       var lastCol = Math.max(sheet.getLastColumn(), 37);
@@ -24109,7 +24212,7 @@ function opexAddExpenses(body){
         var nm = normNm.trim().toLowerCase();
         if (!catRow.hasOwnProperty(nm)){ catRow[nm] = rn; catList.push(normNm); }   // перший збіг
       }
-      return (ctxCache[l] = {sheet: sheet, catRow: catRow, catList: catList});
+      return (ctxCache[ck] = {sheet: sheet, catRow: catRow, catList: catList});
     }
     // глобальну локацію вимагаємо резолвабельною (для categories у відповіді)
     var gctx = getCtx(loc);
@@ -24152,6 +24255,7 @@ function opexAddExpenses(body){
       var isSkip = (it.skip === true);
       var cat    = isSkip ? OPEX_SKIP_CAT : _opexNormalizeCategoryName(String(it.category || '').trim());
       var out = {category: cat, amount: amount, month: mon, loc: iloc, row: null, before: null, after: null, skipped: false, reason: '', wasFormula: false};
+      var iy = _opYear(it.year, date, year); out.year = iy;   // v7.690: рік файлу — за датою платежу
 
       // v7.86: рішення «не вносити» — в OPEX не пишемо, лише лог зі статусом «пропущено».
       if (isSkip){
@@ -24160,16 +24264,16 @@ function opexAddExpenses(body){
         var alreadyS = seenSkip[iloc] && seenSkip[iloc][kS];
         if (alreadyS){ out.reason = 'не вносити (вже у журналі)'; return results.push(out); }
         if (!dryRun){
-          logRows.push([iloc, iban, date, ref, edrpou, amount, cat, (mon || ''), now, by, 'пропущено', out.reason].concat(_opexLogExtra(it)));
+          logRows.push([iloc, iban, date, ref, edrpou, amount, cat, (mon || ''), now, by, 'пропущено', out.reason].concat(_opexLogExtra(it), [iy]));
           (seenSkip[iloc] = seenSkip[iloc] || {})[kS] = true;
         }
         return results.push(out);
       }
 
-      var ctx = getCtx(iloc);
+      var ctx = getCtx(iloc, iy);
       if (ctx.error){ out.skipped = true; out.reason = ctx.error; skipped++; return results.push(out); }
       // v7.612: закриті й заморожені місяці (червень–вересень 2026) — не пишемо, як в інших експортах (і в прев'ю видно чому)
-      if (mon && _isMonthClosed(year, mon)){ out.skipped = true; out.reason = (_isFrozenMonth(year, mon) ? 'місяць заморожений' : 'місяць закритий') + ' (' + mon + '/' + year + ')'; skipped++; return results.push(out); }
+      if (mon && _isMonthClosed(iy, mon)){ out.skipped = true; out.reason = (_isFrozenMonth(iy, mon) ? 'місяць заморожений' : 'місяць закритий') + ' (' + mon + '/' + iy + ')'; skipped++; return results.push(out); }
       if (!cat){ out.skipped = true; out.reason = 'порожня категорія'; skipped++; return results.push(out); }
       if (!mon || mon < 1 || mon > 12){ out.skipped = true; out.reason = 'некоректний місяць'; skipped++; return results.push(out); }
       var row = ctx.catRow[cat.toLowerCase()];
@@ -24193,7 +24297,7 @@ function opexAddExpenses(body){
         if (!_fxAddCell(cell, amount)) cell.setValue(after);   // v7.578 =…+сума
         _opexTouched[iloc] = true;   // v7.341: кеш цієї локації скинемо після запису
         if (wasFormula) formulaConverted++;
-        logRows.push([iloc, iban, date, ref, edrpou, amount, cat, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it)));
+        logRows.push([iloc, iban, date, ref, edrpou, amount, cat, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]));
         (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;   // дубль у ЦЬОМУ ж батчі теж відсіється
       }
       written++;
@@ -24360,16 +24464,17 @@ function salaryAddExtrasPayments(body){
 
     // контекст Salary-файлу пер-локацією (рядки можуть іти в різні локації)
     var ctxCache = {};
-    function getCtx(l){
-      l = String(l || '').trim();
-      if (ctxCache[l]) return ctxCache[l];
-      var op = _salaryOpenSheet(l);
-      if (!op.ok) return (ctxCache[l] = {error: op.error || ('Salary-файл для локації "' + l + '" не знайдено')});
+    function getCtx(l, y){   // v7.690: + рік операції → Salary файлу того року
+      l = String(l || '').trim(); y = Number(y) || year;
+      var ck = l + '|' + y;
+      if (ctxCache[ck]) return ctxCache[ck];
+      var op = _salaryOpenSheetY(l, y);
+      if (!op.ok) return (ctxCache[ck] = {error: op.error || ('Salary-файл для локації "' + l + '" не знайдено')});
       var sheet = op.sheet;
       var lastRow = Math.max(sheet.getLastRow(), 80);
       var lastCol = Math.max(sheet.getLastColumn(), 37);
       var names = sheet.getRange(1, 1, lastRow, 1).getValues();   // для валідації рядка + назви у лог
-      return (ctxCache[l] = {sheet: sheet, lastRow: lastRow, lastCol: lastCol, names: names});
+      return (ctxCache[ck] = {sheet: sheet, lastRow: lastRow, lastCol: lastCol, names: names});
     }
     var gctx = getCtx(loc);
     if (gctx.error) return {ok: false, error: gctx.error};
@@ -24409,9 +24514,10 @@ function salaryAddExtrasPayments(body){
       var isSkip = (it.skip === true);
       var out = {salaryRowNum: salRow, row: salRow, name: '', amount: amount, month: mon, loc: iloc,
                  before: null, after: null, skipped: false, reason: '', wasFormula: false};
+      var iy = _opYear(it.year, date, year); out.year = iy;   // v7.690: рік файлу — за датою платежу
 
       // v7.291: закритий місяць — не пишемо (Salary-колонка вже виплачена)
-      if (!dryRun && mon && _isMonthClosed(Number(body.year) || new Date().getFullYear(), mon)){
+      if (!dryRun && mon && _isMonthClosed(iy, mon)){
         out.skipped = true; out.reason = 'закритий місяць ' + mon; skipped++;
         results.push(out); return;
       }
@@ -24421,14 +24527,20 @@ function salaryAddExtrasPayments(body){
         var kS = _opexDedupKey(ref, date, edrpou, amount, mon);
         if (seenSkip[iloc] && seenSkip[iloc][kS]){ out.reason = 'не вносити (вже у журналі)'; return results.push(out); }
         if (!dryRun){
-          logRows.push([iloc, iban, date, ref, edrpou, amount, '→Salary: (пропуск)', (mon || ''), now, by, 'пропущено', out.reason].concat(_opexLogExtra(it)));
+          logRows.push([iloc, iban, date, ref, edrpou, amount, '→Salary: (пропуск)', (mon || ''), now, by, 'пропущено', out.reason].concat(_opexLogExtra(it), [iy]));
           (seenSkip[iloc] = seenSkip[iloc] || {})[kS] = true;
         }
         return results.push(out);
       }
 
-      var ctx = getCtx(iloc);
+      var ctx = getCtx(iloc, iy);
       if (ctx.error){ out.skipped = true; out.reason = ctx.error; skipped++; return results.push(out); }
+      if (iy !== PAY_BASE_YEAR && salRow >= 4){   // v7.690: рядок обрано за Salary 2026 (список рядків, прив'язки ФОП) — у файлі року той самий ПІБ
+        var bctx = getCtx(iloc, PAY_BASE_YEAR), bnm = bctx.error ? '' : String((bctx.names[salRow - 1] || [])[0] || '').trim(), hits = [];
+        if (bnm) ctx.names.forEach(function(r, i){ if (i >= 3 && _nameFold(String(r[0] || '')) === _nameFold(bnm)) hits.push(i + 1); });
+        if (hits.length !== 1){ out.skipped = true; out.reason = 'рядок «' + (bnm || salRow) + '» у Salary ' + iy + (hits.length ? ' не однозначний' : ' не знайдено') + ' — внесіть вручну'; skipped++; return results.push(out); }
+        salRow = hits[0]; out.salaryRowNum = out.row = salRow;
+      }
       if (!salRow || salRow < 4 || salRow > ctx.lastRow){ out.skipped = true; out.reason = 'некоректний salaryRowNum'; skipped++; return results.push(out); }
       if (!mon || mon < 1 || mon > 12){ out.skipped = true; out.reason = 'некоректний місяць'; skipped++; return results.push(out); }
       var rowName = String((ctx.names[salRow - 1] || [])[0] || '').trim();
@@ -24447,7 +24559,7 @@ function salaryAddExtrasPayments(body){
       if (!dryRun){
         if (!_fxAddCell(cell, amount)) cell.setValue(after);   // v7.578
         if (wasFormula) formulaConverted++;
-        logRows.push([iloc, iban, date, ref, edrpou, amount, '→Salary: ' + rowName, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it)));
+        logRows.push([iloc, iban, date, ref, edrpou, amount, '→Salary: ' + rowName, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]));
         (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;
       }
       written++;
@@ -30375,7 +30487,7 @@ function _rcIsTechPayer(payer, rec){
 //   (картка) батьки з CRM (мама/тато/підписант).
 // Один платник може мати кілька дітей (брати-сестри) → значення = СПИСОК (dedup по childName).
 // Повертає {index, diag:{bjColDetected, fromChild, fromBJ, fromCard}}.
-function _buildPayerIndex(loc){
+function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з файлу Payment того року
   var idx = {};   // surnameKey -> [{childName, row(0-based; -1 якщо лише з CRM), group}]
   // v7.253: діагностика показує ПОВНИЙ шлях рядка — скільки прочитано з файлу,
   // скільки віддано під-локації, скільки відкинуто без активної картки і
@@ -30405,7 +30517,7 @@ function _buildPayerIndex(loc){
   var sub      = _subLocOf(loc);              // ця локація — блок у чужому файлі?
   var taken    = _subLocsOfHost(loc);         // …чи навпаки, хост для чиїхось блоків?
   var cardsLoc = sub ? sub.host : loc;        // де шукати картки цих дітей
-  var reg      = _getLocationPaymentRegistry(loc);
+  var reg      = _payRegFor(loc, year);
   var isSchool = _isSchoolLoc(reg && reg.typ, loc);
 
   // 1) Payment-файл: спершу ТІЛЬКИ читаємо рядки. Фільтри — окремими кроками нижче,
@@ -30691,7 +30803,29 @@ function _rcNamesakeResolve(cands, roster, cardOnly, text, payerRaw, amount, bud
   var sorted = withRow.concat(pool.filter(function(c){ return !(c.row >= 0); }));
   return {status:'multi', candidates:sorted, why:(withRow.length > 1 ? 'однакове прізвище — оберіть дитину' : 'оберіть рядок')};
 }
+// v7.690: файл Payment — за роком ДАТИ ПЛАТЕЖУ. Виписка через Новий рік (30.12–05.01) — кожен рік зі свого файлу, рядки — у порядку виписки.
 function reconcilePreview(body){
+  body = body || {};
+  var pays = body.payments || [], fb = Number(body.year) || _kyivYear(), by = {}, ys = [];
+  pays.forEach(function(p, i){ var y = _opYear(p && p.year, p && p.date, fb); if (!by[y]){ by[y] = []; ys.push(y); } by[y].push(i); });
+  ys.sort();
+  if (ys.length <= 1) return _reconcilePreviewY(body, ys[0] || fb);
+  var main = null, rows = [], roster = [], errs = [];
+  ys.forEach(function(y){
+    var sub = {}; for (var k in body) sub[k] = body[k];
+    sub.payments = by[y].map(function(i){ return pays[i]; });
+    var r = _reconcilePreviewY(sub, y);
+    if (!r || !r.ok){ errs.push(y + ': ' + ((r && r.error) || '?')); return; }
+    (r.rows || []).forEach(function(rw){ rw.i = by[y][rw.i]; rw.year = y; rows.push(rw); });
+    (r.roster || []).forEach(function(x){ var c = {}; for (var f in x) c[f] = x[f]; c.group = (x.group ? x.group + ' · ' : '') + y; roster.push(c); });
+    if (!main || y > main.year) { main = r; main.year = y; }
+  });
+  if (!main) return {ok:false, error:errs.join('; ')};
+  rows.sort(function(a, b){ return a.i - b.i; });
+  main.rows = rows; main.count = rows.length; main.roster = roster; main.years = ys; if (errs.length) main.yearErrors = errs;
+  return main;
+}
+function _reconcilePreviewY(body, year){
   try{
     body = body || {};
     var iban = trim(body.iban);
@@ -30700,12 +30834,12 @@ function reconcilePreview(body){
     if (!acct || !acct.loc) return {ok:false, error:'Рахунок "' + iban + '" не знайдено в Реквізити_Локацій'};
     var loc = acct.loc, type = acct.type;
 
-    var reg = _getLocationPaymentRegistry(loc);
-    if (!reg || !reg.sheetId) return {ok:false, error:'Локацію "' + loc + '" не знайдено в CONFIG-реєстрі'};
+    var reg = _payRegFor(loc, year);
+    if (!reg || !reg.sheetId) return {ok:false, error:'Payment ' + year + ': локацію "' + loc + '" не знайдено (реєстр / файл року)'};
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var paySh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
     var data = paySh.getDataRange().getValues();
-    var built = _buildPayerIndex(loc);
+    var built = _buildPayerIndex(loc, year);
     var idx = built.index;
     // v7.383: рахунок хоста, яким користується й під-локація (PAY_SUBLOCATIONS.shareHostAccounts) — додаємо її дітей.
     // Під-локація лежить у ТОМУ Ж файлі Payment, тож номери рядків її дітей — з цього ж аркуша.
@@ -30713,9 +30847,9 @@ function reconcilePreview(body){
     _subLocsOfHost(loc).forEach(function(sl){
       var cfg = PAY_SUBLOCATIONS[sl.loc] || {};
       if ((cfg.shareHostAccounts || []).indexOf(type) === -1) return;
-      var sreg = _getLocationPaymentRegistry(sl.loc);
+      var sreg = _payRegFor(sl.loc, year);
       if (!sreg || sreg.sheetId !== reg.sheetId) return;          // запобіжник: лише той самий файл
-      var b2 = _buildPayerIndex(sl.loc);
+      var b2 = _buildPayerIndex(sl.loc, year);
       Object.keys(b2.childIndex || {}).forEach(function(k){   // v7.595
         var cl = (built.childIndex[k] = built.childIndex[k] || []);
         (b2.childIndex[k] || []).forEach(function(c){ if (!cl.some(function(x){ return x.row === c.row; })){ var cc = {}; for (var f in c) cc[f] = c[f]; cc.group = (c.group ? c.group + ' · ' : '') + sl.loc; cl.push(cc); } });
@@ -30745,8 +30879,8 @@ function reconcilePreview(body){
     else _subLocsOfHost(loc).forEach(function(x){ if (sharedWith.indexOf(x.loc) < 0) _fam.push(x.loc); });
     _fam.forEach(function(fl){
       try {
-        var fr = _getLocationPaymentRegistry(fl); if (!fr || fr.sheetId !== reg.sheetId) return;   // лише той самий файл
-        var fb = _buildPayerIndex(fl);
+        var fr = _payRegFor(fl, year); if (!fr || fr.sheetId !== reg.sheetId) return;   // лише той самий файл
+        var fb = _buildPayerIndex(fl, year);
         (fb.roster || []).forEach(function(r){ if (!famRoster.some(function(x){ return x.row === r.row; }))
           famRoster.push({name:r.name, row:r.row, group:(r.group ? r.group + ' · ' : '') + fl}); });
         _addCardOnly(fb.index, fl);
@@ -30857,7 +30991,7 @@ function reconcilePreview(body){
     // v7.414: підказка «схоже на передоплату 3/6/12 міс» (лише показ; здогадка створюється після внесення)
     if (type !== 'extras' && type !== 'vstup'){
       try {
-        var _pc = null, _tiers = _prepayTiers(), _ny = new Date().getFullYear();
+        var _pc = null, _tiers = _prepayTiers(), _ny = Number(year) || new Date().getFullYear();   // v7.690
         rows.forEach(function(rw){
           if (rw.status !== 'auto' || !rw.candidates.length || rw.amount <= 0) return;
           _pc = _pc || _promoCards();
@@ -30868,7 +31002,7 @@ function reconcilePreview(body){
         });
       } catch(_ph){}
     }
-    return {ok:true, loc:loc, type:type, typeLabel:acct.typeLabel, orgName:acct.orgName, sharedWith:sharedWith,
+    return {ok:true, loc:loc, type:type, typeLabel:acct.typeLabel, orgName:acct.orgName, sharedWith:sharedWith, year:reg.year, file:ss.getName(),   // v7.690
             iban:iban, count:rows.length, rows:rows, diag:built.diag,
             roster:(built.roster||[]), hasHarch:_LOp.factHarch != null, kinds:_rcAcctKinds(acct, _LOp),   // v7.638
             processedDates:Object.keys(processed)};
@@ -30956,8 +31090,26 @@ function reconcileApply(body){
   var lock = LockService.getScriptLock();
   try { lock.waitLock(30000); }
   catch(e){ return {ok:false, error:'Система зайнята (інша звірка триває) — спробуйте ще раз'}; }
-  try { return _reconcileApplyCore(body, null); }
+  try { return _reconcileApplyByYear(body); }
   finally { try { lock.releaseLock(); } catch(e){} }
+}
+// v7.690: рік файлу Payment — за датою платежу кожного рядка (it.year > дата > body.year > сьогодні). Кілька років — кожен окремим
+//   записом у свій файл; details повертаються в порядку items (на них спираються екран і rcPendApply).
+function _reconcileApplyByYear(body){
+  body = body || {};
+  var items = body.items || [], fb = Number(body.year) || _kyivYear(), by = {}, ys = [];
+  items.forEach(function(it, i){ var y = _opYear(it && it.year, it && it.date, fb); if (!by[y]){ by[y] = []; ys.push(y); } by[y].push(i); });
+  var one = function(y, idx){ var b = {}; for (var k in body) b[k] = body[k]; b.year = y; if (idx) b.items = idx.map(function(i){ return items[i]; }); return _reconcileApplyCore(b, null); };
+  if (ys.length <= 1) return one(ys[0] || fb, null);
+  var out = {ok:true, loc:'', written:0, skipped:0, errors:0, details:new Array(items.length), prepayGuesses:0, years:ys}, errs = [];
+  ys.forEach(function(y){
+    var r = one(y, by[y]);
+    if (!r || !r.ok){ errs.push(y + ': ' + ((r && r.error) || '?')); by[y].forEach(function(i){ out.errors++; out.details[i] = {childName:trim((items[i] || {}).childName), status:'error', msg:(r && r.error) || '?', ref:trim((items[i] || {}).ref)}; }); return; }
+    out.loc = r.loc; out.written += r.written || 0; out.skipped += r.skipped || 0; out.errors += r.errors || 0; out.prepayGuesses += r.prepayGuesses || 0;
+    (r.details || []).forEach(function(d, j){ d.year = y; out.details[by[y][j]] = d; });
+  });
+  if (errs.length) out.yearErrors = errs;
+  return out;
 }
 // v7.660: ядро запису без лока; pre — уже прочитані {acct, reg, sh, data, logSh, lv} (швидке внесення з «Залишилось рознести» — одне читання)
 function _reconcileApplyCore(body, pre){
@@ -30967,13 +31119,14 @@ function _reconcileApplyCore(body, pre){
     var by   = (body.by === RC_AUTO_BY) ? RC_AUTO_BY : (_entryAuthor(body.by) || '?');   // v7.372; v7.644 автовнесення — своя позначка
     var items = body.items || [];
     var bodyMonth = Number(body.month) || 0;   // v7.85: глобальний місяць-оверрайд (1-12), опційно
-    var _rcYear = Number(body.year) || new Date().getFullYear();   // v7.91
+    var _rcYear = Number(body.year) || _opYear(null, ((body.items || [])[0] || {}).date, _kyivYear());   // v7.91; v7.690 — рік дати платежу (reconcileApply ділить за роками)
+    var _rcGuard = (_rcYear !== PAY_BASE_YEAR || _rcYear !== _kyivYear());   // v7.690: інший рік — рядок має належати тій самій дитині
     var _rcClosed = _closedMonthsSet();                            // v7.91 закриті місяці
     var acct = pre ? pre.acct : _resolveAccountByIban(iban);
     if (!acct || !acct.loc) return {ok:false, error:'Рахунок "' + iban + '" не знайдено в Реквізити_Локацій'};
     var loc = acct.loc, type = acct.type;
-    var reg = pre ? pre.reg : _getLocationPaymentRegistry(loc);
-    if (!reg || !reg.sheetId) return {ok:false, error:'Локацію "' + loc + '" не знайдено в CONFIG-реєстрі'};
+    var reg = pre ? pre.reg : _payRegFor(loc, _rcYear);
+    if (!reg || !reg.sheetId) return {ok:false, error:'Payment ' + _rcYear + ': локацію "' + loc + '" не знайдено (реєстр / файл року)'};
     var paySh = pre ? pre.sh : null, data = pre ? pre.data : null;
     if (!paySh){ var ss = SpreadsheetApp.openById(reg.sheetId); paySh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0]; data = paySh.getDataRange().getValues(); }
 
@@ -30997,6 +31150,9 @@ function _reconcileApplyCore(body, pre){
       // v7.637: дубль — той самий ключ; частина розбиття, коли платіж уже внесено цілим; цілий, коли вже розбитий
       if (applied[P.dupKey] || (P.split && P.baseKey && applied[P.baseKey]) || (!P.split && P.ref && appliedSplitBase[P.dupKey])){ P.st = 'dup'; return P; }
       if (!(P.childRow >= 3) || P.childRow >= data.length){ P.st = 'error'; P.msg = 'рядок поза межами'; return P; }
+      if (_rcGuard){ var _rn = trim(String((data[P.childRow] || [])[0] || ''));   // v7.690: рядок з файлу іншого року — не та дитина → не пишемо
+        if (_rn && P.childName && _rcSurFold(_rn) && _rcSurFold(P.childName) && _rcSurFold(_rn) !== _rcSurFold(P.childName)){
+          P.st = 'error'; P.msg = 'рядок ' + (P.childRow + 1) + ' у Payment ' + _rcYear + ' — «' + _rn + '», не ' + P.childName + ' — внесіть вручну'; return P; } }
       // v7.85: місяць колонки — пріоритет it.month > body.month > дата платежу > поточний.
       var monOv = Number(it.month) || bodyMonth || 0;
       if (monOv >= 1 && monOv <= 12){ P.jsMonth = monOv - 1; }
@@ -31105,8 +31261,8 @@ function _loadHrReconIndex(locFilter){
 }
 
 // Індекс Salary-рядків по локаціях (кожен файл відкриваємо 1 раз; рядки з A4).
-function _loadSalaryRowIndex(locs){
-  var reg = _salaryGetRegistry();
+function _loadSalaryRowIndex(locs, year){   // v7.690: + рік (Salary файлу року)
+  var reg = _salaryGetRegistry(), _ly = Number(year) || PAY_BASE_YEAR;
   var byLoc = {};
   if (!reg.ok) return byLoc;
   var regByLoc = {};
@@ -31114,6 +31270,7 @@ function _loadSalaryRowIndex(locs){
   locs.forEach(function(loc){
     if (byLoc[loc]) return;
     var entry = regByLoc[loc];
+    if (entry && _ly !== PAY_BASE_YEAR){ var _ye = _salaryEntryFor(loc, _ly); entry = _ye.ok ? _ye.entry : null; }
     if (!entry){ byLoc[loc] = []; return; }
     try {
       var ss = SpreadsheetApp.openById(entry.sheetId);
@@ -31294,12 +31451,13 @@ function _reconStatus(p){
 // v7.33 Етап2: список Salary-рядків локації для ручного дропдауна автозвірки.
 // Повертає [{rowNum, raw}] — назви рядків Salary-листа («Музика 230», «Охорона …»),
 // щоб для «не знайдено» Іра вибирала САМ Salary-рядок (ціль запису), не співробітника.
-function salaryReconcileRows(loc){
+function salaryReconcileRows(loc, year){
   loc = String(loc || '').trim();
   if (!loc) return {ok:false, error:'loc обовʼязковий'};
-  var idx = _loadSalaryRowIndex([loc]);
+  var y = Number(year) || _kyivYear();   // v7.690: рядки Salary року розрахунку
+  var idx = _loadSalaryRowIndex([loc], y);
   var rows = (idx[loc] || []).map(function(r){ return {rowNum: r.rowNum, raw: r.raw}; });
-  return {ok:true, loc:loc, rows:rows};
+  return {ok:true, loc:loc, year:y, rows:rows};
 }
 
 // PREVIEW: body = {loc, items:[{name, ipn, card, amount, vidNo}]}. Read-only.
@@ -31341,7 +31499,8 @@ function salaryReconcilePreview(body){
       return {it: it, emp: emp, via: via, ipn: ipn, score: score, fuzzyCands: fuzzyCands};
     });
 
-    var salIdx = _loadSalaryRowIndex([loc]);
+    var _sy = Number(body.year) || _kyivYear();   // v7.690: Salary року розрахунку
+    var salIdx = _loadSalaryRowIndex([loc], _sy);
     var reconMap = _loadSalaryReconMap();               // Етап3: збережені прив'язки emp→рядок
 
     var rows = pre.map(function(p){
@@ -31634,8 +31793,8 @@ function salaryReconcileApply(body){
     var by = _entryAuthor(body.by) || '?';   // v7.372
     var items = body.items || [];
     var now = new Date();
-    var month = Number(body.month) || (now.getMonth() + 1);
-    var year  = Number(body.year)  || now.getFullYear();
+    var month = Number(body.month) || Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
+    var year  = Number(body.year)  || _kyivYear(now);   // v7.690: рік місяця розрахунку → Salary того року
     if (!dryRun && _isMonthClosed(year, month)) return _closedMonthError(year, month);   // v7.612: і запис, і відкат — не в закритий / заморожений місяць
     var factCol1 = (month - 1) * 3 + 2;                 // 1-based Факт-колонка (лип=T)
     // ОКРУГЛЕННЯ суми до цілого. Іра ЗАВЖДИ округлює ВГОРУ (ceil): 2668.05→2669,
@@ -31644,10 +31803,9 @@ function salaryReconcileApply(body){
     var roundMode = String(body.roundMode || 'up').trim();
     function roundAmt(x){ return roundMode === 'math' ? Math.round(x) : Math.ceil(x); }
 
-    var salIdx = _loadSalaryRowIndex([loc]);
-    var reg = _salaryGetRegistry(); if (!reg.ok) return reg;
-    var entry = null; reg.rows.forEach(function(r){ if (r.loc === loc && !entry) entry = r; });
-    if (!entry) return {ok:false, error:'Локація "' + loc + '" не в Salary-реєстрі'};
+    var salIdx = _loadSalaryRowIndex([loc], year);
+    var _se = _salaryEntryFor(loc, year); if (!_se.ok) return {ok:false, error:_se.error};   // v7.690: Salary року розрахунку
+    var entry = _se.entry;
     var salSh = SpreadsheetApp.openById(entry.sheetId).getSheetByName(entry.listName) || SpreadsheetApp.openById(entry.sheetId).getSheets()[0];
     var hrSh = SpreadsheetApp.openById(HR_SHEET_ID).getSheetByName(HR_TAB_NAME);
     var logSh = _getSalaryReconLogSheet();
@@ -32137,7 +32295,7 @@ function cfoCloseMonth(p){
 //   Знімок — JSON-файл на Диску (властивість FIN_SNAP_FILE): минулі роки читаються один раз, поточний — раз на добу
 //   (піггі-бек на dashSnapshotTick, лише коли тік короткий). Відкриття сторінки файли локацій не читає.
 //   Польща й Управління (Житомир / Благо) — поза дашбордом.
-var FIN_YEARS = [2021, 2022, 2023, 2024, 2025, 2026];
+var FIN_YEARS = [2021, 2022, 2023, 2024, 2025, 2026, 2027];   // v7.690: + 2027 (файли PAY_FILES_BY_YEAR)
 // Файли минулих років (аудит 03.12.2026). 2026 — з реєстру локацій CONFIG.
 var FIN_FILES_HIST = {
   2021: {"Тичини": "1qQ-vQFSov_0D1rSmWAXRSHZKZYLauqUfvBTTxF6rq9M", "Осокорки": "1BPZGOgvSFZfzVa1boHv-0OwZYMGg7ZzQHkjOEn-2tAY", "Школа 228": "1byk_oBRuzpGS159HMrnmHWp2e_MDWE5sUIUs62yND3Q", "Позняки": "1B_r_Mn5kRM0yd9wsscZaORsnSIZBi3Y4jQy_4wZdcrE", "Кар'єрна": "1JHAbY48pDhyF4ECKbSXLni9H_CTadXxgDvmgQjv_09w", "Голосієво": "124qLKgEf15vk0-rxrZWsbbp3VG2yB3dHIqZmzeaVtLk", "Пуща": "13yZs5gh5ENBxF0ApGUzxC5T_hToLngi4fDpVsap4g-A", "Оранж": "1OBwHgkmENdYfJiD3TPc7h6MIuIQSmfTOqkaJwyY8F_A", "Бровари": "1r8sgoBXNMU1XXuN3MeLDuLuARMLpSC2GzbNGhmGRtR4", "Школа Осокорки": "18tvVXJ_5Lu6EMn4tK7Ac0YDqZ9RIZREa9QkklT8rX7E"},
@@ -32274,8 +32432,14 @@ function _finLocs2026(){
   return out;
 }
 function _finFilesFor(y, dups){
-  var m = Number(y) === 2026 ? _finLocs2026() : (FIN_FILES_HIST[y] || {});
+  var m = Number(y) === PAY_BASE_YEAR ? _finLocs2026() : (FIN_FILES_HIST[y] || _finLocsYear(y));
   return _finDedupFiles(m, dups);
+}
+// v7.690: файли року після базового — PAY_FILES_BY_YEAR (без закритих і Управління)
+function _finLocsYear(y){
+  var map = PAY_FILES_BY_YEAR[Number(y)] || {}, out = {};
+  Object.keys(map).forEach(function(l){ if (map[l] && !_locClosed(l) && !FIN_LOC_EXCLUDE.test(l)) out[l] = map[l]; });
+  return out;
 }
 // v7.682: один файл рахується ОДИН раз (у 2026 «Школа Кар'єрна» в реєстрі = файл Кар'єрної → мережа +1,35 млн).
 //   Лишається локація з найкоротшою назвою (головна), решта — у dups [{loc, id, same}] → «Що не зчиталось».
@@ -32358,7 +32522,7 @@ function _finSnapBuild(years, budgetMs){
   snap.years = snap.years || {};
   var curY = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy'));
   if (!years || !years.length){
-    years = FIN_YEARS.filter(function(y){ return y >= curY || !snap.years[y] || snap.years[y].partial || (Number(snap.years[y].ver) || 1) < FIN_SNAP_VER; });   // v7.682: + стара версія
+    years = FIN_YEARS.filter(function(y){ return y === curY || !snap.years[y] || snap.years[y].partial || (Number(snap.years[y].ver) || 1) < FIN_SNAP_VER; });   // v7.682: + стара версія
     if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M')) === 1 && FIN_YEARS.indexOf(curY - 1) !== -1 && years.indexOf(curY - 1) === -1) years.push(curY - 1);   // січень — дочитати грудень минулого
   }
   years.forEach(function(y){
@@ -36236,6 +36400,69 @@ function _diagOneFile(id){
     out.salary = {lastRow:sa.getLastRow(), lastCol:sa.getLastColumn(), first:sv.slice(0, 60).filter(String)};
   }
   return out;
+}
+// GET ?action=diag2027Routing&date=05.01.2027&actorId=1 — v7.690: сухий прогін (ЛИШЕ ЧИТАННЯ, нічого не пише) — кожен шлях операції цієї дати:
+//   шлях / локація / файл / аркуш / колонка / ✅. Садки й школи (Управління — поза звірками); закрита локація — «пропуск» (теж ✅).
+function diag2027Routing(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var ds = String(p.date || '05.01.2027'), d = _recParseDate(ds); if (!d) return {ok:false, error:'date: ДД.ММ.РРРР'};
+  var Y = d.getFullYear(), M = d.getMonth() + 1, out = [], cache = {};
+  var cfgV = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheets()[0].getDataRange().getValues(), locs = [], cfgBy = {};
+  for (var r = 1; r < cfgV.length; r++){ var l = trim(cfgV[r][2]); if (!l || !trim(cfgV[r][3]) || /управл/i.test(trim(cfgV[r][1])) || FIN_LOC_EXCLUDE.test(l)) continue; locs.push(l); cfgBy[l] = cfgV[r]; }
+  var only = trim(p.loc); if (only) locs = locs.filter(function(x){ return x === only; });
+  var open = function(id){ return cache[id] || (cache[id] = SpreadsheetApp.openById(id)); };
+  var add = function(path, loc, f){
+    var rec = {path:path, loc:loc};
+    try { var x = f() || {}; for (var k in x) rec[k] = x[k]; } catch(e){ rec.ok = false; rec.err = String(e && e.message || e); }
+    rec.mark = rec.skip ? '✅ пропуск' : (rec.ok ? '✅' : '❌'); out.push(rec);
+  };
+  locs.forEach(function(loc){
+    var closed = _locClosed(loc) && Y !== PAY_BASE_YEAR;
+    if (closed){ add('усі шляхи', loc, function(){ return {ok:true, skip:true, note:'закрита ' + CLOSED_LOCS[loc] + ' — файлу ' + Y + ' немає, шляхи пропускаються'}; }); return; }
+    add('1 Payment: звірка / автовнесення / ліміт «бюджет − факт»', loc, function(){
+      var reg = _payRegFor(loc, Y); if (!reg) return {ok:false, err:'файлу Payment ' + Y + ' немає'};
+      var ss = open(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0], hdr = sh.getRange(1, 1, 3, sh.getLastColumn()).getValues();
+      var mc = _detectMonthColByHeader(hdr, M - 1), LO = _paymentLayout(reg.colsPerMonth || 5);
+      return {ok:mc >= 0 && reg.year === Y, file:ss.getName(), sheet:sh.getName(), col:mc >= 0 ? 'факт ' + _colLetter(_factColForType(mc, 'studies')) + ', бюджет ' + _colLetter(mc + LO.budNavch) : 'місяць ' + M + ' не знайдено',
+              note:'закритий місяць: ' + (_closedMonthsSet()[Y + '-' + M] ? 'так' : 'ні') + ' (рік ' + Y + ')'};
+    });
+    add('2 OPEX: автовнесення / рознесення / «Ліміти» / ⚠️ понад бюджет', loc, function(){
+      var ls = _opexLocSheet(loc, Y); if (!ls) return {ok:false, err:'OPEX ' + Y + ' не знайдено'};
+      var V = ls.sheet.getRange(1, 1, 30, 1).getValues(), n = 0; for (var i = 2; i < 30; i++) if (trim(V[i][0]) && !_opexIsSkippedCategory(trim(V[i][0]))) n++;
+      return {ok:n > 0, file:ls.sheet.getParent().getName(), sheet:ls.sheet.getName(), col:'факт ' + _colLetter((M - 1) * 3 + 1) + ', бюджет ' + _colLetter(_opexBudgetCol(M) - 1), note:n + ' статей'};
+    });
+    add('3 Salary: звірка ЗП / ЗП з виписки / «Фонд ЗП» поточний', loc, function(){
+      var e = _salaryEntryFor(loc, Y); if (!e.ok) return {ok:false, err:e.error};
+      var ss = open(e.entry.sheetId), sh = ss.getSheetByName(e.entry.listName || 'Salary');
+      return {ok:!!sh, file:ss.getName(), sheet:sh ? sh.getName() : '—', col:'факт ' + _colLetter((M - 1) * 3 + 1) + ', бюджет ' + _colLetter((M - 1) * 3 + 2), note:e.entry.virtual ? 'блок у файлі хоста (лише читання)' : ''};
+    });
+    if (M === 1) add('4 «Фонд ЗП»: минулий місяць (грудень ' + (Y - 1) + ')', loc, function(){
+      var e = _salaryEntryFor(loc, Y - 1); if (!e.ok) return {ok:false, err:e.error};
+      var ss = open(e.entry.sheetId), sh = ss.getSheetByName(e.entry.listName || 'Salary');
+      return {ok:!!sh, file:ss.getName(), sheet:sh ? sh.getName() : '—', col:'факт ' + _colLetter(11 * 3 + 1) + ', бюджет ' + _colLetter(11 * 3 + 2)};
+    });
+    add('4 «Боржники»: бюджет і факт', loc, function(){
+      var c = _payCfgRowYear(cfgBy[loc], Y); if (!c) return {ok:false, err:'файлу немає'};
+      var ss = open(trim(c[3])), sh = ss.getSheetByName(trim(c[4]) || 'Payment') || ss.getSheets()[0];
+      return {ok:true, file:ss.getName(), sheet:sh.getName(), col:'місяць ' + M};
+    });
+    if (Y > PAY_BASE_YEAR) add('4 «Боржники»: залишок / переплата грудня ' + (Y - 1), loc, function(){
+      var up = _cfoClosedUpTo(loc, Y - 1), c = _payCfgRowYear(cfgBy[loc], Y - 1); if (!c) return {ok:false, err:'файлу немає'};
+      var ss = open(trim(c[3])), sh = ss.getSheetByName(trim(c[4]) || 'Payment') || ss.getSheets()[0], hdr = sh.getRange(1, 1, 3, sh.getLastColumn()).getValues(), mc = _detectMonthColByHeader(hdr, 11);
+      return {ok:mc >= 0, file:ss.getName(), sheet:sh.getName(), col:mc >= 0 ? 'грудень ' + _colLetter(mc) + '…' : 'грудень не знайдено', note:up >= 12 ? 'грудень закрито CFO — не рахується' : 'закрито CFO до місяця ' + up};
+    });
+    add('5 «Оплати-Рік» (нічний перезбір)', loc, function(){
+      var c = _payCfgRowYear(cfgBy[loc], Y); if (!c) return {ok:false, err:'файлу немає'};
+      return {ok:true, file:open(trim(c[3])).getName(), sheet:trim(c[4]) || 'Payment'};
+    });
+  });
+  add('6 Фінансовий дашборд ' + Y, 'мережа', function(){
+    var f = _finFilesFor(Y, []), ks = Object.keys(f); return {ok:FIN_YEARS.indexOf(Y) !== -1 && ks.length > 0, note:ks.length + ' файлів: ' + ks.join(', ')};
+  });
+  add('7 Борщагівка ' + Y, 'Борщагівка', function(){ return {ok:!_yearFileId('Борщагівка', Y) && !(PAY_FILES_BY_YEAR[Y] || {})['Борщагівка'], note:'у реєстрі ' + Y + ' немає'}; });
+  var bad = out.filter(function(x){ return x.mark === '❌'; }).length;
+  return {ok:true, date:ds, year:Y, month:M, rows:out, bad:bad, total:out.length};
 }
 function diagSpreadsheet(p){
   p = p || {};
@@ -50840,7 +51067,8 @@ function getDebtsLive(params){
     for (var ci = 1; ci < configData.length; ci++){
       var cfg = configData[ci]; if (!trim(cfg[2]) || !trim(cfg[3])) continue;
       var rows;
-      try { rows = _aggYearLocRows(cfg, now, updateStr); } catch(e){ errors.push(trim(cfg[2]) + ': ' + (e && e.message)); continue; }
+      var _cfgY = _payCfgRowYear(cfg, _kyivYear(now)); if (!_cfgY) continue;   // v7.690
+      try { rows = _aggYearLocRows(_cfgY, now, updateStr); } catch(e){ errors.push(trim(cfg[2]) + ': ' + (e && e.message)); continue; }
       rows.forEach(function(row){
         var loc = row[0], name = String(row[5] || '').trim();
         if (!name || /^\(без імені/i.test(name)) return;
@@ -51181,7 +51409,7 @@ function _bankPurposeMap(){
 // ── PAYMENT ──
 function _notesPayment(loc, year, months, dryRun, opt){
   opt = opt || {}; var noNotes = opt.notes === false, doFx = opt.fx !== false;
-  var reg = _getLocationPaymentRegistry(loc);
+  var reg = _payRegFor(loc, year);   // v7.690: файл року
   if (!reg || !reg.sheetId) return {ok:false, error:'Payment «' + loc + '» не знайдено в реєстрі'};
   var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
   var data = sh.getDataRange().getValues(), cpm = reg.colsPerMonth || 5, LO = _paymentLayout(cpm);
@@ -51191,6 +51419,7 @@ function _notesPayment(loc, year, months, dryRun, opt){
   var pays = {};
   _noteCfgRows(RECONCILE_LOG_SHEET).forEach(function(r){
     if (!locs[String(r[2] || '').trim()]) return;
+    if (_logYearOf(r[4]) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690: рядки іншого року — з іншого файлу
     var k = Number(r[8]) + '|' + Number(r[9]) + '|' + String(r[10] || '').trim();
     (pays[k] = pays[k] || []).push({text:_noteJoin([_noteDay(r[4]), _noteMoney(r[11]), String(r[6] || '').trim(), _noteIban4(r[3])]), amount:_opexNum(r[11]), sort:_noteSortKey(r[4])});
   });
@@ -51355,7 +51584,7 @@ function _noteEdrpouNames(bp, cmap){
 function _noteSortKey(v){ var d = _noteDay(v), m = /^(\d{2})\.(\d{2})$/.exec(d); return m ? m[2] + m[1] : d; }
 function _notesOpex(loc, year, months, dryRun, opt){
   opt = opt || {}; var noNotes = opt.notes === false, doFx = opt.fx !== false;
-  var ls = _opexLocSheet(loc); if (!ls) return {ok:false, error:'OPEX «' + loc + '» не знайдено в реєстрі'};
+  var ls = _opexLocSheet(loc, year); if (!ls) return {ok:false, error:'OPEX «' + loc + '» (' + year + ') не знайдено'};   // v7.690
   var sheet = ls.sheet, data = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 30), Math.max(sheet.getLastColumn(), 37)).getValues();
   var catRow = {}, rowName = {};
   for (var rn = 3; rn <= 30 && rn - 1 < data.length; rn++){
@@ -51371,6 +51600,7 @@ function _notesOpex(loc, year, months, dryRun, opt){
   var lines = {};   // рядок|місяць → [item]
   _noteCfgRows(OPEX_EXP_LOG_SHEET).forEach(function(r){
     if (String(r[0] || '').trim() !== loc || String(r[10] || 'внесено').trim() !== 'внесено') return;
+    if (_logYearOf(r[2], r[14]) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690
     var cat = String(r[6] || ''); if (cat.indexOf('→Salary') === 0 || cat === OPEX_SKIP_CAT) return;
     var row = catRow[_opexNormalizeCategoryName(cat).trim().toLowerCase()]; if (!row) return;
     var ref = String(r[3] || '').trim(), b = bp[ref] || {}, iv = inv[ref] || {}, c = cmap[_opexContractorKey(r[4], '')] || {};
@@ -51382,6 +51612,7 @@ function _notesOpex(loc, year, months, dryRun, opt){
   });
   _noteCfgRows(CASH_LOG_SHEET).forEach(function(r){
     if (String(r[2]) !== 'expense' || String(r[3] || '').trim() !== loc || String(r[13] || 'внесено') !== 'внесено') return;
+    if ((Number(r[6]) || PAY_BASE_YEAR) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690
     var k = Number(r[4]) + '|' + Number(r[7]);
     (lines[k] = lines[k] || []).push({day:_noteDay(r[0]), sort:_noteSortKey(r[0]), who:'Готівка', amount:_opexNum(r[8]), desc:_noteCleanCaption(r[11], loc)});
   });
@@ -51426,7 +51657,7 @@ function _notesOpex(loc, year, months, dryRun, opt){
 // ── SALARY ──
 function _notesSalary(loc, year, months, dryRun, opt){
   opt = opt || {}; var noNotes = opt.notes === false, doFx = opt.fx !== false;
-  var o = _salaryOpenSheet(loc); if (!o.ok) return {ok:false, error:o.error};
+  var o = _salaryOpenSheetY(loc, year); if (!o.ok) return {ok:false, error:o.error};   // v7.690: файл року
   var sheet = o.sheet, data = sheet.getDataRange().getValues();
   var hr = []; try { hr = _loadHrReconIndex(loc).all || []; } catch(_h){}
   var rate = {}; hr.forEach(function(e){ var k = _nameFoldTight(e.last + ' ' + e.first); if (e.rate) rate[k] = {rate:e.rate, model:e.calcModel || '', cond:e.workCond || ''}; });
@@ -51440,17 +51671,20 @@ function _notesSalary(loc, year, months, dryRun, opt){
   function reconRow(v){ var t = String(v || '').trim(); if (/^\d+$/.test(t)) return Number(t); return (rowByRaw[t] && !rawDup[t]) ? rowByRaw[t] : 0; }
   _noteCfgRows(SALARY_RECON_LOG).forEach(function(r){
     if (!locs[String(r[2] || '').trim()]) return;
+    if (_logYearOf(r[0]) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690
     var rr = reconRow(r[8]); if (!rr) return;
     push(rr + '|' + Number(r[9]), {text:_noteJoin([_noteDay(r[0]), _noteMoney(r[12]), 'карта' + (r[6] ? ' …' + String(r[6]).replace(/\D/g, '').slice(-4) : ''), 'відомість №' + String(r[3] || '—')]), amount:_opexNum(r[12])});
   });
   var byName = {}; for (var r0 = 3; r0 < data.length; r0++){ var n0 = String(data[r0][0] || '').trim(); if (n0) byName[_nameFoldTight(n0)] = r0 + 1; }
   _noteCfgRows(OPEX_EXP_LOG_SHEET).forEach(function(r){
     var cat = String(r[6] || ''); if (!locs[String(r[0] || '').trim()] || cat.indexOf('→Salary: ') !== 0 || String(r[10] || 'внесено') !== 'внесено') return;
+    if (_logYearOf(r[2], r[14]) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690
     var row = byName[_nameFoldTight(cat.replace(/^→Salary:\s*/, ''))]; if (!row) return;
     push(row + '|' + Number(r[7]), {text:_noteJoin([_noteDay(r[2]), _noteMoney(r[5]), 'банк, ФОП', String(r[12] || '').trim()]), amount:_opexNum(r[5])});
   });
   _noteCfgRows(CASH_LOG_SHEET).forEach(function(r){
     if (String(r[2]) !== 'salary' || !locs[String(r[3] || '').trim()] || String(r[13] || 'внесено') !== 'внесено') return;
+    if ((Number(r[6]) || PAY_BASE_YEAR) !== (Number(year) || PAY_BASE_YEAR)) return;   // v7.690
     push(Number(r[4]) + '|' + Number(r[7]), {text:_noteJoin([_noteDay(r[0]), _noteMoney(r[8]), 'готівка', String(r[11] || '').slice(0, 120)]), amount:_opexNum(r[8])});
   });
   // допи: відмітки місяця-джерела по заняттю (для кількості занять у рядку заняття)
@@ -51609,9 +51843,9 @@ function fxMigrate(body){
   if (/Житомир|Благо/.test(loc)) return {ok:false, error:'Управління не чіпаємо'};
   try {
     var ss = null, shN = '';
-    if (kind === 'payment'){ var reg = _getLocationPaymentRegistry(loc); if (reg && reg.sheetId){ ss = SpreadsheetApp.openById(reg.sheetId); shN = (ss.getSheetByName(reg.sheetName) || ss.getSheets()[0]).getName(); } }
-    else if (kind === 'opex'){ var ls = _opexLocSheet(loc); if (ls){ ss = ls.sheet.getParent(); shN = ls.sheet.getName(); } }
-    else if (kind === 'salary'){ var so = _salaryOpenSheet(loc); if (so.ok){ ss = so.sheet.getParent(); shN = so.sheet.getName(); } }
+    if (kind === 'payment'){ var reg = _payRegFor(loc, year); if (reg && reg.sheetId){ ss = SpreadsheetApp.openById(reg.sheetId); shN = (ss.getSheetByName(reg.sheetName) || ss.getSheets()[0]).getName(); } }
+    else if (kind === 'opex'){ var ls = _opexLocSheet(loc, year); if (ls){ ss = ls.sheet.getParent(); shN = ls.sheet.getName(); } }
+    else if (kind === 'salary'){ var so = _salaryOpenSheetY(loc, year); if (so.ok){ ss = so.sheet.getParent(); shN = so.sheet.getName(); } }
     if (!ss) return {ok:false, error:kind + ' «' + loc + '» не знайдено'};
     var before = dryRun ? null : _fxSnapshot(ss);
     var o = {fx:true, notes:false, only:String(body.only || '')}, r, rsv = null;
@@ -52872,25 +53106,26 @@ function _notesDirtyKeys(action, body, result){
   var Y = Number(body.year) || new Date().getFullYear(), out = [];
   function add(kind, loc, m, y){ loc = String(loc || '').trim(); m = Number(m) || 0; if (loc && m >= 1 && m <= 12) out.push(kind + '|' + loc + '|' + (y || Y) + '|' + m); }
   function next(m){ return m === 12 ? 1 : m + 1; }
+  function ny(m){ return Number(m) === 12 ? Y + 1 : Y; }   // v7.690: грудень → січень наступного року
   var items = body.items || [];
   switch (action){
     case 'reconcileApply':
       items.forEach(function(it){ var mo = Number(it.month) || Number(body.month) || 0;
-        if (!mo){ var d = _recParseDate ? _recParseDate(String(it.date || '')) : null; mo = d ? d.getMonth() + 1 : 0; } add('payment', result.loc, mo); });
+        if (!mo){ var d = _recParseDate ? _recParseDate(String(it.date || '')) : null; mo = d ? d.getMonth() + 1 : 0; } add('payment', result.loc, mo, _opYear(it.year, it.date, Y)); });
       break;
     case 'exportAttendance': case 'exportAttendanceToPayments':
       (result.months || (result.payments && result.payments.months) || []).forEach(function(m){ add('payment', body.loc, m); });
-      if (body.month){ add('payment', body.loc, next(Number(body.month))); if (action === 'exportAttendance') add('salary', body.loc, next(Number(body.month))); }
+      if (body.month){ add('payment', body.loc, next(Number(body.month)), ny(body.month)); if (action === 'exportAttendance') add('salary', body.loc, next(Number(body.month)), ny(body.month)); }
       break;
     case 'exportToSalaryExtras': case 'exportPredmetnykyToSalary':
-      if (body.month) add('salary', body.loc, next(Number(body.month)));
+      if (body.month) add('salary', body.loc, next(Number(body.month)), ny(body.month));
       break;
     case 'addLocPaymentDop': case 'setLocPaymentBudget': case 'exportVacationDiscountToPayments':
       add('payment', body.loc, body.month); break;
     case 'opexAddExpenses':
-      items.forEach(function(it){ if (!it.skip) add('opex', it.loc || body.loc, it.month || body.month); }); break;
+      items.forEach(function(it){ if (!it.skip) add('opex', it.loc || body.loc, it.month || body.month, _opYear(it.year, it.date, Y)); }); break;
     case 'salaryAddExtrasPayments':
-      items.forEach(function(it){ if (!it.skip) add('salary', it.loc || body.loc, it.month || body.month); }); break;
+      items.forEach(function(it){ if (!it.skip) add('salary', it.loc || body.loc, it.month || body.month, _opYear(it.year, it.date, Y)); }); break;
     case 'salaryReconcileApply':
       add('salary', body.loc || result.loc, body.month || result.month); break;
     case 'cashAdd': case 'cashCancel':

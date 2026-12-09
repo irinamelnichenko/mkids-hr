@@ -784,7 +784,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.567: примітки-розшифровки (Payment / OPEX / Salary) ──
 {
   const N = new Function([varLine('NOTE_TAG'), varLine('NOTE_USER_SEP'), fn('_noteRound'), fn('_noteMoney'), fn('_noteDay'), fn('_noteCompose'),
-    fn('_noteMerge'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_notesDirtyKeys')].join('\n') +
+    fn('_noteMerge'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_kyivYear'), fn('_opYear'), fn('_notesDirtyKeys')].join('\n') +
     '\nreturn {_noteMoney, _noteDay, _noteCompose, _noteMerge, _noteDopLines, _noteIban4, _noteJoin, _notesDirtyKeys};')();
   // Ткаченко Вікторія (Позняки): «Бюджет доп» листопада = відмітки жовтня 6 030
   const tk = [['Арт', 370, '2026-10-01'], ['Логопед', 650, '2026-10-02'], ['Логопед', 650, '2026-10-06'], ['Лего', 370, '2026-10-08'], ['Театр', 500, '2026-10-19'],
@@ -1292,7 +1292,7 @@ if (src.indexOf('\nfunction _invBankView(') >= 0){
     {yus: 3800, yusDop: null, shev: false, held: [false, false, false, true], entry: {fee: 25500, paid: 5000, debt: 20500, contract: '03.11.2026'}});
   const sameFns = ['_bankKidsFromRows', '_bankDebtorsCalc', '_bankEntryCalc', '_bankSuspectDebts', '_bankHoldFilter'].every((f) => new RegExp(f + '\\(').test(fn('_invBankView')));
   check('рахунки = групи «Банк»: та сама функція', 'рахунки кличуть ті самі _bank*-функції, що й боржники груп; _bankDebtData — теж через _bankKidsFromRows; старої логіки v7.528 немає',
-    {same: sameFns, bank: /_bankKidsFromRows\(rows, M(, Y)?\)/.test(fn('_bankDebtData')), old: ['_invPrevBalances', '_invSplit', '_invStudyCalc', '_invExtrasCalc'].filter((f) => src.indexOf('\nfunction ' + f + '(') >= 0)},
+    {same: sameFns, bank: /_bankKidsFromRows\(rows, M(, Y(, prevRows)?)?\)/.test(fn('_bankDebtData')), old: ['_invPrevBalances', '_invSplit', '_invStudyCalc', '_invExtrasCalc'].filter((f) => src.indexOf('\nfunction ' + f + '(') >= 0)},
     {same: true, bank: true, old: []});
 }
 
@@ -1784,7 +1784,7 @@ if (src.indexOf('\nfunction _invTickDue(') >= 0){
     {links: out.map((x) => x.marks + '→' + x.payment), kish: sum[norm('Кіщенко Міланія')] && sum[norm('Кіщенко Міланія')].m[12], left: Object.keys(sum).filter((k) => !pay[k]).sort()},
     {links: ['Лапутько Максим→Лапутько М аксим Віталійович', 'Кіщенко Меланія→Кіщенко Міланія'], kish: 980, left: [norm('Нема Ніде'), norm('Петренко Іван')].sort()});
   check('закриті / заморожені місяці: OPEX і ЗП з відомості', 'opexAddExpenses пропускає позицію закритого місяця, salaryReconcileApply відмовляє (запис і відкат)',
-    {opex: /_isMonthClosed\(year, mon\)/.test(fn('opexAddExpenses')), sal: /if \(!dryRun && _isMonthClosed\(year, month\)\) return _closedMonthError/.test(fn('salaryReconcileApply')),
+    {opex: /_isMonthClosed\((year|iy), mon\)/.test(fn('opexAddExpenses')), sal: /if \(!dryRun && _isMonthClosed\(year, month\)\) return _closedMonthError/.test(fn('salaryReconcileApply')),
      dop: /_dopLinkMarks\(/.test(fn('_exportAttendanceToPaymentsCore'))}, {opex: true, sal: true, dop: true});
 }
 
@@ -2058,8 +2058,8 @@ if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
       _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, factNavch: 0, factVstup: 1, factDop: 2, factHarch: 3, budDop: 4, budHarch: 5, budNavch: 6} : {cpm: 5, factNavch: 0, factVstup: 1, factDop: 2, budDop: 3, budNavch: 4}),
       SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
       _recParseDate: () => new Date(2026, 11, 1), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
-      _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0};
-    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
+      _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0, _kyivYear: () => 2026};
+    const RA = new Function(...Object.keys(env2), [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? [varLine('PAY_BASE_YEAR'), fn('_opYear'), fn('_payRegFor'), fn('_reconcileApplyByYear')] : []).concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_factColForType','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).map(fn)).join('\n') + '\nreturn reconcileApply;')(...Object.values(env2));
     return {pay, log, RA};
   };
   const parts = (ref, amts, types) => amts.map((x, k) => ({childRow: 10 + k, childName: k ? 'Коваль Ігор' : 'Коваль Марта', amount: x, date: '01.12.2026', ref: ref + '/' + (k + 1), payerRaw: 'Петренко Олена',
@@ -2297,6 +2297,75 @@ if (src.indexOf('\nfunction _finParseCF(') >= 0 && src.indexOf('FIN_MON_RU') >= 
     {jan: C.months[0], dec: C.months[11], may: FD._finMonthOf('Май 21'), mar: FD._finMonthOf('Март 21')}, {jan: {cfIn: 100, cash: 550}, dec: {cfIn: 111, cash: 561}, may: 4, mar: 2});
 }
 
+// ── v7.690: файл року = рік операції; сухий прогін на 05.01.2027 ──
+if (src.indexOf('\nfunction _payRegFor(') >= 0){
+  const ids = {}, opened = [];
+  const envY = {trim: (x) => String(x == null ? '' : x).trim(), _kyivYear: () => 2027, _journalNormName: env._journalNormName,
+    SpreadsheetApp: {openById: (id) => { opened.push(id); return {getName: () => 'F_' + id.slice(0, 4), getSheetByName: (n) => (n === 'OPEX' || n === 'Payment' || n === 'Salary') ? {name: n, id} : null}; }},
+    _getLocationPaymentRegistry: (l) => (l === 'Невідома' ? null : {typ: /Житомир|Благо/.test(l) ? 'Управління' : 'Садочок', sheetId: 'REG26_' + l, sheetName: 'Payment', colsPerMonth: l === 'Школа 228' ? 7 : 5}),
+    _cfoClosedUpTo: (l, y) => (l === 'Закрито' && y === 2026 ? 12 : 0)};
+  const Y = new Function(...Object.keys(envY), [varBlock('PAY_FILES_BY_YEAR'), varLine('PAY_BASE_YEAR'), varBlock('CLOSED_LOCS'), varBlock('PAY_SUBLOCATIONS'),
+    varLine('BANK_DEBT_MIN'), varLine('MONTHS_CAL'), varLine('FIN_LOC_EXCLUDE')].join('\n') + '\n' +
+    ['_locClosed', '_subLocOf', '_recParseDate', '_yearFileId', '_opYear', '_logYearOf', '_payRegFor', '_payCfgRowYear', '_finLocsYear', '_invMoneyUa', '_bankMoney', '_dopAnKid', 'toNum', '_bankKidsFromRows']
+      .filter((f) => f !== 'toNum' || src.indexOf('\nfunction toNum(') >= 0).map(fn).join('\n') +
+    '\nreturn {PAY_FILES_BY_YEAR, _yearFileId, _opYear, _logYearOf, _payRegFor, _payCfgRowYear, _finLocsYear, _bankKidsFromRows, _opexLocSheet: null};')(...Object.values(envY));
+  const F27 = Y.PAY_FILES_BY_YEAR[2027];
+  check('2027 v7.690: Борщагівка прибрана з файлів 2027', 'закрита 30.11.2026 — у реєстрі 2027 її немає, решта 12 локацій + 4 Управління',
+    {bor: 'Борщагівка' in F27, n: Object.keys(F27).length, fin: Object.keys(Y._finLocsYear(2027)).sort().length, finBor: 'Борщагівка' in Y._finLocsYear(2027), finUpr: Object.keys(Y._finLocsYear(2027)).some((l) => /Житомир|Благо/.test(l))},
+    {bor: false, n: 16, fin: 12, finBor: false, finUpr: false});
+  check('2027 v7.690: рік операції', 'дата платежу визначає рік: 05.01.2027 → 2027, 31.12.2026 → 2026 (навіть у січні); явний рік головніший; без дати — сьогодні',
+    [Y._opYear('', '05.01.2027', 2026), Y._opYear('', '31.12.2026', 2027), Y._opYear('', '2027-01-05', 2026), Y._opYear(2026, '05.01.2027', 2027), Y._opYear('', '', 2027), Y._opYear(undefined, undefined, 2026),
+     Y._logYearOf('03.01.2027'), Y._logYearOf('31.12.2025'), Y._logYearOf('05.01.2027', 2026)],
+    [2027, 2026, 2027, 2026, 2027, 2026, 2027, 2026, 2026]);
+  const kar = F27["Кар'єрна"];
+  check('2027 v7.690: файл року за локацією', 'Осокорки 2027 → Осокорки_27; Школа Кар\'єрна 2027 → файл Кар\'єрної (спільний бюджет); Борщагівка 2027 — немає; 2026 — реєстр CONFIG',
+    {oso: Y._yearFileId('Осокорки', 2027) === F27['Осокорки'], sch: Y._yearFileId("Школа Кар'єрна", 2027) === kar, bor: Y._yearFileId('Борщагівка', 2027), base: Y._yearFileId('Осокорки', 2026),
+     reg: Y._payRegFor('Осокорки', 2027), reg26: Y._payRegFor('Осокорки', 2026).sheetId, regBor: Y._payRegFor('Борщагівка', 2027), reg228: Y._payRegFor('Школа 228', 2027).colsPerMonth},
+    {oso: true, sch: true, bor: '', base: '', reg: {typ: 'Садочок', sheetId: F27['Осокорки'], sheetName: 'Payment', colsPerMonth: 5, year: 2027}, reg26: 'REG26_Осокорки', regBor: null, reg228: 7});
+  const cfg = ['Садочки', 'Садочок', 'Тичини', 'REG26', 'Payment', 5];
+  check('2027 v7.690: агрегат «Оплати-Рік» і «Боржники» — файл поточного року', 'рядок реєстру CONFIG з id файлу 2027; 2026 — без змін; Борщагівка 2027 — пропуск',
+    {y27: Y._payCfgRowYear(cfg, 2027).slice(2, 5), y26: Y._payCfgRowYear(cfg, 2026) === cfg, bor: Y._payCfgRowYear(['', '', 'Борщагівка', 'B', 'Payment'], 2027), orig: cfg[3]},
+    {y27: ['Тичини', F27['Тичини'], 'Payment'], y26: true, bor: null, orig: 'REG26'});
+  // «Боржники» січня 2027: бюджет/факт — 2027, залишок / переплата — грудень 2026 (поки CFO не закрила грудень)
+  const row = (loc, name, m, f, b) => { const r = Array(6 + 72 + 6).fill(0); r[0] = loc; r[5] = name; r[r.length - 1] = ''; r[6 + (m - 1) * 6] = f; r[6 + (m - 1) * 6 + 3] = b; return r; };
+  const cur = [row('Тест', 'Коваль Марта', 1, 0, 20000), row('Закрито', 'Іванюк Ліна', 1, 0, 20000)];
+  const prev = [row('Тест', 'Коваль Марта', 12, 25000, 20000), row('Тест', 'Вибула Оля', 12, 0, 20000), row('Закрито', 'Іванюк Ліна', 12, 26000, 20000)];
+  const K = Y._bankKidsFromRows(cur, 1, 2027, prev), K0 = Y._bankKidsFromRows(cur, 1, 2027);
+  const kk = (k) => Object.values(k.by).map((x) => x.name + ' ' + x.bs + '/' + x.overN + (x.overMonths.n.length ? ' ' + x.overMonths.n.join(',') : ''));
+  check('2027 v7.690: «Боржники» січня — переплата грудня 2026', 'бюджет січня 2027; переплата грудня 2026 (+5 000) — так; грудень закрито CFO — ні; вибула (нема в 2027) — не з\'являється',
+    {with: kk(K), without: kk(K0)},
+    {with: ['Коваль Марта 20000/5000 грудень 2026 +5 000', 'Іванюк Ліна 20000/0'], without: ['Коваль Марта 20000/0', 'Іванюк Ліна 20000/0']});
+  // сухий прогін: кожен шлях на 05.01.2027 → той самий файл 2027 локації
+  const D = '05.01.2027', yr = Y._opYear('', D, 2026), locs = ['Осокорки', 'Позняки', 'Тичини', "Кар'єрна", "Школа Кар'єрна", 'Голосієво', 'Пуща', 'Оранж', 'Бровари', 'Кругла', 'Бігова', 'Школа Осокорки', 'Школа 228'];
+  const bad = [];
+  locs.forEach((l) => {
+    const host = l === "Школа Кар'єрна" ? "Кар'єрна" : l, want = F27[host];
+    const paths = {payment: (Y._payRegFor(l, yr) || {}).sheetId, opex: Y._yearFileId(l, yr), salary: Y._yearFileId(l, yr), aggregate: (Y._payCfgRowYear(['', '', l, 'X', 'Payment'], yr) || [])[3]};
+    Object.keys(paths).forEach((k) => { if (!want || paths[k] !== want) bad.push(l + ':' + k); });
+  });
+  check('2027 v7.690: сухий прогін 05.01.2027', 'оплати / OPEX / ЗП / агрегат → файл 2027 кожної локації (Школа Кар\'єрна → Кар\'єрна_27); Борщагівка — пропуск',
+    {year: yr, bad, bor: [Y._payRegFor('Борщагівка', yr), Y._yearFileId('Борщагівка', yr)]}, {year: 2027, bad: [], bor: [null, '']});
+  // reconcileApply: виписка через Новий рік — кожен рядок у файл свого року, details у порядку items
+  const calls = [];
+  const RB = new Function('_reconcileApplyCore', '_kyivYear', '_recParseDate', 'trim', fn('_opYear') + '\n' + fn('_reconcileApplyByYear') + '\nreturn _reconcileApplyByYear;')(
+    (b) => { calls.push(b.year + ':' + b.items.map((x) => x.ref).join(',')); return {ok: true, loc: 'Тест', written: b.items.length, skipped: 0, errors: 0, details: b.items.map((x) => ({ref: x.ref, status: 'written'}))}; },
+    () => 2027, new Function(fn('_recParseDate') + '\nreturn _recParseDate;')(), envY.trim);
+  const ra = RB({iban: 'UA1', items: [{ref: 'A', date: '31.12.2026'}, {ref: 'B', date: '05.01.2027'}, {ref: 'C', date: '30.12.2026'}]});
+  check('2027 v7.690: звірка оплат через Новий рік', '31.12 і 30.12 — Payment 2026, 05.01 — Payment 2027; відповідь у порядку виписки',
+    {calls, order: ra.details.map((d) => d.ref + d.year), written: ra.written}, {calls: ['2026:A,C', '2027:B'], order: ['A2026', 'B2027', 'C2026'], written: 3});
+  check('2027 v7.690: шляхи переведено на рік операції', 'OPEX/Salary/примітки/готівка/агрегати/«Банк»/дашборд — через файл року; грудень 2026 і далі в 2026',
+    {opexItem: /var iy = _opYear\(it\.year, date, year\)/.test(fn('opexAddExpenses')) && /getCtx\(iloc, iy\)/.test(fn('opexAddExpenses')),
+     opexSheet: /_yearFileId\(loc, y\)[\s\S]*getSheetByName\('OPEX'\)/.test(fn('_opexLocSheet')),
+     salExtras: /_salaryOpenSheetY\(l, y\)/.test(fn('salaryAddExtrasPayments')),
+     salRecon: /_salaryEntryFor\(loc, year\)/.test(fn('salaryReconcileApply')) && /_loadSalaryRowIndex\(\[loc\], _sy\)/.test(fn('salaryReconcilePreview')),
+     yearly: /_payCfgRowYear\(cfgRow, _aggY\)/.test(fn('_aggregatePaymentsYearlyImpl')),
+     debt: /_payCfgRowYear\(cfg, Y\)/.test(fn('_bankDebtData')) && /_cfoClosedUpTo\(loc, Y - 1\) >= 12/.test(fn('_bankDebtData')),
+     limits: /_opexLocSheet\(loc, Number\(y\) \|\| _kyivYear\(\)\)/.test(fn('_bankOpexCats')),
+     fund: /_salaryEntryFor\(loc, Y - 1\)/.test(fn('_bankSalaryData')),
+     fin: /2027\]/.test(varLine('FIN_YEARS')), pend: /_payRegFor\(loc, year\)/.test(fn('rcPendApply'))},
+    {opexItem: true, opexSheet: true, salExtras: true, salRecon: true, yearly: true, debt: true, limits: true, fund: true, fin: true, pend: true});
+}
+
 // ── v7.689: квота + сума заявки ──
 if (src.indexOf('\nfunction _invAmountSane(') >= 0){
   const H = new Function('var INV_AMOUNT_MAX = 1000000, INV_BUDGET_GAP_MS = 3600000, DSNAP_DAY_MIN_AGE_S = 18000, DSNAP_DAY_MAX_AGE_S = 19800;\n' +
@@ -2473,9 +2542,9 @@ if (src.indexOf('\nfunction rcPendApply(') >= 0){
     SpreadsheetApp: {openById: () => ({getSheetByName: () => paySh, getSheets: () => [paySh]})}, _getReconcileLogSheet: () => logSh,
     _recParseDate: () => new Date(2026, 11, 5), _detectMonthColByHeader: (d, m) => (m === 11 ? 5 : -1), _payRedirect: (d, r) => r,
     _fxAddCell: () => false, toNum: (v) => Number(v) || 0, _colLetter: (c) => 'C' + c, _prepayGuessAfterApply: () => 0,
-    _rcPendRead: () => store, _rcReqValues: () => [], _rcLocAccounts: () => accs, _rcNetEdr: () => ({}), Utilities: {formatDate: () => ''}};
-  const PA = new Function(...Object.keys(env3), ['RC_SPLIT_COL', 'RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_AUTO_MANUAL_RE', 'RC_NET_RE', 'RC_PA_KINDS', 'RC_PEND_FROM_DEF'].map(varLine).join('\n') + '\n' +
-    ['trim', '_invMoneyUa', '_bankMoney', '_rcSplitBase', '_rcSplitText', '_factColForType', '_reconcileApplyCore', '_rcPendLogSets', '_rcPendIsApplied', '_rcIsNetPay', '_rcPaColMax', '_rcPaPartsErr', 'rcPendApply'].map(fn).join('\n') +
+    _rcPendRead: () => store, _rcReqValues: () => [], _rcLocAccounts: () => accs, _rcNetEdr: () => ({}), Utilities: {formatDate: () => ''}, _kyivYear: () => 2026};
+  const PA = new Function(...Object.keys(env3), ['RC_SPLIT_COL', 'RC_AUTO_BY', 'RC_AUTO_KEY', 'RC_AUTO_MANUAL_RE', 'RC_NET_RE', 'RC_PA_KINDS', 'RC_PEND_FROM_DEF'].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? ['PAY_BASE_YEAR'] : []).map(varLine).join('\n') + '\n' +
+    ['trim', '_invMoneyUa', '_bankMoney', '_rcSplitBase', '_rcSplitText', '_factColForType', '_reconcileApplyCore', '_rcPendLogSets', '_rcPendIsApplied', '_rcIsNetPay', '_rcPaColMax', '_rcPaPartsErr', 'rcPendApply'].concat(src.indexOf('\nfunction _payRegFor(') >= 0 ? ['_opYear', '_payRegFor'] : []).map(fn).join('\n') +
     '\nreturn rcPendApply;')(...Object.values(env3));
   const one = (key, parts, x) => PA(Object.assign({actorId: 1, by: 'cfo', key, parts}, x || {})).results[0];
   const dry = one('R|D', [{row: 10, childName: 'Коваль Марта', amount: 1000, type: 'navch'}, {row: 11, childName: 'Коваль Ігор', amount: 500, type: 'extras'}], {dryRun: true});
