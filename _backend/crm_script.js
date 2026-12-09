@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.697: КВОТА — кеш запуску (_xm) для автовнесення й боржників; автовнесення без уже внесених і старших 7 днів; бюджети: черга локації раз на прогін; запасний тік черги — лише колонка статусу; примітки — місяці файлу разом; дашборд — збірка на запит теж свіжа, вдень без перебудови відсутніх; лічильники тригерів одним записом
 // v7.696: tgInvoiceCbTest — тестова кнопка в групу «Банк» (send/check/clean), перевірка, що натискання доходять до бота
 // v7.695: «Онлайн» (школи) — реєстр CONFIG «Онлайн_навчання» + журнал; у місяці онлайну до сплати = онлайн-сума (+ залишок у бюджеті понад договір) для «Боржників», рахунків і ліміту автовнесення; Payment/договір без змін; onlineCandidates (CFO). Бот рахунків: кнопки статті (inline), «Зарплата» → ЗП (Salary), «Не рахунок»; сума-дата (30,11) не приймається — «Яка сума?» з кнопкою; розбір «Разом:\r\n 4 860,0»; tgInvoiceAllowCallbacks
 // v7.694: bankHrGroupsSend — директорам у тему Salary групи «Банк»: у картках HR вихователів точна назва групи з номером, як у системі, і вихователь для груп без нього (dryRun)
@@ -4256,11 +4257,21 @@ var INV_TICK_IDLE_MS = 6 * 60 * 60 * 1000;   // v7.689: запасний пов�
 var INV_BUDGET_GAP_MS = 60 * 60 * 1000;   // v7.689: перевірка бюджетів (OPEX-файли) — не частіше 1 разу на годину; зміни між прогонами — в наступному
 // v7.689: чи пора перевіряти бюджети (чиста — для тестів)
 function _invBudgetDue(lastRun, now){ var l = Number(lastRun) || 0; return !l || !(now - l < INV_BUDGET_GAP_MS); }   // v7.645: квота — повний тік без нових заявок раз на 2 год (нові заявки ставлять INV_DIRTY → одразу)
+// v7.697: чи є в черзі заявки «новий» (запасна перевірка без повного проходу) — читаємо лише колонку статусу
+function _invHasNew(){
+  try { var sh = _invSheet(false); if (!sh || sh.getLastRow() < 2) return false;
+    var H = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String), c = H.indexOf('статус'); if (c < 0) return true;
+    return sh.getRange(2, c + 1, sh.getLastRow() - 1, 1).getValues().some(function(r){ return String(r[0] || '').trim() === INV_ST.NEW; });
+  } catch(_e){ return true; }
+}
 function _invTickDue(dirty, last, now){ return !!dirty || !(now - (Number(last) || 0) < INV_TICK_IDLE_MS); }
 function _invoiceQueueTick__impl(){
   try { _invFlushIfDue(); } catch(e4){ _tgErr('inv:flush', e4); }   // v7.569 (лише властивість — дешево)
   var P = PropertiesService.getScriptProperties(), now = Date.now();
   var _dw = P.getProperty('INV_DIRTY');
+  if (!_dw && _invTickDue('', P.getProperty('INV_TICK_FULL'), now) && !_invHasNew()){   // v7.697: запасна перевірка — лише колонка «статус»; нових немає — без повного проходу
+    P.setProperty('INV_TICK_FULL', String(now)); _trigCount('·inv: запасна перевірка — нових немає'); _dw = null;
+  }
   if (!_invTickDue(_dw, P.getProperty('INV_TICK_FULL'), now)){
     // v7.689: відкладена перевірка бюджетів — окремо, без читання черги
     var _due = Number(P.getProperty('INV_BUDGET_DUE')) || 0;
@@ -5036,7 +5047,7 @@ function _invCfoLinkFromMessage(msg){
 var BANK_GROUPS_PROP = 'BANK_GROUPS';
 var BANK_SEND_HOUR   = 16;
 var BANK_DEBT_DAYS   = [6, 9, 12, 15, 18, 21, 24, 27, 30];   // v7.663: лише для ручних дій (1–5 числа — без боржників); розсилка — щодня, див. BANK_DEBT_HOUR
-var BANK_DEBT_HOUR = 13, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 100000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
+var BANK_DEBT_HOUR = 13, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 170000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
 var BANK_QUEUE_DAYS  = 45;
 var BANK_DEBT_MIN    = 10;            // < 10 ₴ — залишки округлення (як на дашборді, v7.500); лише «можливо вигаданий борг»
 var BANK_DEBT_LIST_MIN = 1;           // v7.546: у списку боржників — усі, навіть дрібні суми (≥ 1 ₴ після округлення до гривні)
@@ -5587,15 +5598,15 @@ function _bankOpexCats(loc, m, y){
 //   suspect — підозрілі (CFO особисто, не в групу); prev — сума рахунків минулого місяця (проти бюджету поточного не рахуються).
 function _bankInvOk(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(BANK_INV_OK_PROP) || '{}') || {}; } catch(_e){ return {}; } }
 function _bankInvOkAdd(id){ try { var o = _bankInvOk(); o[String(id)] = 1; PropertiesService.getScriptProperties().setProperty(BANK_INV_OK_PROP, JSON.stringify(o)); } catch(_e){} }
-function _bankQueue(loc, cats, exceptId, now){
-  var q = {}, list = [], suspect = [], prev = 0, sh = _invSheet(false); if (!sh) return {sum:q, list:list, suspect:suspect, prev:prev};
+function _bankQueue(loc, cats, exceptId, now, pre){   // v7.697: pre {v} — уже прочитаний аркуш заявок (без повторного читання)
+  var q = {}, list = [], suspect = [], prev = 0, sh = pre ? null : _invSheet(false); if (!sh && !pre) return {sum:q, list:list, suspect:suspect, prev:prev};
   cats = (cats || []).map(function(x){ return typeof x === 'string' ? {name:x, budget:null} : x; });
   var names = cats.map(function(x){ return x.name; }), bud = {}, total = 0;
   cats.forEach(function(x){ bud[x.name] = x.budget == null ? null : (Number(x.budget) || 0); total += Number(x.budget) || 0; });
   now = now || new Date();
   var Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), M = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M')), pm = _prevYM(Y, M);
   var ctx = {total:total, ym:_bankYM(now), prevYm:pm.y + '-' + ('0' + pm.m).slice(-2), today:Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), others:[]};
-  var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
+  var v = pre ? pre.v : sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
   var since = now.getTime() - BANK_QUEUE_DAYS * 86400000, ok = _bankInvOk(), cand = [];
   for (var r = 1; r < v.length; r++){
     if (String(v[r][c('локація')] || '').trim() !== loc) continue;
@@ -5747,7 +5758,7 @@ function _bankDebtData(loc, now){
   var pm = _prevYM(Y, M);
   var inv = getInvoiceListData({loc:loc, payMonth:M, payYear:Y, extMonth:pm.m, extYear:pm.y});
   ((inv && inv.children) || []).forEach(function(ch){ var x = by[_dopAnKid(ch.payName || ch.name)]; if (x){ x.net = ch.studyNet; x.marks = Number(ch.extrasBreakdownSum) || 0; } });
-  var cs = getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS), cv = cs.getDataRange().getValues(), h = cv[0].map(String);
+  var cv = _xm('clsheet', function(){ return getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS).getDataRange().getValues(); }), h = cv[0].map(String);   // v7.697
   var iN = h.indexOf('ПІБ дитини'), iL = h.indexOf('Локація'), iS = h.indexOf('Статус'), iD = h.indexOf('Дата договору'), iE = h.indexOf('Вступний внесок');
   var cards = [];
   for (var r = 1; r < cv.length; r++){
@@ -5987,12 +5998,13 @@ function _bankDebtPiggy(){
   var left = Object.keys(g).filter(function(l){ return _bankLive(l) && String(_bankState(l).debtSent || '') < today; });
   if (!left.length) return;
   var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
+  _XM = {};   // v7.697: картки, «Оплати-Рік», табель допів — один раз на всі групи (було: на кожну з 13)
   try { var t0 = Date.now();
     for (var i = 0; i < left.length && Date.now() - t0 < BANK_DEBT_TICK_MS; i++){
       if (String(_bankState(left[i]).debtSent || '') >= today) continue;   // інший тік встиг
       _bankDaily__impl({debtDaily:true, loc:left[i], kinds:['debt']});
     } }
-  finally { lk.releaseLock(); }
+  finally { _XM = null; lk.releaseLock(); }
 }
 // v7.670: розсилка 16:00 (Оплатили, OPEX, перевищення, Фонд ЗП) — по локаціях з бюджетом часу: тригер 16:00 бере скільки встигне (до 4 хв),
 //   решту — invoiceQueueTick (≤100 с за тік) до 20:00, як «Боржники». Локація зроблена — dailySent = сьогодні
@@ -6042,6 +6054,8 @@ function _bankSweepSig(v, H, groups, since){
   }
   return parts.length + ':' + parts.join('|').length + ':' + _strHash(parts.join('|'));
 }
+// v7.697: чиста (тест) — сума черги статті без однієї заявки (= _bankQueue з exceptId)
+function _bankQueueSumWithout(q, cat, id){ var s0 = Number((q.sum || {})[cat]) || 0; (q.list || []).forEach(function(x){ if (String(x.id) === String(id) && x.cat === cat) s0 -= Number(x.amount) || 0; }); return Math.round(s0 * 100) / 100; }
 function _strHash(s){ var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++){ h = ((h << 5) - h + s.charCodeAt(i)) | 0; } return String(h >>> 0); }
 function _bankBudgetSweep(){
   var groups = _bankGroups(); if (!Object.keys(groups).length) return {ok:true, skipped:'груп немає'};
@@ -6065,7 +6079,7 @@ function _bankBudgetSweep(){
     var cat = _bankInvCat(v[r][c('стаття (з підпису)')], names);
     // v7.627: підозрілий рахунок (сума > 3× бюджету, дата не поточний / минулий місяць, дубль) — CFO особисто, і в тестових групах теж; у групу — ні
     if (!cache.get('bank_sus_' + id)){
-      var cats0 = catsBy[loc] || (catsBy[loc] = _bankOpexCats(loc, M)), qq = qBy[loc] || (qBy[loc] = _bankQueue(loc, cats0, '', new Date()));
+      var cats0 = catsBy[loc] || (catsBy[loc] = _bankOpexCats(loc, M)), qq = qBy[loc] || (qBy[loc] = _bankQueue(loc, cats0, '', new Date(), {v:v}));
       var sus = qq.suspect.filter(function(x){ return x.id === id; });
       if (sus.length){ cache.put('bank_chk_' + id, '1', 6 * 3600); _bankSuspectNotify(loc, sus); continue; }
       cache.put('bank_sus_' + id, '1', 21600);   // v7.650: 6 год (було 30 хв — кожні пів години знову відкривались OPEX-файли)
@@ -6077,7 +6091,9 @@ function _bankBudgetSweep(){
     cache.put('bank_chk_' + id, '1', 6 * 3600);
     if (_bankSentKey('over:' + id)) continue;
     var C = cats.filter(function(x){ return x.name === cat; })[0] || {budget:0, spent:0};
-    var q = _bankQueue(loc, cats, id, new Date()), over = _bankInvOver(C.budget, C.spent, q.sum[cat] || 0, amt);
+    // v7.697: черга локації — одна на прогін (було: повне читання заявок і перевірка черги на КОЖНУ заявку); сума без цієї заявки
+    var qL = qBy[loc] || (qBy[loc] = _bankQueue(loc, cats, '', new Date(), {v:v}));
+    var over = _bankInvOver(C.budget, C.spent, _bankQueueSumWithout(qL, cat, id), amt);
     if (over > 0 && _bankSend(loc, _bankInvOverText(id, cat, over, C.budget), 'invOver', [], 'over:' + id).ok) sent++;
   }
   return {ok:true, sent:sent};
@@ -11296,7 +11312,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.696', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.697', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -16629,7 +16645,9 @@ var DSNAP_FN = {
   salOvPrev: function(){ return getSalaryOverview(String(new Date().getFullYear() - 1), true); },
   opexOv:    function(){ return getOpexOverview(String(new Date().getFullYear()), '', true); }
 };
-function _dsPut(part, v){ var snap = {at:new Date().toISOString(), v:v}; if (v && v.ok !== false) _cacheGzPutBig('dsnap1_' + part, snap, DSNAP_TTL); return snap; }
+function _dsPut(part, v){ var snap = {at:new Date().toISOString(), v:v}; if (v && v.ok !== false){ _cacheGzPutBig('dsnap1_' + part, snap, DSNAP_TTL);
+  try { var d = DSNAP_DEPS[part] || [[], 3600]; CacheService.getScriptCache().put('dsnapm_' + part, JSON.stringify({sig:d[0].map(_cacheVer).join(','), at:Date.now()}), 21600); } catch(_m){} }   // v7.697: збірка на запит дашборда — теж свіжа, тригер її не повторює
+  return snap; }
 function dashSnapshotBuild(parts){
   var t0 = Date.now(), done = {};
   (parts || Object.keys(DSNAP_FN)).forEach(function(k){
@@ -16659,7 +16677,7 @@ function _dashSnapshotDue(){
 // v7.645: квота — повний знімок раз на ніч (перший тік ≥ 05:00); вдень — лише коли дашборд відкривали за 3 год
 //   і частина змінилась (версії кешу) не частіше 1 разу на 2 год, або знімок от-от вийде з кешу (TTL 6 год).
 var DSNAP_DAY_MIN_AGE_S = 18000, DSNAP_DAY_MAX_AGE_S = 19800;   // v7.650: мін. 3 год (було 2); v7.689: мін. 5 год і лише при змінах
-function _dsDayStale(meta, sig, nowMs){ if (!meta) return true; var age = nowMs - (Number(meta.at) || 0);
+function _dsDayStale(meta, sig, nowMs){ if (!meta) return false; var age = nowMs - (Number(meta.at) || 0);
   return meta.sig !== sig && !(age < DSNAP_DAY_MIN_AGE_S * 1000); }   // v7.689: без змін не перебудовуємо — застарілий знімок добудує getDashboard на запит (не тригер)
 function _dashSnapshotTick__impl(){
   var now = new Date(), h = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
@@ -16732,7 +16750,34 @@ function getDashboard(params){
 // ═══ v7.504 ОБЛІК ЧАСУ ТРИГЕРІВ (квота Gmail — 90 хв роботи тригерів на добу) ═══
 //   Кожен обробник тригера обгорнуто: тривалість запуску додається до добового лічильника (властивість trigstat_<дата>,
 //   {назва:{n, ms}}). Рахуються й ручні запуски тих самих функцій. Читання — GET getTriggerStats&days=N (лише читання).
+// v7.697: КЕШ У МЕЖАХ ОДНОГО ЗАПУСКУ — спільні читання (картки, «Оплати-Рік», табель допів, Payment, журнал звірок) один раз
+//   на запуск фонової частини (автовнесення, боржники). Вимкнено (null) — читаємо як раніше. Скидається в кінці частини.
+var _XM = null;
+function _xm(k, fn){ if (!_XM) return fn(); if (!Object.prototype.hasOwnProperty.call(_XM, k)) _XM[k] = fn(); return _XM[k]; }
+function _xmClone(k, fn){ return _XM ? JSON.parse(JSON.stringify(_xm(k, fn))) : fn(); }   // для даних, які викликач змінює
+function _xmDrop(prefix){ if (_XM) Object.keys(_XM).forEach(function(k){ if (k.indexOf(prefix) === 0) delete _XM[k]; }); }
+// v7.697: лічильники часу — у пам'яті тіку, один запис властивостей наприкінці (було 2–4 записи на кожну з 8 частин тіку)
+var _TRIG_BUF = null;
+function _trigBatch(){ _TRIG_BUF = {o:{}, h:{}}; }
+function _trigFlush(){
+  var B = _TRIG_BUF; _TRIG_BUF = null; if (!B) return;
+  try {
+    var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), P = PropertiesService.getScriptProperties();
+    if (Object.keys(B.o).length){ var k = 'trigstat_' + day, o = {}; try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){}
+      Object.keys(B.o).forEach(function(n){ var a = B.o[n], x = o[n] || (o[n] = {n:0, ms:0}); x.n += a.n; x.ms += a.ms; if (a.max != null && !(x.max >= a.max)) x.max = a.max; });
+      P.setProperty(k, JSON.stringify(o)); }
+    if (Object.keys(B.h).length){ var hk = 'trigstat_h_' + day, ho = {}; try { ho = JSON.parse(P.getProperty(hk) || '{}') || {}; } catch(_h){}
+      Object.keys(B.h).forEach(function(hh){ var hx = ho[hh] || (ho[hh] = {}); Object.keys(B.h[hh]).forEach(function(n){ var a = B.h[hh][n], y = hx[n] || (hx[n] = [0, 0]); y[0] += a[0]; y[1] += a[1]; }); });
+      P.setProperty(hk, JSON.stringify(ho)); }
+  } catch(_e){}
+}
+// Чиста (тест): додати запуск у буфер
+function _trigBufAdd(B, name, ms, hh, count){
+  var x = B.o[name] || (B.o[name] = {n:0, ms:0}); x.n++; if (!count){ x.ms += ms; if (!(x.max >= ms)) x.max = ms; }
+  if (!count && ms >= 1000){ var hx = B.h[hh] || (B.h[hh] = {}), y = hx[name] || (hx[name] = [0, 0]); y[0]++; y[1] += ms; }
+}
 function _trigAcc(name, t0){
+  if (_TRIG_BUF){ try { _trigBufAdd(_TRIG_BUF, name, Date.now() - t0, Utilities.formatDate(new Date(), 'Europe/Kiev', 'HH'), false); } catch(_b){} return; }
   try {
     var ms = Date.now() - t0, day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), P = PropertiesService.getScriptProperties(), k = 'trigstat_' + day;
     var o = {}; try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){ o = {}; }
@@ -16750,6 +16795,7 @@ function _trigAcc(name, t0){
 var QUOTA_WARN_MIN = 70, QUOTA_WARN_HOUR = 18;
 // v7.650: лічильник подій без часу (причини повних тіків) — у добову статистику з «·»
 function _trigCount(name){
+  if (_TRIG_BUF){ _trigBufAdd(_TRIG_BUF, name, 0, '', true); return; }   // v7.697
   try { var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), P = PropertiesService.getScriptProperties(), k = 'trigstat_' + day, o = {};
     try { o = JSON.parse(P.getProperty(k) || '{}') || {}; } catch(_j){}
     var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; P.setProperty(k, JSON.stringify(o)); } catch(_e){}
@@ -16786,9 +16832,9 @@ function getTriggerStats(params){
     return {ok:true, quotaMin:90, triggers:trig, days:out};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
-function tgSlaCheck(e){ var _t = Date.now(); try { return _tgSlaCheck__impl(e); } finally { _trigAcc('tgSlaCheck', _t);
-  var _t2 = Date.now(); try { _notesTickPiggy(); } catch(_n){} _trigAcc('notesTick (на tgSlaCheck)', _t2); } }   // v7.612: час приміток рахується; v7.613: нічна звірка — не тут (SLA першочергово), а на invoiceQueueTick
-function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTick__impl(e); } finally { _trigAcc('invoiceQueueTick', _t);
+function tgSlaCheck(e){ _trigBatch(); var _t = Date.now(); try { return _tgSlaCheck__impl(e); } finally { _trigAcc('tgSlaCheck', _t);
+  var _t2 = Date.now(); try { _notesTickPiggy(); } catch(_n){} _trigAcc('notesTick (на tgSlaCheck)', _t2); _trigFlush(); } }   // v7.697: один запис лічильників   // v7.612: час приміток рахується; v7.613: нічна звірка — не тут (SLA першочергово), а на invoiceQueueTick
+function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _invoiceQueueTick__impl(e); } finally { _trigAcc('invoiceQueueTick', _t);
   var _t3 = Date.now(); try { _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
   try { _rcNightEnsure(); } catch(_ne){ try { _tgErr('rc:night', _ne); } catch(_x){} }   // v7.662 тригер нічного завантаження — 03:00
@@ -16796,6 +16842,7 @@ function invoiceQueueTick(e){ var _t = Date.now(); try { return _invoiceQueueTic
   var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
+  _trigFlush();   // v7.697: лічильники — одним записом (до _quotaWatch, щоб він бачив цей тік)
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
 function dashSnapshotTick(e){ var _t = Date.now(); try { return _dashSnapshotTick__impl(e); } finally { _trigAcc('dashSnapshotTick', _t); _finSnapPiggy(Date.now() - _t); } }   // v7.651: + знімок фін. дашборда раз на добу
 function bankNightly(e){ var _t = Date.now(); try { return _bankNightly__impl(e); } finally { _trigAcc('bankNightly', _t); } }
@@ -23273,20 +23320,33 @@ function _rcLocAccounts(vals){   // IBAN → {loc, type, org, types} з «Рек
     var o = out[ib] || (out[ib] = {loc:trim(r[0]), org:trim(r[2]), type:t, typeLabel:trim(r[1]), types:{}}); if (trim(r[0]) === o.loc) o.types[t] = 1; });
   return out;
 }
+// v7.697: автовнесення — платіж, уже внесений (референс у «Звірки_Платежів»), або старший за RC_AUTO_RETRY_DAYS днів, щоночі не переглядаємо
+//   (нерозподілені старші — у «Залишилось рознести» для ручного рішення, як і раніше).
+var RC_AUTO_RETRY_DAYS = 7;
+function _rcAppliedRefSet(){
+  var out = {}; try { var lv = _getReconcileLogSheet().getDataRange().getValues();
+    for (var i = 1; i < lv.length; i++){ var k = trim(lv[i][14]); if (k.indexOf('REF|') !== 0) continue; out[k.slice(4)] = 1;
+      if (trim(lv[i][RC_SPLIT_COL - 1])) out[_rcSplitBase(k.slice(4), lv[i][RC_SPLIT_COL - 1])] = 1; } } catch(_e){}
+  return out;
+}
+// Чиста (тест)
+function _rcAutoFresh(ps, done, minIso){ return (ps || []).filter(function(p){ var ref = String(p.ref || '').trim(); return !(ref && done[ref]) && _rcPendIso(p.date) >= minIso; }); }
 function _rcAutoQueue(r){
   if (!_rcAutoOn()) return {off:true};
   var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), q = [], pay = {}, from = _rcPendFrom();
+  var done = _rcAppliedRefSet(), minIso = Utilities.formatDate(new Date(Date.now() - RC_AUTO_RETRY_DAYS * 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), dropped = 0;   // v7.697
   (r && r.groups || []).forEach(function(g){
     var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase();
     if (!accs[ib] || g.office || g.service || !(g.payments || []).length) return;
     var ps = g.payments.filter(function(p){ return _rcPendIso(p.date) >= from; });   // v7.662: лише надходження з початку списку (01–06.12 — вручну)
+    var n0 = ps.length; ps = _rcAutoFresh(ps, done, minIso); dropped += n0 - ps.length;   // v7.697: уже внесені / старші за 7 днів — без повторного прев'ю
     if (!ps.length) return;
     pay[ib] = ps; q.push(ib);
   });
   // v7.655: виписка черги — у файлі на Диску (було: кеш 6 год / ≤100 КБ на рахунок — частина рахунків «втрачалась» і пропускалась)
   _rcAutoPayloadWrite(pay);
-  _rcAutoSave({day:day, at:Date.now(), queue:q, pos:0, tries:{}, applied:[], wait:0, none:0, errors:(r && r.errors) || [], failed:[]});
-  return {queued:q.length};
+  _rcAutoSave({day:day, at:Date.now(), queue:q, pos:0, tries:{}, applied:[], wait:0, none:0, errors:(r && r.errors) || [], failed:[], dropped:dropped});
+  return {queued:q.length, dropped:dropped};
 }
 function _rcAutoPayloadWrite(pay){
   var P = PropertiesService.getScriptProperties(), id = P.getProperty('RC_AUTO_FILE'), txt = JSON.stringify(pay || {});
@@ -23308,6 +23368,7 @@ function _rcAutoPiggy(){
   if (st && st.pos < st.queue.length && (st.day === day || (Date.now() - (st.at || 0)) < 36 * 3600000) && hour >= RC_NIGHT_HOUR){
     var lk = LockService.getUserLock();
     if (lk.tryLock(0)){
+      _XM = {};   // v7.697: картки, індекс платників, Payment — один раз на запуск, не на кожен рахунок
       try {
         var accs = _rcLocAccounts(), pay = null, _netE = null;
         st.tries = st.tries || {};
@@ -23330,7 +23391,7 @@ function _rcAutoPiggy(){
             if (pk.items.length && (Date.now() - _EXEC_T0) > RC_AUTO_APPLY_MAX_MS){   // v7.655: на внесення не лишилось часу — наступний тік (без зарахування спроби)
               done = false; st.tries[ib]--; st.wait -= pk.wait; st.none -= pk.none; break; }
             if (pk.items.length){
-              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items});
+              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items}); _xmDrop('paydata|'); _xmDrop('rclog');   // v7.697: після запису — свіжі Payment і журнал
               if (!ap.ok){ st.failed.push(ib.slice(-4) + ': ' + ap.error); st.wait += pk.items.length; continue; }
               (ap.details || []).forEach(function(d, i){ var it = pk.items[i] || {};
                 if (d.status === 'written') st.applied.push({loc:pv.loc, child:d.childName, amount:it.amount, ref:it.ref});
@@ -23339,7 +23400,7 @@ function _rcAutoPiggy(){
           } catch(e1){ st.failed.push(ib.slice(-4) + ': ' + String(e1 && e1.message || e1)); }
           finally { if (done) st.pos++; _rcAutoSave(st); }
         }
-      } finally { lk.releaseLock(); }
+      } finally { _XM = null; lk.releaseLock(); }
     }
   }
   // v7.659 (CFO 07.12.2026): ранковий підсумок звірки о 08:00 ВИМКНЕНО повністю — не надсилається, повторів немає
@@ -23578,6 +23639,8 @@ var RC_PEND_DAY_MAX_MS = 8 * 60000, RC_PEND_TRIG_NAME = 'пропозиції «
 // v7.658: чиста функція (тест) — чи рахувати пропозиції у фоні: є нові, мало часу від старту, денний ліміт не вичерпано, черга автовнесення не йде
 function _rcPendMayRun(dirty, canStart, usedMs, autoBusy){ return !!dirty && !!canStart && !autoBusy && (Number(usedMs) || 0) < RC_PEND_DAY_MAX_MS; }
 function _rcPendUsedMs(P){
+  var _b = (_TRIG_BUF && _TRIG_BUF.o[RC_PEND_TRIG_NAME]) ? _TRIG_BUF.o[RC_PEND_TRIG_NAME].ms : 0;   // v7.697: + ще не записане в цьому тіку
+  if (_b) try { var o0 = JSON.parse(P.getProperty('trigstat_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd')) || '{}') || {}; return _b + (Number((o0[RC_PEND_TRIG_NAME] || {}).ms) || 0); } catch(_e0){ return _b; }
   try { var o = JSON.parse(P.getProperty('trigstat_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd')) || '{}') || {}; return Number((o[RC_PEND_TRIG_NAME] || {}).ms) || 0; } catch(_e){ return 0; }
 }
 function _rcPendPiggy(){
@@ -31120,7 +31183,7 @@ function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з ф
   // скільки дублів схлопнуто. scanned vs roster = поведінка до і після правила.
   var diag = { bjColDetected:false, fromChild:0, fromBJ:0, fromCard:0,
                scanned:0, droppedBlock:0, droppedNoCard:0, mergedDup:0, cardRule:false, badKeys:[] };
-  var cli = getClients();   // v7.595: раніше — для статистики імен (ключі батьків)
+  var cli = _xm('clients', function(){ return getClients(); });   // v7.697 кеш запуску; v7.595: раніше — для статистики імен (ключі батьків)
   var _st = _rcNameStats(((cli && cli.ok && cli.data) || []).reduce(function(a, o){ a.push(o['ПІБ дитини'], o['ПІБ мами'], o['ПІБ тата']); return a; }, []));
   function addParent(src, child, from){   // v7.595: поле батьків / сторони договору — лише справжнє прізвище
     var pk = _rcParentKey(src, _st);
@@ -31456,7 +31519,7 @@ function _reconcilePreviewY(body, year){
     body = body || {};
     var iban = trim(body.iban);
     var payments = body.payments || [];
-    var acct = _resolveAccountByIban(iban);
+    var acct = _xm('acct|' + iban, function(){ return _resolveAccountByIban(iban); });   // v7.697: кеш запуску
     if (!acct || !acct.loc) return {ok:false, error:'Рахунок "' + iban + '" не знайдено в Реквізити_Локацій'};
     var loc = acct.loc, type = acct.type;
 
@@ -31464,8 +31527,8 @@ function _reconcilePreviewY(body, year){
     if (!reg || !reg.sheetId) return {ok:false, error:'Payment ' + year + ': локацію "' + loc + '" не знайдено (реєстр / файл року)'};
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var paySh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
-    var data = paySh.getDataRange().getValues();
-    var built = _buildPayerIndex(loc, year);
+    var data = _xm('paydata|' + reg.sheetId + '|' + paySh.getName(), function(){ return paySh.getDataRange().getValues(); });   // v7.697
+    var built = _xmClone('payidx|' + loc + '|' + year, function(){ return _buildPayerIndex(loc, year); });
     var idx = built.index;
     // v7.383: рахунок хоста, яким користується й під-локація (PAY_SUBLOCATIONS.shareHostAccounts) — додаємо її дітей.
     // Під-локація лежить у ТОМУ Ж файлі Payment, тож номери рядків її дітей — з цього ж аркуша.
@@ -31475,7 +31538,7 @@ function _reconcilePreviewY(body, year){
       if ((cfg.shareHostAccounts || []).indexOf(type) === -1) return;
       var sreg = _payRegFor(sl.loc, year);
       if (!sreg || sreg.sheetId !== reg.sheetId) return;          // запобіжник: лише той самий файл
-      var b2 = _buildPayerIndex(sl.loc, year);
+      var b2 = _xmClone('payidx|' + sl.loc + '|' + year, function(){ return _buildPayerIndex(sl.loc, year); });
       Object.keys(b2.childIndex || {}).forEach(function(k){   // v7.595
         var cl = (built.childIndex[k] = built.childIndex[k] || []);
         (b2.childIndex[k] || []).forEach(function(c){ if (!cl.some(function(x){ return x.row === c.row; })){ var cc = {}; for (var f in c) cc[f] = c[f]; cc.group = (c.group ? c.group + ' · ' : '') + sl.loc; cl.push(cc); } });
@@ -31506,7 +31569,7 @@ function _reconcilePreviewY(body, year){
     _fam.forEach(function(fl){
       try {
         var fr = _payRegFor(fl, year); if (!fr || fr.sheetId !== reg.sheetId) return;   // лише той самий файл
-        var fb = _buildPayerIndex(fl, year);
+        var fb = _xmClone('payidx|' + fl + '|' + year, function(){ return _buildPayerIndex(fl, year); });
         (fb.roster || []).forEach(function(r){ if (!famRoster.some(function(x){ return x.row === r.row; }))
           famRoster.push({name:r.name, row:r.row, group:(r.group ? r.group + ' · ' : '') + fl}); });
         _addCardOnly(fb.index, fl);
@@ -31518,7 +31581,7 @@ function _reconcilePreviewY(body, year){
     var processed = {}, appliedRefs = {};   // v7.376: референси, уже внесені (ключ дедупу «REF|…», як у reconcileApply)
     var ibanN = iban.replace(/\s+/g, '').toUpperCase();
     var logSh0 = _getReconcileLogSheet();
-    var lv0 = logSh0.getDataRange().getValues();
+    var lv0 = _xm('rclog', function(){ return logSh0.getDataRange().getValues(); });   // v7.697
     var _appliedBy = _rcAppliedByRef(lv0);   // v7.566
     for (var lr = 1; lr < lv0.length; lr++){
       var _k = trim(lv0[lr][14]); if (_k) appliedRefs[_k] = true;
@@ -37629,7 +37692,7 @@ function getInvoiceListData(params){
     if (extMonth < 1 || extMonth > 12) return {ok:false, error:'extMonth має бути 1-12'};
 
     // === 1. Клієнти (фільтр: loc + status IN active/adaptation) ===
-    var crmRes = getClients();
+    var crmRes = _xm('clients', function(){ return getClients(); });   // v7.697: боржники всіх груп — один раз на запуск
     if (!crmRes.ok) return crmRes;
     var clientsAll = crmRes.data || [];
     // v7.351: під-локація («Школа Кар'єрна»): картки школярів лежать у ХОСТА («Кар'єрна», група «Школа»),
@@ -37656,7 +37719,7 @@ function getInvoiceListData(params){
     var locRows = [];           // v7.606: рядки локації з «Оплати-Рік» — для спільної логіки боргів (групи «Банк»)
     var paySheet = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY);
     if (paySheet){
-      var _pbn = _invPayByName(paySheet.getDataRange().getValues(), loc, payMonth);   // v7.606: чиста функція (тест «рахунки = бюджет»)
+      var _pbn = _invPayByName(_xm('yearly', function(){ return paySheet.getDataRange().getValues(); }), loc, payMonth);   // v7.697   // v7.606: чиста функція (тест «рахунки = бюджет»)
       paymentByName = _pbn.pay; extrasByPayment = _pbn.dop; budgetErrByName = _pbn.err; locRows = _pbn.rows;
       if (payYear && payYear !== PAY_BASE_YEAR){   // v7.630: «Оплати-Рік» — рік реєстру; бюджет місяця іншого року — з файлу того року (лише читання)
         var _ybL = _invYearBudgets(loc, payYear, payMonth); paymentByName = {}; extrasByPayment = {}; budgetErrByName = {};
@@ -37681,7 +37744,7 @@ function getInvoiceListData(params){
 
     // === 3. Extras per-child з "Додаткові_Відвідуваність" (фільтр extMonth/extYear) ===
     var attSh = _getAttendanceSheet(false);
-    var attData = attSh.getDataRange().getValues();
+    var attData = _xm('att', function(){ return attSh.getDataRange().getValues(); });   // v7.697
     var emm = extMonth < 10 ? '0' + extMonth : String(extMonth);
     var dateFrom = extYear + '-' + emm + '-01';
     var nextE = _nextMonth(extMonth, extYear);
@@ -53786,6 +53849,15 @@ function _notesTickPiggy(){
   P.setProperty('NOTES_LAST_TICK', String(Date.now()));
   notesTick(2 * 60 * 1000);
 }
+// Чиста (тест): ключі «вид|локація|рік|місяць» → групи по файлу з переліком місяців
+function _notesGroup(keys){
+  var by = {}, out = [];
+  (keys || []).forEach(function(k){ var p = String(k).split('|'); if (p.length < 4) return; var g = p[0] + '|' + p[1] + '|' + p[2];
+    if (!by[g]){ by[g] = {kind:p[0], loc:p[1], year:Number(p[2]), months:[], keys:[]}; out.push(by[g]); }
+    if (by[g].months.indexOf(Number(p[3])) < 0) by[g].months.push(Number(p[3])); by[g].keys.push(k); });
+  out.forEach(function(g){ g.months.sort(function(a, b){ return a - b; }); });
+  return out;
+}
 function notesTick(budgetMs){
   var P = PropertiesService.getScriptProperties(), t0 = Date.now();
   budgetMs = (typeof budgetMs === 'number' && budgetMs > 0) ? budgetMs : 4.5 * 60 * 1000;
@@ -53797,12 +53869,13 @@ function notesTick(budgetMs){
     locs.filter(function(l){ return !/Житомир|Благо/.test(l); }).forEach(function(l){ ['payment', 'opex', 'salary'].forEach(function(k){ cur[k + '|' + l + '|' + y + '|' + m] = 1; cur[k + '|' + l + '|' + py + '|' + pm] = 1; }); });
     P.setProperty('NOTES_FULL_DAY', today);
   }
-  var keys = Object.keys(cur);
-  for (var i = 0; i < keys.length; i++){
+  // v7.697: місяці одного файлу (вид|локація|рік) — одним проходом (файл і журнали читаються раз, не на кожен місяць)
+  var grp = _notesGroup(Object.keys(cur));
+  for (var i = 0; i < grp.length; i++){
     if (Date.now() - t0 > budgetMs) break;
-    var p = keys[i].split('|');
-    try { notesBuild({actorId:1, _internal:true, kind:p[0], loc:p[1], year:Number(p[2]), months:[Number(p[3])], dryRun:false}); } catch(e){ Logger.log('[notesTick] %s %s', keys[i], e && e.message); }
-    delete cur[keys[i]];
+    var g = grp[i];
+    try { notesBuild({actorId:1, _internal:true, kind:g.kind, loc:g.loc, year:g.year, months:g.months, dryRun:false}); } catch(e){ Logger.log('[notesTick] %s %s', g.keys.join(','), e && e.message); }
+    g.keys.forEach(function(k){ delete cur[k]; });
   }
   P.setProperty('NOTES_DIRTY', JSON.stringify(cur));
 }
