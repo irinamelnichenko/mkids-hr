@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.692: bankHrCardsSend — директорам у тему Salary групи «Банк» список, що виправити в HR-картках своєї локації: статус «працює» з датою звільнення, рік замість ставки, порожня ставка (без сум ЗП); dryRun за замовчуванням
 // v7.689: квота ≤75 хв — черга рахунків: запасний тік 6 год (було 2), бюджети не частіше 1/год (відкладені — окремим коротким прогоном); розпізнавання: той самий файл (MD5) — з кешу, прочитаний файл без даних — одразу «помилка» без повторів; примітки раз на 4 год; знімки дашборда вдень лише при змінах (мін. 5 год); сума заявки > 1 000 000 ₴ або не число → «на перевірці» + ⚠️ CFO
 // v7.688: відомість на готівку — знову як рахує таблиця Salary для всіх рядків (перерахунок від дати початку, блокування й пропуск звільнених прибрано)
 // v7.687: відомість на готівку не блокує рядки з чужими виплатами — рахує для людини з назви рядка, залишок з її початку роботи без чужих сум; «не працювала/не працював» за імʼям
@@ -5002,7 +5003,7 @@ var BANK_MSG_HEADER  = ['Коли','Локація','chat_id','message_id','Ти
 var BANK_CMT_SHEET   = 'Банк_Коментарі';
 // v7.547: тестовий режим групи — лише «💰 Оплатили» і «🔴 Боржники» з рядком-позначкою; відповіді (reply) → «Банк_Відгуки» → зведення CFO о 18:00
 var BANK_TEST_LINE   = '🧪 Тестовий режим. Перевірте список і напишіть у відповідь, що не так.';
-var BANK_TEST_TYPES  = ['paid', 'debt', 'opex', 'salary'];   // v7.558: + 📊 Ліміти і 💼 Фонд ЗП (щопонеділка)
+var BANK_TEST_TYPES  = ['paid', 'debt', 'opex', 'salary', 'hrCheck'];   // v7.692: + перевірка HR-карток   // v7.558: + 📊 Ліміти і 💼 Фонд ЗП (щопонеділка)
 var BANK_TEST_WEEKLY_EXTRA = '2026-11-17';   // v7.558: перший показ Лімітів і Фонду ЗП тестовим групам — у вівторок 17.11, далі щопонеділка
 var BANK_FB_SHEET    = 'Банк_Відгуки';
 var BANK_FB_HEADER   = ['Коли','Локація','Дитина','Автор','Текст','До повідомлення','Надіслано CFO'];
@@ -6141,6 +6142,60 @@ function bankDebtCheckSend(body){
   });
   return {ok:sent.every(function(x){ return x.ok; }), loc:loc, parts:sent.length, sent:sent, kids:kids.length};
 }
+// ═══ v7.692: перевірка HR-карток локації для директора ═══
+// Чиста (тест): проблеми карток однієї локації. Лише активні (не в архіві) картки.
+//   fired — статус «працює»/порожній, а дата звільнення стоїть; year — у полі «ставка» рік (1990–2039); empty — працює, ставки немає
+//   (окрім викладачів додаткових — їм платять за заняттями з каталогу). Сум ставок у результаті немає.
+function _hrCardIssues(items, loc){
+  var out = {fired:[], year:[], empty:[]};
+  (items || []).forEach(function(x){
+    if (!x || x.archived || String(x.loc || '').trim() !== loc) return;
+    var st = String(x.stat || '').trim().toLowerCase(), working = (st === 'працює' || st === '');
+    var nm = (String(x.last || '').trim() + ' ' + String(x.first || '').trim()).trim(); if (!nm) return;
+    var pos = String(x.pos || '').trim(), rate = String(x.rate == null ? '' : x.rate).replace(/\s/g, ''), fired = String(x.fired || '').trim();
+    if (!working) return;
+    if (fired){ out.fired.push({name:nm, pos:pos, fired:fired}); return; }
+    if (/^(19[9]\d|20[0-3]\d)$/.test(rate)){ out.year.push({name:nm, pos:pos, value:rate}); return; }
+    if (!rate && !/викладач додатк/i.test(String(x.typ || ''))) out.empty.push({name:nm, pos:pos});
+  });
+  return out;
+}
+// Чиста (тест): текст повідомлення (HTML) або '' — якщо виправляти нічого
+function _hrCardText(loc, iss, dateStr){
+  if (!iss || !(iss.fired.length + iss.year.length + iss.empty.length)) return '';
+  var e = _htmlEsc, L = ['🗂 <b>HR-картки — що виправити (' + e(loc) + ')</b>', 'Перевірка ' + e(dateStr) + '. Будь ласка, виправте картки співробітників у HR:'];
+  var who = function(x){ return '• ' + e(x.name) + (x.pos ? ' — ' + e(x.pos) : ''); };
+  if (iss.fired.length){ L.push('', '<b>Статус «працює», але стоїть дата звільнення</b> — поставте «звільнена», або приберіть дату, якщо людина працює:');
+    iss.fired.forEach(function(x){ L.push(who(x) + ' (звільнення ' + e(x.fired) + ')'); }); }
+  if (iss.year.length){ L.push('', '<b>У полі «Ставка» записано рік</b> — впишіть ставку з договору:');
+    iss.year.forEach(function(x){ L.push(who(x) + ' (зараз «' + e(x.value) + '»)'); }); }
+  if (iss.empty.length){ L.push('', '<b>Ставка не заповнена</b> — впишіть ставку з договору:');
+    iss.empty.forEach(function(x){ L.push(who(x)); }); }
+  L.push('', '<i>Якщо щось не так — відповідайте на це повідомлення.</i>');
+  return L.join('\n');
+}
+// POST {action:'bankHrCardsSend', actorId, loc?, dryRun:true|false} — по локаціях з увімкненою групою «Банк» (без Управління).
+//   dryRun (за замовчуванням) — лише тексти; dryRun:false — у тему Salary.
+function bankHrCardsSend(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var dry = body.dryRun !== false, only = String(body.loc || '').trim();
+  var emp = getEmployees(body.actorId, ''); if (!emp || !emp.ok) return {ok:false, error:'HR не прочитано: ' + String(emp && emp.error || '')};
+  var items = emp.items || [], groups = _bankGroups(), today = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy');
+  var locs = {}; items.forEach(function(x){ var l = String(x.loc || '').trim(); if (l) locs[l] = 1; });
+  var res = [];
+  Object.keys(locs).sort().forEach(function(loc){
+    if (only && loc !== only) return;
+    if (FIN_LOC_EXCLUDE.test(loc) || _locClosed(loc)) return;
+    var chat = _bankChatFor(groups, loc, _invChatId(), _invProp('INVOICE_CFO_CHAT_ID'));
+    if (!chat || !_bankLive(loc)) return;
+    var iss = _hrCardIssues(items, loc), text = _hrCardText(loc, iss, today);
+    var r = {loc:loc, fired:iss.fired.length, year:iss.year.length, empty:iss.empty.length, text:text};
+    if (text && !dry){ var x = _bankSend(loc, text, 'hrCheck', []); r.sent = !!(x && x.ok); if (!r.sent) r.error = String((x && x.description) || 'не надіслано'); }
+    res.push(r);
+  });
+  return {ok:true, dryRun:dry, locs:res};
+}
 // POST {action:'bankGroupsGo', actorId, loc, on:true|false} — увімкнути / вимкнути групу «Банк» (до ввімкнення бот у неї не пише).
 function bankGroupsGo(body){
   body = body || {};
@@ -6244,7 +6299,7 @@ function bankLinkAll(p){
 // «Загальна» (General) — без теми. Тем або права немає — пишемо в загальний чат і раз на день кажемо CFO в особистий чат, чого бракує.
 // v7.549: назви без емодзі; іконка — custom emoji зі списку getForumTopicIconStickers (найближчий до бажаних), інакше лише колір (дозволені Telegram)
 var BANK_TOPICS = [['paid', 'Оплати', ['💰', '💵', '💸', '🪙', '💳'], 9367192], ['debt', 'Боржники', ['🔴', '❗', '‼', '⚠', '🔥'], 16478047], ['opex', 'Ліміти', ['📊', '📈', '📉', '🧮'], 7322096], ['salary', 'Salary', ['💼', '👜', '🗂', '📁'], 16766590]];
-var BANK_TOPIC_OF = {paid:'paid', debt:'debt', debtCheck:'debt', opex:'opex', over:'opex', invOver:'opex', catQ:'opex', salary:'salary'};
+var BANK_TOPIC_OF = {paid:'paid', debt:'debt', debtCheck:'debt', opex:'opex', over:'opex', invOver:'opex', catQ:'opex', salary:'salary', hrCheck:'salary'};   // v7.692
 var BANK_CHECK_LINE = '🧪 Перевірка вигляду';
 var _BANK_TOPICS_RUN = {};   // перевірка тем — раз на виконання
 // ── чисті ──
@@ -11044,7 +11099,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.691', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.692', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11333,6 +11388,7 @@ function doPost(e) {
     else if (body.action === 'invoiceBankLink')           result = invoiceBankLink(body);       // v7.536 код підключення групи «Банк — <loc>» (CFO)
     else if (body.action === 'bankDebtHold')              result = bankDebtHold(body);          // v7.541 відкласти дитину зі списку боржників (CFO)
     else if (body.action === 'bankEntryAdjust')           result = bankEntryAdjust(body);       // v7.560 поправка сплаченого вступного (CFO)
+    else if (body.action === 'bankHrCardsSend')           result = bankHrCardsSend(body);       // v7.692 що виправити в HR-картках — у тему Salary групи «Банк» (CFO; dryRun)
     else if (body.action === 'bankDebtCheckSend')         result = bankDebtCheckSend(body);     // v7.561 список боржників «перевірте» у тему Боржники, відповіді — у зведення (CFO)
     else if (body.action === 'bankGroupsGo')              result = bankGroupsGo(body);          // v7.537 увімкнути групу «Банк» (CFO)
     else if (body.action === 'bankFeedbackSetup')         result = bankFeedbackSetup(body);     // v7.547 тригер 18:00 — відгуки тестових груп (CFO)

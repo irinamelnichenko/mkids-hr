@@ -2366,6 +2366,24 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
     {opexItem: true, opexSheet: true, salExtras: true, salRecon: true, yearly: true, debt: true, limits: true, fund: true, fin: true, pend: true});
 }
 
+// ── v7.692: перевірка HR-карток для директорів ──
+{
+  const env = {}; new Function('env', fn('_htmlEsc') + '\n' + fn('_hrCardIssues') + '\n' + fn('_hrCardText') + '\nenv._hrCardIssues=_hrCardIssues; env._hrCardText=_hrCardText;')(env);
+  const I = [
+    {loc:'Л', last:'Тестова', first:'Анна', pos:'вихователь', stat:'працює', fired:'30.11.2026', rate:'23000'},
+    {loc:'Л', last:'Друга', first:'Оля', pos:'помічник', stat:'працює', fired:'', rate:'2016'},
+    {loc:'Л', last:'Третя', first:'Іра', pos:'медсестра', stat:'', fired:'', rate:''},
+    {loc:'Л', last:'Допівець', first:'Ян', pos:'Лего', stat:'', typ:'Викладач додаткових', fired:'', rate:''},
+    {loc:'Л', last:'Звільнена', first:'Віра', pos:'помічник', stat:'звільнена', fired:'01.05.2026', rate:''},
+    {loc:'Л', last:'Архів', first:'Ліза', pos:'помічник', stat:'працює', fired:'', rate:'', archived:true},
+    {loc:'Л', last:'Норма', first:'Катя', pos:'вихователь', stat:'працює', fired:'', rate:'21 500'},
+    {loc:'Інша', last:'Чужа', first:'Ніна', pos:'помічник', stat:'працює', fired:'', rate:''}];
+  const r = env._hrCardIssues(I, 'Л'), t = env._hrCardText('Л', r, '09.12.2026');
+  check('HR-картки v7.692: що виправити', 'дата звільнення при «працює»; рік у ставці; порожня ставка (без допівців, архіву, звільнених, інших локацій); у тексті немає сум ставок',
+    [r.fired.map(x => x.name), r.year.map(x => x.name), r.empty.map(x => x.name), /23000|21 500|21500/.test(t), /Чужа|Архів|Допівець|Звільнена Віра/.test(t), env._hrCardText('Л', {fired:[], year:[], empty:[]}, 'x')],
+    [['Тестова Анна'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
+}
+
 // ── v7.691: платіж січня «за грудень» → Payment 2026 (сухий прогін) ──
 if (src.indexOf('\nfunction _rcTargetYear(') >= 0){
   const TY = new Function('_kyivYear', [fn('_recParseDate'), fn('_opYear'), fn('_rcTargetYear')].join('\n') + '\nreturn _rcTargetYear;')(() => 2027);
