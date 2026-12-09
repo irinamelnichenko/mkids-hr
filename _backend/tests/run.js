@@ -2385,6 +2385,26 @@ if (src.indexOf('\nfunction _payRegFor(') >= 0){
     [['Тестова Анна', 'Архівна Ода'], ['Друга Оля'], ['Третя Іра'], false, false, '']);
 }
 
+// ── v7.694: група вихователя в картці HR ──
+if (src.indexOf('\nfunction _hrGroupIssues(') >= 0){
+  const G = new Function([varLine('PAY_CLASS_HEADER_RE'), 'function trim(x){ return String(x == null ? \'\' : x).trim(); }', varBlock('_GT_TRANSLIT'),
+    ['_groupLetters','_predGroupKey','normalizeGroupName','_hrGroupIssues'].map(fn).join('\n'), 'return _hrGroupIssues;'].join('\n'))();
+  const it = [
+    {loc:'Тест', last:'Перша', first:'Ая', pos:'вихователь', stat:'працює', grp:'Preschool', typ:'Садочок'},
+    {loc:'Тест', last:'Друга', first:'Бая', pos:'вихователь', stat:'працює', grp:'Find-iki', typ:'Садочок'},
+    {loc:'Тест', last:'Третя', first:'Вая', pos:'вихователь', stat:'працює', grp:'Baby-ki', typ:'Садочок'},
+    {loc:'Тест', last:'Четверта', first:'Гая', pos:'вихователь', stat:'', grp:'', typ:'Садочок'},
+    {loc:'Тест', last:'Звільнена', first:'Дая', pos:'вихователь', stat:'працює', grp:'Study-ki 1', fired:'01.11.2026', typ:'Садочок'},
+    {loc:'Тест', last:'Четверта', first:'Гая', pos:'вихователь', stat:'', grp:'', typ:'Садочок'},
+    {loc:'Тест', last:'Кухар', first:'Еля', pos:'кухар', stat:'працює', grp:'', typ:'Кухня'}];
+  const sc = G([{loc:'Школа Т', last:'Вчителька', first:'Ія', pos:'вчитель', stat:'працює', grp:'2  клас', typ:'Школа'}], 'Школа Т', ['1D', '2D', '2S', '3 клас']);
+  check('HR-групи v7.694: клас школи', 'підказка — лише класи з тією ж цифрою', sc.wrong[0].hint, ['2D', '2S']);
+  const r = G(it, 'Тест', ['Baby-ki', 'Findi-Ki', 'Preschool 1', 'Preschool 2', 'Study-ki 1']);
+  check('HR-групи v7.694: що виправити', 'без номера → варіанти; інше написання → точна назва; порожня група; групи без вихователя (звільнені й кухарі не рахуються)',
+    [r.wrong.map(x => x.name + ':' + x.hint.join('|')), r.noGroup.map(x => x.name), r.missing],
+    [['Перша Ая:Preschool 1|Preschool 2', 'Друга Бая:Findi-Ki'], ['Четверта Гая'], ['Study-ki 1']]);
+}
+
 // ── v7.693: «🕘 Розклад дня» — чисті функції ──
 if (src.indexOf('\nfunction _dsAccess(') >= 0){
   const D = new Function([

@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.694: bankHrGroupsSend — директорам у тему Salary групи «Банк»: у картках HR вихователів точна назва групи з номером, як у системі, і вихователь для груп без нього (dryRun)
 // v7.693: «🕘 Розклад дня» — сітка групи пн–пт × 8:00–19:00 по 30 хв (аркуші «Розклад_дня», журнал «Розклад_дня_Журнал», коди груп «Розклад_дня_Коди»); GET getDaySchedule, POST daySchedSave (копія з іншої групи — copyFrom), daySchedCode; доступ на сервері: CFO усі, директор свої локації, вихователь лише своя група; Payment/Salary/розклад гуртків не чіпає
 // v7.692: bankHrCardsSend — директорам у тему Salary групи «Банк» список, що виправити в HR-картках своєї локації: статус «працює» з датою звільнення, рік замість ставки, порожня ставка (без сум ЗП); dryRun за замовчуванням
 // v7.689: квота ≤75 хв — черга рахунків: запасний тік 6 год (було 2), бюджети не частіше 1/год (відкладені — окремим коротким прогоном); розпізнавання: той самий файл (MD5) — з кешу, прочитаний файл без даних — одразу «помилка» без повторів; примітки раз на 4 год; знімки дашборда вдень лише при змінах (мін. 5 год); сума заявки > 1 000 000 ₴ або не число → «на перевірці» + ⚠️ CFO
@@ -6198,6 +6199,61 @@ function bankHrCardsSend(body){
   });
   return {ok:true, dryRun:dry, locs:res};
 }
+// v7.694: ГРУПА ВИХОВАТЕЛЯ В КАРТЦІ HR — точна назва, як у системі («Preschool 1», «Study-ki 2»), і вихователь для кожної групи.
+// Чиста (тест): items — картки getEmployees, groups — групи локації з системи → {wrong:[{name, grp, hint:[…]}], noGroup:[…], missing:[групи]}
+function _hrGroupIssues(items, loc, groups){
+  groups = groups || []; var out = {wrong:[], noGroup:[], missing:[]}, covered = {};
+  var letters = function(s){ return _groupLetters(s, false); };
+  (items || []).forEach(function(x){
+    if (!x || String(x.loc || '').trim() !== loc || x.archived || String(x.fired || '').trim()) return;
+    var st = String(x.stat || '').trim().toLowerCase(); if (st && st !== 'працює') return;
+    var pos = String(x.pos || '').toLowerCase(), school = /школ/i.test(String(x.typ || '')) || /^школа/i.test(loc);
+    if (!(/вихов/.test(pos) || (school && /вчител/.test(pos) && !/предмет/i.test(String(x.typ || ''))))) return;
+    var nm = (String(x.last || '').trim() + ' ' + String(x.first || '').trim()).trim(), g = String(x.grp || '').trim();
+    if (!g){ if (!out.noGroup.some(function(z){ return z.name === nm; })) out.noGroup.push({name:nm, pos:String(x.pos || '').trim()}); return; }
+    if (groups.indexOf(g) >= 0){ covered[g] = 1; return; }
+    var k = _predGroupKey(g), n = normalizeGroupName(g);
+    var hint = groups.filter(function(y){ return _predGroupKey(y) === k; });
+    if (!hint.length) hint = groups.filter(function(y){ return letters(y) === letters(g) || normalizeGroupName(y) === n; });
+    var dg = (g.match(/\d/) || [''])[0];   // клас «3 Б клас» → лише групи з тією ж цифрою («3 клас», «3D», «3S»)
+    if (hint.length > 1 && dg){ var hd = hint.filter(function(y){ return (String(y).match(/\d/) || [''])[0] === dg; }); if (hd.length) hint = hd; }
+    if (hint.length === 1) covered[hint[0]] = 1; else hint.forEach(function(y){ covered[y] = covered[y] || 2; });
+    out.wrong.push({name:nm, grp:g, hint:hint});
+  });
+  out.missing = groups.filter(function(y){ return !covered[y]; });
+  return out;
+}
+function _hrGroupText(loc, iss, dateStr){
+  if (!iss || !(iss.wrong.length + iss.noGroup.length + iss.missing.length)) return '';
+  var e = _htmlEsc, L = ['👩‍🏫 <b>HR-картки вихователів — група (' + e(loc) + ')</b>',
+    'Перевірка ' + e(dateStr) + '. Для «🕘 Розкладу дня» у картці вихователя має стояти точна назва групи з номером, як у системі (напр. «Preschool 1», «Study-ki 2»).'];
+  if (iss.wrong.length){ L.push('', '<b>Назва групи не збігається з системою</b> — впишіть точну:');
+    iss.wrong.forEach(function(x){ L.push('• ' + e(x.name) + ': зараз «' + e(x.grp) + '» → ' + (x.hint.length ? x.hint.map(function(h){ return '«' + e(h) + '»'; }).join(' або ') : 'такої групи в системі немає')); }); }
+  if (iss.noGroup.length){ L.push('', '<b>Група не вказана</b>:'); iss.noGroup.forEach(function(x){ L.push('• ' + e(x.name) + (x.pos ? ' — ' + e(x.pos) : '')); }); }
+  if (iss.missing.length){ L.push('', '<b>Групи без вихователя в HR</b> — вкажіть вихователя (у його картці — ця група):');
+    iss.missing.forEach(function(g){ L.push('• ' + e(g)); }); }
+  L.push('', 'Групи в системі: ' + e((iss.groups || []).join(', ')), '', '<i>Якщо щось не так — відповідайте на це повідомлення.</i>');
+  return L.join('\n');
+}
+// POST {action:'bankHrGroupsSend', actorId, loc?, dryRun:true|false} — у тему Salary груп «Банк» (без Управління); dryRun за замовчуванням.
+function bankHrGroupsSend(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var dry = body.dryRun !== false, only = String(body.loc || '').trim();
+  var emp = getEmployees(body.actorId, ''); if (!emp || !emp.ok) return {ok:false, error:'HR не прочитано: ' + String(emp && emp.error || '')};
+  var items = emp.items || [], bg = _bankGroups(), real = _loadRealGroups('') || {}, today = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy'), res = [];
+  Object.keys(real).sort().forEach(function(loc){
+    if (only && loc !== only) return;
+    if (FIN_LOC_EXCLUDE.test(loc) || _locClosed(loc)) return;
+    var chat = _bankChatFor(bg, loc, _invChatId(), _invProp('INVOICE_CFO_CHAT_ID'));
+    if (!chat || !_bankLive(loc)) return;
+    var iss = _hrGroupIssues(items, loc, real[loc] || []); iss.groups = real[loc] || [];
+    var text = _hrGroupText(loc, iss, today), r = {loc:loc, wrong:iss.wrong.length, noGroup:iss.noGroup.length, missing:iss.missing.length, text:text};
+    if (text && !dry){ var x = _bankSend(loc, text, 'hrCheck', []); r.sent = !!(x && x.ok); if (!r.sent) r.error = String((x && x.description) || 'не надіслано'); }
+    res.push(r);
+  });
+  return {ok:true, dryRun:dry, locs:res};
+}
 // POST {action:'bankGroupsGo', actorId, loc, on:true|false} — увімкнути / вимкнути групу «Банк» (до ввімкнення бот у неї не пише).
 function bankGroupsGo(body){
   body = body || {};
@@ -11101,7 +11157,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.693', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.694', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11391,6 +11447,7 @@ function doPost(e) {
     else if (body.action === 'invoiceBankLink')           result = invoiceBankLink(body);       // v7.536 код підключення групи «Банк — <loc>» (CFO)
     else if (body.action === 'bankDebtHold')              result = bankDebtHold(body);          // v7.541 відкласти дитину зі списку боржників (CFO)
     else if (body.action === 'bankEntryAdjust')           result = bankEntryAdjust(body);       // v7.560 поправка сплаченого вступного (CFO)
+    else if (body.action === 'bankHrGroupsSend')            result = bankHrGroupsSend(body || {});    // v7.694 група вихователя в HR
     else if (body.action === 'bankHrCardsSend')           result = bankHrCardsSend(body);       // v7.692 що виправити в HR-картках — у тему Salary групи «Банк» (CFO; dryRun)
     else if (body.action === 'bankDebtCheckSend')         result = bankDebtCheckSend(body);     // v7.561 список боржників «перевірте» у тему Боржники, відповіді — у зведення (CFO)
     else if (body.action === 'bankGroupsGo')              result = bankGroupsGo(body);          // v7.537 увімкнути групу «Банк» (CFO)
