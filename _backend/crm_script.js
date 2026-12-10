@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.702: КУХНІ («Кухня … (не локація)») — поза «❓ Стаття витрати» і автовнесенням OPEX; бот лише «✅ Рахунок прийнято» у гілці кухні
 // v7.701: «❓ СТАТТЯ ВИТРАТИ» — питання про статтю не йде в Telegram; CFO обирає в reconcile.html (getCatPending / catPendingApply / catPendingAsk / getInvoiceFileData); у групу локації лише «✅ Рахунок прийнято: контрагент, сума»
 // v7.700: БОТ РАХУНКІВ — стаття лише з історії локації (≥ 2 внесення контрагента в одну статтю) або ЗП (мапа ФОП / викладач допів); ШІ, позиції, підпис статтю не ставлять; питання — кнопками без «X чи Y»
 // v7.700: SAL_ROW_RENAMED — Тичини «МК» → «МК Чобіток», Школа 228 «Модельне агентство» → «CREATIVE CLUB» (рядки не створюються)
@@ -7118,14 +7119,16 @@ function _catQuestionText(id, supplier, amount, items, opts){
     '<b>' + _htmlEsc(what) + '</b> — ' + (opts && opts.length ? _htmlEsc(opts.length > 1 ? opts[0] + ' чи ' + opts[1] : opts[0]) + '?' : 'яка стаття?') + '\n' +
     'Оберіть кнопкою або відповідайте (reply) назвою статті.';   // v7.695
 }
+// v7.702 (Іра): кухні («Кухня … (не локація)») — CFO вносить сама в загальний файл; бот лише приймає рахунок. Чиста (тест).
+function _invIsKitchen(loc){ return /не\s*локація/i.test(String(loc || '')) || /^кухня\b/i.test(String(loc || '').trim()); }
 // v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
-var CAT_CFO_SRC = 'чекає CFO';
+var CAT_CFO_SRC = 'чекає CFO', CAT_KITCHEN_SRC = 'кухня — CFO вручну (загальний файл)';
 function _catAcceptText(supplier, amount){ return '✅ Рахунок прийнято: ' + _htmlEsc(String(supplier || '').trim() || 'рахунок') + (amount ? ', ' + _bankMoney(amount) + ' ₴' : ''); }
 // v7.701: чи чекає заявка статті від CFO (рядок аркуша заявок). Чиста (тест).
 function _catPendingRow(o){
   var st = String(o['статус'] || '').trim(), src = String(o['стаття_джерело'] || '').trim(), cat = String(o['стаття (з підпису)'] || '').trim();
   if (st !== INV_ST.PARSED && st !== INV_ST.REVIEW) return false;
-  if (!String(o['локація'] || '').trim()) return false;
+  if (!String(o['локація'] || '').trim() || _invIsKitchen(o['локація'])) return false;   // v7.702: кухні — не тут
   if (src === CAT_CFO_SRC) return true;
   return !cat && src !== 'чекає' && !/^(CFO|відповідь)/.test(src);   // без статті й не в обробці (у т.ч. старі «питання» / «ШІ: …»)
 }
@@ -7204,6 +7207,18 @@ function _invSmartCategory(sh, rowNum, opts){
   return _catForRow(row, H, opts, function(d, res){
     var set = function(n, val){ if (c(n) >= 0) sh.getRange(rowNum, c(n) + 1).setValue(val); };
     var asked = '';
+    if (d.kitchen){   // v7.702: кухня — лише «✅ Рахунок прийнято» у гілку заявки (нові, ≤ 2 доби), стаття з підпису лишається як є
+      var _ca = c('created_at') >= 0 ? _opxMs(String(row[c('created_at')] instanceof Date ? Utilities.formatDate(row[c('created_at')], 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : row[c('created_at')])) : 0;
+      if (trim(row[c('стаття_джерело')]) !== CAT_KITCHEN_SRC && _ca && Date.now() - _ca < 2 * 86400000 + 3 * 3600000) try {   // раз: позначка джерела
+        var _x = {reply_to_message_id:Number(row[c('message_id')]) || undefined, allow_sending_without_reply:true}, _th = c('thread_id') >= 0 ? String(row[c('thread_id')] || '').replace(/\.0$/, '') : '';
+        if (_th) _x.message_thread_id = Number(_th);
+        _invSend(String(row[c('chat_id')]), _catAcceptText(res.supplier, res.amount), _x);
+      } catch(_k){}
+      set('стаття_джерело', CAT_KITCHEN_SRC);
+      var _lc = c('лог') + 1, _pv = String(sh.getRange(rowNum, _lc).getValue() || '');
+      sh.getRange(rowNum, _lc).setValue((_pv ? _pv + ' · ' : '') + 'кухня — не вносимо (CFO вручну) ' + formatDate(new Date()));
+      return;
+    }
     // v7.701 (Іра): питання «яка стаття?» більше НЕ йде в Telegram — заявка чекає CFO в блоці «❓ Стаття витрати» (reconcile.html);
     //   у групу «Банк» локації — лише «✅ Рахунок прийнято: контрагент, сума» (один раз). «❓ Спитати директора» — catPendingAsk.
     if (d.ask){
@@ -7227,6 +7242,8 @@ function _catForRow(row, H, opts, write){
   var res = {id:id, loc:loc, before:before, supplier:trim(row[c('постачальник')]), edrpou:trim(row[c('ЄДРПОУ')]), amount:Number(row[c('сума')]) || 0,
              caption:String(row[c('підпис')] || ''), items:c('позиції') >= 0 ? _catItemsFromCell(row[c('позиції')]) : []};
   if (!loc){ res.skipped = 'без локації'; return res; }
+  if (_invIsKitchen(loc)){   // v7.702: кухня — без статті, нікуди не вносимо; лише «✅ Рахунок прийнято»
+    res.kitchen = true; res.src = CAT_KITCHEN_SRC; if (!opts.dryRun && write) write({cat:before, src:CAT_KITCHEN_SRC, conf:'', kitchen:true}, res); return res; }
   if (/^розбивка:/.test(before)){ res.skipped = 'розбивка'; return res; }
   if (!opts.dryRun && st === INV_ST.PAID){ res.skipped = 'оплачено'; return res; }
   if (!opts.dryRun && /^(CFO|відповідь)/.test(src0)){ res.skipped = 'стаття від людини'; return res; }
@@ -7279,7 +7296,7 @@ function _catPendingSweep(deadline){
   var cL = H.indexOf('локація'), cI = H.indexOf('invoice_id'), cache = CacheService.getScriptCache();
   for (var r = 1; r < v.length && done < INV_BATCH; r++){
     if (trim(v[r][cS]) !== 'чекає' || trim(v[r][cSt]) !== INV_ST.PARSED) continue;
-    var _loc = cL >= 0 ? trim(v[r][cL]) : 'x'; if (!_loc || /не локація/i.test(_loc)) continue;
+    var _loc = cL >= 0 ? trim(v[r][cL]) : 'x'; if (!_loc) continue;   // v7.702: кухня йде далі — лише «Рахунок прийнято» і позначка
     var _ck = 'cat_skip_' + String(v[r][cI]); if (cache.get(_ck)) continue;
     if (Date.now() > deadline) break;
     rules = rules || _catRules(); hist = hist || _catHistIndex(_catHistRows());
@@ -7446,7 +7463,7 @@ function getCatPending(p){
   var v = sh.getDataRange().getValues(), H = v[0].map(String), items = [], hidx = null, catsBy = {}, topBy = {};
   for (var r = 1; r < v.length; r++){
     var o = {}; for (var c = 0; c < H.length; c++) o[H[c]] = v[r][c] instanceof Date ? formatDate(v[r][c]) : String(v[r][c] == null ? '' : v[r][c]);
-    if (!o['invoice_id'] || !_catPendingRow(o)) continue;
+    if (!o['invoice_id'] || !_catPendingRow(o)) continue;   // v7.702: кухні відсіює _catPendingRow
     var loc = o['локація'].trim();
     if (!catsBy[loc]){ catsBy[loc] = _invOpexCats(loc); if (!hidx) hidx = _catHistIndex(_catHistRows()); topBy[loc] = _catLocTop(hidx, loc, catsBy[loc], 3); }
     items.push({id:o['invoice_id'], loc:loc, created:o['created_at'], supplier:o['постачальник'], edrpou:o['ЄДРПОУ'], no:o['№ рахунку'], date:String(o['дата рахунку'] || '').slice(0, 10),
@@ -11466,7 +11483,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.701', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.702', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24072,6 +24089,10 @@ function _opxClassify(x, ctx){
   if (OPX_NET_SPEND_RE.test(cp) || OPX_NET_SPEND_RE.test(pur)) return R('manual', 'мережевий платіж (Метро, кухня, пальне) — вручну');
   var catOk = function(loc, cat){ if (!ctx.cats) return true; var c = ctx.cats[loc]; if (!c) return false; return c.some(function(n){ return String(n).toLowerCase() === String(cat).toLowerCase(); }); };
   // заявка: оплату вже зіставлено (matched_ref) або розпізнана заявка тієї ж локації з тією ж сумою й ЄДРПОУ
+  // v7.702 (Іра): оплата рахунку кухні — не вносимо (CFO вносить у загальний файл сама)
+  var _kInv = (ctx.invByRef || {})[ref] || (ctx.invAll || []).filter(function(i){ return _invIsKitchen(i.loc) && edr && i.edrpou === edr && Math.abs(i.amount - amt) < 0.01 &&
+    (!x.ms || !i.createdMs || (i.createdMs <= x.ms + 86400000 && i.createdMs >= x.ms - OPX_INV_DAYS * 86400000)); })[0];
+  if (_kInv && _invIsKitchen(_kInv.loc)) return R('net', 'рахунок кухні — CFO вносить вручну (загальний файл)');
   var inv = (ctx.invByRef || {})[ref] || null;
   if (inv && inv.loc !== L) inv = null;
   if (!inv) inv = (ctx.invs || []).filter(function(i){

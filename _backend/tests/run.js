@@ -2480,11 +2480,14 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
 
 // ── v7.701: «❓ Стаття витрати» ──
 if (src.indexOf('\nfunction _catPendingRow(') >= 0){
-  const CP = new Function(['INV_ST','CAT_CFO_SRC'].map(varLine).join('\n') + '\n' + ['_htmlEsc','_invMoneyUa','_bankMoney','_catAcceptText','_catPendingRow'].map(fn).join('\n') + '\nreturn {_catAcceptText,_catPendingRow};')();
+  const CP = new Function(['INV_ST','CAT_CFO_SRC'].map(varLine).join('\n') + '\n' + ['_htmlEsc','_invMoneyUa','_bankMoney','_catAcceptText','_invIsKitchen','_catPendingRow'].map(fn).join('\n') + '\nreturn {_catAcceptText,_catPendingRow,_invIsKitchen};')();
   const row = (o) => Object.assign({'статус':'розпізнано','локація':'Л1','стаття_джерело':'чекає CFO','стаття (з підпису)':''}, o);
   check('Бот v7.701: заявка чекає CFO', 'чекає CFO / старе питання без статті — так; є стаття, відповідь директора, оплачено, без локації, ще в обробці — ні',
     [row({}), row({'стаття_джерело':'питання'}), row({'стаття_джерело':'історія локації: 3 внес.','стаття (з підпису)':'РЕМОНТ'}), row({'стаття_джерело':'відповідь Директор','стаття (з підпису)':'РЕМОНТ'}),
      row({'статус':'оплачено'}), row({'локація':''}), row({'стаття_джерело':'чекає'})].map(CP._catPendingRow), [true, true, false, false, false, false, false]);
+  check('Бот v7.702: кухні поза блоком', '«Кухня Карʼєрна (не локація)», «Кухня Львів (не локація)» — не в «❓ Стаття витрати»; звичайна локація — так',
+    [row({'локація':'Кухня Карʼєрна (не локація)'}), row({'локація':'Кухня Львів (не локація)'}), row({'локація':'Тичини'})].map(CP._catPendingRow), [false, false, true]);
+  check('Бот v7.702: кухня в автовнесенні', '_opxClassify: оплата рахунку кухні → «net» (не вноситься)', /_invIsKitchen\(_kInv\.loc\)\) return R\('net'/.test(fn('_opxClassify')), true);
   check('Бот v7.701: «Рахунок прийнято»', 'контрагент і сума, без питань', CP._catAcceptText('ФОП Тест <А>', 1500), '✅ Рахунок прийнято: ФОП Тест &lt;А&gt;, 1 500 ₴');
   check('Бот v7.701: Telegram без питання', '_invSmartCategory не шле catQ; catPendingAsk — шле', [/'catQ'/.test(fn('_invSmartCategory')), /'catQ'/.test(fn('catPendingAsk'))], [false, true]);
 }
