@@ -1107,14 +1107,15 @@ function doApply(){
   // 1-й дропдаун → empRowNum (вибір людини); 2-й дропдаун → salaryRowNum (ціль).
   var empPick = {}, salPick = {}, salEmp = {};
   document.querySelectorAll('.empSel').forEach(function(s){ if (s.value) empPick[s.getAttribute('data-i')] = Number(s.value); });
-  document.querySelectorAll('.salSel').forEach(function(s){ if (s.value){ var i=s.getAttribute('data-i'); salPick[i]=Number(s.value); if (s.getAttribute('data-emp')) salEmp[i]=Number(s.getAttribute('data-emp')); } });
+  var salName = {};   // v7.699: назва рядка — бекенд шукає рядок за нею
+  document.querySelectorAll('.salSel').forEach(function(s){ if (s.value){ var i=s.getAttribute('data-i'); salPick[i]=Number(s.value); salName[i]=(s.options[s.selectedIndex]||{}).text||''; if (s.getAttribute('data-emp')) salEmp[i]=Number(s.getAttribute('data-emp')); } });
   var items = PARSED.map(function(p, i){
     var o = {name:p.name, ipn:p.ipn, amount:p.amount};
     var pr = PREVIEW && PREVIEW.rows && PREVIEW.rows[i];
     // empRowNum: явний вибір людини > емп прив'язаний до salSel > емп з авто-матчу preview
     var empRow = empPick[i] || salEmp[i] || (pr && pr.emp && pr.emp.rowNum) || 0;
     if (empRow) o.empRowNum = empRow;
-    if (salPick[i]) o.salaryRowNum = salPick[i];
+    if (salPick[i]){ o.salaryRowNum = salPick[i]; o.salaryRowName = salName[i]; }
     return o;
   });
   if (!confirm('Записати у Факт Salary («'+loc+'»), відомість № '+vid+'?\nОкруглення ВГОРУ, накопичувально (+=), готівку не чіпає, дублі по № відомості пропускаються.')) return;
@@ -1226,12 +1227,13 @@ function srExcel(){
 function doApplyNeeded(){
   if (!LAST_CTX){ toast('Спершу застосуй'); return; }
   var picks = {};
-  document.querySelectorAll('.needSalSel').forEach(function(s){ if (s.value) picks[s.getAttribute('data-i')] = Number(s.value); });
+  var pickNames = {};   // v7.699
+  document.querySelectorAll('.needSalSel').forEach(function(s){ if (s.value){ picks[s.getAttribute('data-i')] = Number(s.value); pickNames[s.getAttribute('data-i')] = (s.options[s.selectedIndex]||{}).text||''; } });
   var idxs = Object.keys(picks);
   if (!idxs.length){ toast('Обери Salary-рядок хоча б для одного'); return; }
   var items2 = idxs.map(function(i){
     var src = LAST_ITEMS[i] || {};
-    return {name:src.name, ipn:src.ipn, amount:src.amount, empRowNum:src.empRowNum, salaryRowNum:picks[i]};
+    return {name:src.name, ipn:src.ipn, amount:src.amount, empRowNum:src.empRowNum, salaryRowNum:picks[i], salaryRowName:pickNames[i]};
   }).filter(function(o){ return o.empRowNum; });
   if (!items2.length){ toast('Нема empRowNum для дозапису'); return; }
   post({action:'salaryReconcileApply', mode:'apply', loc:LAST_CTX.loc, vidNo:LAST_CTX.vid, by:byLabel(), roundMode:'up', items:items2}).then(function(j){

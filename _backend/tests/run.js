@@ -2459,6 +2459,25 @@ if (src.indexOf('\nfunction _catSalaryPick(') >= 0){
     [['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ'], ['ІГРАШКИ','РЕМОНТ','ХОЗ.ТОВАРИ'], ['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ'], ['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ']]);
 }
 
+// ── v7.699: рядок Salary — лише за назвою; поділ пропорційно нарахуванню ──
+if (src.indexOf('\nfunction _salRowsByName(') >= 0){
+  const N = new Function(['_nameFold','_nameFoldTight','_journalNormName','_salRowsByName','_salItemRowName','_salSplitByAccrual'].map(fn).join('\n') +
+    '\nvar _APOSTROPHES = /[’ʼ`]/g;\nreturn {_salRowsByName,_salItemRowName,_salSplitByAccrual};')();
+  const A = [['Salary'],['шапка'],['ПІБ'],['Директор'],['Логопед груповий'],['Майнкрафт'],['Робототехніка'],['Логопед'],['Логопед']];
+  const map = [{edrpou:'1111111111', loc:'Л1', salaryRowNum:5, activityName:'Майнкрафт'}, {edrpou:'1111111111', loc:'Л1', salaryRowNum:3, activityName:'Робототехніка'},
+               {edrpou:'2222222222', loc:'Л1', salaryRowNum:99, activityName:'Шахи'}];
+  check('Salary v7.699: рядок за назвою', 'знайдено один → номер; рядки зсунулись — номер з мапи ігнорується; немає / 2+ → []',
+    [N._salRowsByName(A, 'майнкрафт'), N._salRowsByName(A, ' Робототехніка '), N._salRowsByName(A, 'Шахи'), N._salRowsByName(A, 'Логопед')],
+    [[6], [7], [], [8, 9]]);
+  check('Salary v7.699: назва для запису', 'явна назва зі звірки; одна прив\'язка ФОП → її заняття; кілька — за старим номером; невідомий ФОП → \'\'',
+    [N._salItemRowName({salaryRowName:'Танці', edrpou:'1111111111'}, 'Л1', map), N._salItemRowName({edrpou:'2222222222', salaryRowNum:5}, 'Л1', map),
+     N._salItemRowName({edrpou:'1111111111', salaryRowNum:3}, 'Л1', map), N._salItemRowName({edrpou:'3333333333', salaryRowNum:5}, 'Л1', map)],
+    ['Танці', 'Шахи', 'Робототехніка', '']);
+  check('Salary v7.699: поділ суми ФОПа', 'пропорційно нарахуванню (9100 : 6650), копійки в останній; нарахування немає → null (питати)',
+    [N._salSplitByAccrual(15050, [9100, 6650]), N._salSplitByAccrual(100, [1, 2]), N._salSplitByAccrual(15050, [0, 0])],
+    [[8695.56, 6354.44], [33.33, 66.67], null]);
+}
+
 // ── v7.694: група вихователя в картці HR ──
 if (src.indexOf('\nfunction _hrGroupIssues(') >= 0){
   const G = new Function([varLine('PAY_CLASS_HEADER_RE'), 'function trim(x){ return String(x == null ? \'\' : x).trim(); }', varBlock('_GT_TRANSLIT'),

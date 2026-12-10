@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.699: SALARY ЗА НАЗВОЮ — запис платежів ФОП (salaryAddExtrasPayments), готівки (cashAdd/cashCancel) і звірки ЗП (обраний рядок) шукає рядок за назвою в колонці A файлу року операції; не знайдено / 2+ → не пише, «⚠️ рядок не знайдено». Номер рядка з «Salary_ФОП_Мапа» більше не використовується. Поділ суми ФОПа між рядками — пропорційно нарахуванню (бюджет місяця), без нарахування — суми вручну. getSalaryExtrasRows: + бюджет місяця.
 // v7.698: БОТ РАХУНКІВ — ЗП викладачів допів без питання: ЄДРПОУ у «Salary_ФОП_Мапа» / ПІБ викладача (каталоги допів і предметників, HR-посада викладача) / ФОП з «інформаційно-консультаційних послуг», «послуг з <гурток>», «додаткових занять», «освітніх послуг» → «ЗП (Salary)»; кнопки питання — ЗП + статті з історії локації; salaryFopMapRepair — номери рядків мапи за назвою заняття (рядки Salary зсунулись)
 // v7.697: КВОТА — кеш запуску (_xm) для автовнесення й боржників; автовнесення без уже внесених і старших 7 днів; бюджети: черга локації раз на прогін; запасний тік черги — лише колонка статусу; примітки — місяці файлу разом; дашборд — збірка на запит теж свіжа, вдень без перебудови відсутніх; лічильники тригерів одним записом
 // v7.696: tgInvoiceCbTest — тестова кнопка в групу «Банк» (send/check/clean), перевірка, що натискання доходять до бота
@@ -11399,7 +11400,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.698', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.699', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24375,6 +24376,12 @@ function cashAdd(body){
   var lock = null;
   if (!dryRun){ lock = LockService.getScriptLock(); try { lock.waitLock(30000); } catch(_l){ return {ok:false, error:'LOCK_TIMEOUT'}; } }
   try {
+    if (kind !== 'expense'){   // v7.699: рядок Salary — лише за назвою в колонці A (номер зі списку не використовуємо: рядки зсуваються)
+      if (!String(body.name || '').trim()) return {ok:false, error:'⚠️ рядок не вказано назвою — оновіть список'};
+      var _hits = _salRowsByName(t.sheet.getRange(1, 1, Math.max(t.sheet.getLastRow(), 4), 1).getValues(), body.name);
+      if (_hits.length !== 1) return {ok:false, error:'⚠️ рядок не знайдено: «' + body.name + '» (Salary ' + year + (_hits.length ? ', рядків ' + _hits.length + ': ' + _hits.join(', ') : '') + ')'};
+      row = _hits[0];
+    }
     var name = String(t.sheet.getRange(row, 1).getValue() || '').trim();
     if (body.name && _nameFold(name) !== _nameFold(body.name)) return {ok:false, error:'Рядок ' + row + ' тепер «' + name + '», а не «' + body.name + '» — оновіть список'};
     if (kind !== 'expense'){ try { var _cd = t.sheet.getDataRange().getValues(); row = _payRedirect(_cd, row - 1, month, loc, year) + 1; } catch(_rd){} }   // v7.433 перехід між групами
@@ -24417,6 +24424,11 @@ function cashCancel(body){
     var kind = String(r[2]), loc = String(r[3]), row = Number(r[4]), year = Number(r[6]), month = Number(r[7]), amount = _opexNum(r[8]);
     if (_isMonthClosed(year, month)) return {ok:false, code:'CLOSED_MONTH', error:'Місяць ' + month + '.' + year + ' закрито'};
     var t = _cashTarget(kind, loc, year); if (t.error) return {ok:false, error:t.error};
+    if (kind !== 'expense'){   // v7.699: рядок — за назвою з журналу (рядки могли зсунутись після внесення)
+      var _ch = _salRowsByName(t.sheet.getRange(1, 1, Math.max(t.sheet.getLastRow(), 4), 1).getValues(), r[5]);
+      if (_ch.length !== 1) return {ok:false, error:'⚠️ рядок не знайдено: «' + r[5] + '» — скасуйте вручну'};
+      row = _ch[0];
+    }
     var name = String(t.sheet.getRange(row, 1).getValue() || '').trim();
     if (_nameFold(name) !== _nameFold(r[5])) return {ok:false, error:'Рядок ' + row + ' тепер «' + name + '» — скасуйте вручну'};
     var cell = t.sheet.getRange(row, _cashFactCol(month)), before = _opexNum(cell.getValue()), f = _cashFormula(cell, -amount, _fxSep(t.sheet.getParent()));   // v7.434
@@ -24668,7 +24680,26 @@ function opexAddExpenses(body){
     }
 
     var results = [], written = 0, skipped = 0, formulaConverted = 0, now = new Date(), logRows = [];
-    items.forEach(function(it){
+    var fopMap = null; try { fopMap = getSalaryFopMap({}).items || []; } catch(_fm){ fopMap = []; }   // v7.699: лише назви занять, не номери рядків
+    items.forEach(function one(it){
+      // v7.699: поділ на кілька рядків — пропорційно нарахуванню (бюджет місяця) цих рядків; нарахування немає → не пишемо, питаємо в звірці
+      if (Array.isArray(it.splitNames) && it.splitNames.length > 1 && !it.skip){
+        var sl = String(it.loc || '').trim() || loc, sm = Number(it.month) || defMon, sy = _opYear(it.year, String(it.date || ''), year), sc = getCtx(sl, sy);
+        var sOut = {name:it.splitNames.join(' + '), amount:_opexNum(it.amount), month:sm, loc:sl, year:sy, skipped:true, split:true};
+        if (sc.error){ sOut.reason = sc.error; skipped++; return results.push(sOut); }
+        var rowsS = it.splitNames.map(function(n){ return _salRowsByName(sc.names, n); });
+        var badS = it.splitNames.filter(function(n, k){ return rowsS[k].length !== 1; });
+        if (badS.length){ sOut.reason = '⚠️ рядок не знайдено: «' + badS.join('», «') + '» (Salary ' + sy + ')'; skipped++; return results.push(sOut); }
+        var buds = rowsS.map(function(rs){ return _opexNum(sc.sheet.getRange(rs[0], (sm - 1) * 3 + 3).getValue()); });
+        var parts = _salSplitByAccrual(_opexNum(it.amount), buds);
+        if (!parts){ sOut.reason = '⚠️ нарахування за ' + sm + '.' + sy + ' у рядках «' + it.splitNames.join('», «') + '» немає — вкажіть суми вручну'; sOut.ask = true; skipped++; return results.push(sOut); }
+        it.splitNames.forEach(function(n, k){
+          var sub = {}; for (var q in it) if (q !== 'splitNames') sub[q] = it[q];
+          sub.salaryRowName = n; sub.amount = parts[k]; sub.ref = String(it.ref || '') + '-salsplit-' + k; sub.splitOf = _opexNum(it.amount);
+          one(sub);
+        });
+        return;
+      }
       var iloc   = String(it.loc || '').trim() || loc;   // v7.86: цільова локація рядка
       var amount = _opexNum(it.amount);
       var mon    = Number(it.month) || defMon;
@@ -24725,6 +24756,7 @@ function opexAddExpenses(body){
         (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;   // дубль у ЦЬОМУ ж батчі теж відсіється
       }
       written++;
+      out.cell = _colLetter(factCol1 - 1) + salRow;
       results.push(out);
     });
 
@@ -24889,7 +24921,7 @@ function getSalaryExtrasRows(body){
       var months = [];
       for (var mm = 1; mm <= 12; mm++){
         var f = (mm - 1) * 3 + 1;
-        months.push({month: mm, fact: (f < lastCol ? _opexNum(rowArr[f]) : 0)});
+        months.push({month: mm, fact: (f < lastCol ? _opexNum(rowArr[f]) : 0), budget: (f + 1 < lastCol ? _opexNum(rowArr[f + 1]) : 0)});   // v7.699: + нарахування (бюджет) — для поділу суми ФОПа
       }
       rows.push({row: cr.row, name: cr.name, months: months});
     });
@@ -24901,6 +24933,28 @@ function getSalaryExtrasRows(body){
 // БЮДЖЕТ не чіпаємо (його веде авто-експорт exportToSalaryExtras — колонки не перетинаються).
 // items:[{salaryRowNum, amount, month, loc, edrpou, ref, date, skip, note}]. dryRun=TRUE за замовч.
 // Дедуп — той самий OPEX_Витрати_Лог (референс+сума+місяць пер-локаційно), Категорія=«→Salary: <рядок>».
+// v7.699: рядки Salary з назвою name у колонці A (з 4-го; назви — без регістру/пробілів/лапок). names — getValues() колонки A. Чиста (тест).
+function _salRowsByName(names, name){
+  var w = _journalNormName(name), out = []; if (!w) return out;
+  for (var i = 3; i < (names || []).length; i++) if (_journalNormName((names[i] || [])[0]) === w) out.push(i + 1);
+  return out;
+}
+// v7.699: назва рядка для запису: явна з звірки → activityName прив'язки ФОП (одна, або та, чий старий номер = обраному) → ''. Чиста (тест).
+function _salItemRowName(it, loc, map){
+  var n = String(it.salaryRowName || it.rowName || it.activityName || '').trim(); if (n) return n;
+  var e = String(it.edrpou || '').replace(/\D/g, ''), b = (map || []).filter(function(x){ return x.loc === loc && x.activityName && e && String(x.edrpou || '').replace(/\D/g, '') === e; });
+  if (b.length === 1) return b[0].activityName;
+  var byNum = b.filter(function(x){ return Number(x.salaryRowNum) === Number(it.salaryRowNum); });
+  return byNum.length === 1 ? byNum[0].activityName : '';
+}
+// v7.698: поділ суми між рядками пропорційно нарахуванню (бюджет місяця); копійки — в останній. Нарахування немає → null. Чиста (тест).
+function _salSplitByAccrual(total, buds){
+  var b = (buds || []).map(function(x){ return Math.max(0, Number(x) || 0); }), sum = b.reduce(function(a, x){ return a + x; }, 0);
+  if (!(sum > 0) || !(total > 0)) return null;
+  var out = [], acc = 0;
+  for (var i = 0; i < b.length; i++){ var v = i === b.length - 1 ? Math.round((total - acc) * 100) / 100 : Math.round(total * b[i] / sum * 100) / 100; out.push(v); acc += v; }
+  return out;
+}
 function salaryAddExtrasPayments(body){
   _salaryBump(body && body.loc);   // v7.331 кеш лише цієї локації
   var lock = null;
@@ -24988,13 +25042,12 @@ function salaryAddExtrasPayments(body){
 
       var ctx = getCtx(iloc, iy);
       if (ctx.error){ out.skipped = true; out.reason = ctx.error; skipped++; return results.push(out); }
-      if (iy !== PAY_BASE_YEAR && salRow >= 4){   // v7.690: рядок обрано за Salary 2026 (список рядків, прив'язки ФОП) — у файлі року той самий ПІБ
-        var bctx = getCtx(iloc, PAY_BASE_YEAR), bnm = bctx.error ? '' : String((bctx.names[salRow - 1] || [])[0] || '').trim(), hits = [];
-        if (bnm) ctx.names.forEach(function(r, i){ if (i >= 3 && _nameFold(String(r[0] || '')) === _nameFold(bnm)) hits.push(i + 1); });
-        if (hits.length !== 1){ out.skipped = true; out.reason = 'рядок «' + (bnm || salRow) + '» у Salary ' + iy + (hits.length ? ' не однозначний' : ' не знайдено') + ' — внесіть вручну'; skipped++; return results.push(out); }
-        salRow = hits[0]; out.salaryRowNum = out.row = salRow;
-      }
-      if (!salRow || salRow < 4 || salRow > ctx.lastRow){ out.skipped = true; out.reason = 'некоректний salaryRowNum'; skipped++; return results.push(out); }
+      // v7.699: рядок — ЛИШЕ за назвою в колонці A файлу року операції (номер рядка з мапи/сторінки не використовуємо: рядки зсуваються)
+      var want = _salItemRowName(it, iloc, fopMap);
+      if (!want){ out.skipped = true; out.reason = '⚠️ рядок не вказано назвою — оновіть сторінку звірки'; skipped++; return results.push(out); }
+      var hits = _salRowsByName(ctx.names, want);
+      if (hits.length !== 1){ out.name = want; out.skipped = true; out.reason = '⚠️ рядок не знайдено: «' + want + '» (Salary ' + iy + (hits.length ? ', рядків ' + hits.length + ': ' + hits.join(', ') : '') + ')'; skipped++; return results.push(out); }
+      salRow = hits[0]; out.salaryRowNum = out.row = salRow;
       if (!mon || mon < 1 || mon > 12){ out.skipped = true; out.reason = 'некоректний місяць'; skipped++; return results.push(out); }
       var rowName = String((ctx.names[salRow - 1] || [])[0] || '').trim();
       out.name = rowName;
@@ -32691,8 +32744,10 @@ function salaryReconcileApply(body){
       if (!emp){ unmatched++; rep.status = (via === 'ambiguous') ? 'ambiguous' : 'not-found'; report.push(rep); return; }
 
       // 1) явний вибір рядка (+ прив'язка збережеться нижче, лише якщо запобіжник пропустив)
-      if (manualSalRowNum){
-        var srow = _findSalRow(manualSalRowNum);
+      if (manualSalRowNum || it.salaryRowName){
+        // v7.699: обраний рядок — за назвою (рядки зсуваються між прев'ю і записом); 2+ або 0 — не пишемо
+        var srow = it.salaryRowName ? _findSalRowByNorm(salIdx[loc], _normEmpNm(it.salaryRowName)) : _findSalRow(manualSalRowNum);
+        if (it.salaryRowName && !srow) guardNote = '⚠️ рядок не знайдено: «' + it.salaryRowName + '»';
         if (srow){
           var g1 = _salaryRowGuard(srow, emp, hr.allIncl, true);
           if (g1.ok){ sr = {row: srow, ambiguous: false}; writeVia = 'manual-row'; }
