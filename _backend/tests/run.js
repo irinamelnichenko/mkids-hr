@@ -2480,16 +2480,22 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
 
 // ── v7.705: «❓ Стаття витрати» — назва, давність, оплата ──
 if (src.indexOf('\nfunction _catGenericName(') >= 0){
-  const G = new Function(['CAT_ASKED_SRC'].map(varLine).join('\n') + '\n' + ['_catGenericName','_catTooOld','_catPaidMatch'].map(fn).join('\n') + '\nvar CAT_FROM_MS = Date.UTC(2026, 10, 1);\nreturn {_catGenericName,_catTooOld,_catPaidMatch};')();
+  const G = new Function(['CAT_ASKED_SRC'].map(varLine).join('\n') + '\n' + ['_catGenericName','_catTooOld','_catInvNo','_catNameTok','_catPaidMatch'].map(fn).join('\n') + '\nvar CAT_FROM_MS = Date.UTC(2026, 10, 1);\nreturn {_catGenericName,_catTooOld,_catPaidMatch};')();
   check('Стаття v7.705: службова назва', '«—», ЗАМОВНИК, Покупець, «Фізична особа-підприємець» — так; ФОП з прізвищем, ТОВ з назвою — ні',
     ['—', '', 'ЗАМОВНИК', 'Покупець', 'Фізична особа-підприємець', 'ФІЗИЧНА ОСОБА-ПІДПРИЄМЕЦЬ', 'ФОП Тестенко О.А.', 'ТОВ "ТЕСТ"'].map(G._catGenericName), [true, true, true, true, true, true, false, false]);
   const D = (d, m, y) => Date.UTC(y, m - 1, d);
   check('Стаття v7.705: старі рахунки', 'дата рахунку < 01.11.2026 → прибрати; без дати — за датою заявки',
     [G._catTooOld(D(1, 5, 2024), D(8, 12, 2026)), G._catTooOld(D(30, 11, 2026), 0), G._catTooOld(0, D(13, 11, 2026)), G._catTooOld(0, 0)], [true, false, false, false]);
-  const pays = [{edr:'1111111111', amount:9625, ms:D(5, 12, 2026)}, {edr:'2222222222', amount:100, ms:D(1, 6, 2026)}];
-  check('Стаття v7.705: уже оплачено у виписці', 'той самий ЄДРПОУ і сума — так; інша сума / давня оплата — ні',
-    [!!G._catPaidMatch({edr:'1111111111', amount:9625, ms:D(8, 12, 2026)}, pays), !!G._catPaidMatch({edr:'1111111111', amount:9600, ms:D(8, 12, 2026)}, pays), !!G._catPaidMatch({edr:'2222222222', amount:100, ms:D(8, 12, 2026)}, pays)],
-    [true, false, false]);
+  const pays = [{loc:'Л1', edr:'1111111111', amount:9625, ms:D(5, 12, 2026), cp:'Тестенко О. ФОП', purpose:'оплата'},
+                {loc:'Л1', edr:'2222222222', amount:1557, ms:D(4, 12, 2026), cp:'Пробний І. І. ФОП', purpose:'Оплата за товар згідно рахунку № 45458 від 03.12.2026р.'},
+                {loc:'Л2', edr:'3333333333', amount:700, ms:D(4, 12, 2026), cp:'Інший', purpose:'послуги'},
+                {loc:'Л1', edr:'4444444444', amount:500, ms:D(4, 12, 2026), cp:'А', purpose:'x'}, {loc:'Л1', edr:'5555555555', amount:500, ms:D(6, 12, 2026), cp:'Б', purpose:'y'}];
+  const M = (o) => { const r = G._catPaidMatch(Object.assign({loc:'Л1', edr:'', amount:0, ms:0, cms:0, no:'', text:'', sup:''}, o), pays); return r ? r.edr : ''; };
+  check('Стаття v7.706: оплачено у виписці локації', 'ЄДРПОУ+сума; без ЄДРПОУ — № рахунку в призначенні; отримувач; єдина сума; інша локація / > 14 днів / дві однакові суми без ознак — ні',
+    [M({edr:'1111111111', amount:9625, ms:D(1, 12, 2026)}), M({amount:1557, ms:D(3, 12, 2026), text:'Оплата за товар згiдно рахунку № 45458'}), M({amount:9625, ms:D(1, 12, 2026), sup:'ФОП Тестенко Олег'}),
+     M({amount:1557, ms:D(3, 12, 2026)}), M({loc:'Л1', amount:700, ms:D(3, 12, 2026)}), M({edr:'1111111111', amount:9625, ms:D(1, 11, 2026)}), M({amount:500, ms:D(3, 12, 2026)}),
+     M({edr:'9999999999', amount:9625, ms:D(1, 12, 2026)})],
+    ['1111111111', '2222222222', '1111111111', '2222222222', '', '', '', '']);
 }
 
 // ── v7.704: нічний прогрів звірки ──
