@@ -2478,6 +2478,20 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
     [[8695.56, 6354.44], [33.33, 66.67], null]);
 }
 
+// ── v7.705: «❓ Стаття витрати» — назва, давність, оплата ──
+if (src.indexOf('\nfunction _catGenericName(') >= 0){
+  const G = new Function(['CAT_ASKED_SRC'].map(varLine).join('\n') + '\n' + ['_catGenericName','_catTooOld','_catPaidMatch'].map(fn).join('\n') + '\nvar CAT_FROM_MS = Date.UTC(2026, 10, 1);\nreturn {_catGenericName,_catTooOld,_catPaidMatch};')();
+  check('Стаття v7.705: службова назва', '«—», ЗАМОВНИК, Покупець, «Фізична особа-підприємець» — так; ФОП з прізвищем, ТОВ з назвою — ні',
+    ['—', '', 'ЗАМОВНИК', 'Покупець', 'Фізична особа-підприємець', 'ФІЗИЧНА ОСОБА-ПІДПРИЄМЕЦЬ', 'ФОП Тестенко О.А.', 'ТОВ "ТЕСТ"'].map(G._catGenericName), [true, true, true, true, true, true, false, false]);
+  const D = (d, m, y) => Date.UTC(y, m - 1, d);
+  check('Стаття v7.705: старі рахунки', 'дата рахунку < 01.11.2026 → прибрати; без дати — за датою заявки',
+    [G._catTooOld(D(1, 5, 2024), D(8, 12, 2026)), G._catTooOld(D(30, 11, 2026), 0), G._catTooOld(0, D(13, 11, 2026)), G._catTooOld(0, 0)], [true, false, false, false]);
+  const pays = [{edr:'1111111111', amount:9625, ms:D(5, 12, 2026)}, {edr:'2222222222', amount:100, ms:D(1, 6, 2026)}];
+  check('Стаття v7.705: уже оплачено у виписці', 'той самий ЄДРПОУ і сума — так; інша сума / давня оплата — ні',
+    [!!G._catPaidMatch({edr:'1111111111', amount:9625, ms:D(8, 12, 2026)}, pays), !!G._catPaidMatch({edr:'1111111111', amount:9600, ms:D(8, 12, 2026)}, pays), !!G._catPaidMatch({edr:'2222222222', amount:100, ms:D(8, 12, 2026)}, pays)],
+    [true, false, false]);
+}
+
 // ── v7.704: нічний прогрів звірки ──
 if (src.indexOf('\nfunction _catWarmPack(') >= 0){
   const WP = new Function(fn('_catWarmPack') + '\nreturn _catWarmPack;')();

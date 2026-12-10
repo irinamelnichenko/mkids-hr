@@ -3212,9 +3212,9 @@ function _catpRow(x){
   var ask = x.asked ? '<span style="font-size:12px;color:var(--gray)">❓ директора спитано</span>'
     : '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendAsk(\'' + id + '\')">❓ Спитати директора</button>';
   var purpose = [x.items, x.caption].filter(function(t){ return t && String(t).trim(); }).join(' · ');
-  return '<tr><td style="padding:6px 4px;vertical-align:top"><b>' + escapeHtml(x.supplier || '—') + '</b>' + (x.edrpou ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.edrpou) + '</div>' : '') + '</td>'
-    + '<td style="padding:6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b>' + (x.date ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.date) + '</div>' : '') + '</td>'
-    + '<td style="padding:6px 4px;vertical-align:top;font-size:12px">' + escapeHtml(purpose || '—') + (x.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(x.from) + '</div>' : '') + '</td>'
+  return '<tr><td style="padding:6px 4px;vertical-align:top">' + (x.supplier ? '<b>' + escapeHtml(x.supplier) + '</b>' + (x.supplierSrc ? ' <span style="font-size:11px;color:var(--gray)">(' + escapeHtml(x.supplierSrc) + ')</span>' : '') : '<span style="color:var(--orange)">❓ невідомо, відкрийте рахунок</span>') + (x.edrpou ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.edrpou) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 14px 6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b>' + (x.date ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.date) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 4px 6px 14px;vertical-align:top;font-size:12px">' + escapeHtml(purpose || '—') + (x.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(x.from) + '</div>' : '') + '</td>'
     + '<td style="padding:6px 4px;vertical-align:top">' + (x.hasFile ? '<button class="btn btn-secondary btn-xs" onclick="catPendFile(\'' + id + '\')">📄 Рахунок</button>' : '—') + '</td>'
     + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + ask + '</div>'
     + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(res.msg) + '</div>' : '') + '</td></tr>';
@@ -3234,7 +3234,7 @@ function _catPendRender0(){
   var sum = items.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0);
   var body = Object.keys(by).sort().map(function(l){
     return '<div style="margin-top:10px"><b>📍 ' + escapeHtml(l) + '</b> · ' + by[l].length + '<table style="width:100%;border-collapse:collapse;margin-top:4px">'
-      + '<tr style="font-size:11px;color:var(--gray);text-align:left"><th>Контрагент</th><th style="text-align:right">Сума</th><th>Призначення</th><th>Файл</th><th>Стаття</th></tr>'
+      + '<tr style="font-size:11px;color:var(--gray);text-align:left"><th style="padding:4px">Контрагент</th><th style="padding:4px 14px 4px 4px;text-align:right">Сума</th><th style="padding:4px 4px 4px 14px">Призначення</th><th style="padding:4px">Файл</th><th style="padding:4px">Стаття</th></tr>'
       + by[l].map(_catpRow).join('') + '</table></div>';
   }).join('');
   el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #c9d8f3"' + (CATP.open ? ' open' : '') + ' ontoggle="CATP.open=this.open">'
