@@ -576,7 +576,7 @@ select,input{font-family:inherit}
   <div id="errBox" class="err hidden"></div>
 
   <div id="content" class="hidden">
-    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div><div id="opxAutoSw" style="margin-bottom:10px;display:none"></div><div id="opxPend" style="display:none"></div>
+    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div><div id="opxAutoSw" style="margin-bottom:10px;display:none"></div><div id="catPend" style="display:none"></div><div id="opxPend" style="display:none"></div>
     <div id="rcBanner"></div>
     <div id="rcSummary" class="fc-chips"></div>
     <div class="inv-card">
@@ -3183,6 +3183,79 @@ async function rcPendRefresh(){
 // ═══ v7.671: «📌 ЗАЛИШИЛОСЬ РОЗНЕСТИ — ВИТРАТИ» + перемикач «🤖 Автовнесення витрат» (вкладка «Витрати», лише CFO)
 //   Список — списання рахунків локацій, ще не внесені в OPEX. План сервера: 🟢 — однозначно (як попередні внесення / заявка), інакше — причина
 //   й пропозиція статті. «Внести» — opexAddExpenses (дедуп за референсом, закриті місяці), «Пропустити» — з причиною (можна повернути).
+/* ═══ v7.701: «❓ Стаття витрати» — заявки без статті (бот більше не питає в Telegram); CFO обирає тут ═══ */
+var CATP = {busy:false, data:null, err:'', open:true, res:{}, all:{}};
+async function catPendLoad(){
+  if (!CATP.data){ CATP.busy = true; catPendRender(); }
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getCatPending&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка'); CATP.data = j; CATP.err = ''; }
+  catch(e){ CATP.err = String(e && e.message || e); }
+  CATP.busy = false; catPendRender();
+}
+function _catpQ(x){ return escapeHtml(String(x)).replace(/'/g, "\\'"); }
+function _catpRow(x){
+  var d = CATP.data || {}, cats = (d.cats || {})[x.loc] || [], top = ((d.top || {})[x.loc] || []).slice(0, 3), res = CATP.res[x.id] || {}, id = _catpQ(x.id);
+  var btn = function(cat, label, cls){ return '<button class="btn ' + (cls || 'btn-secondary') + ' btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendApply(\'' + id + '\',\'' + _catpQ(cat) + '\')">' + label + '</button>'; };
+  var btns = btn(d.salary || 'ЗП (Salary)', '💼 ЗП', 'btn-primary') + top.map(function(c){ return btn(c, '✅ ' + escapeHtml(c)); }).join('');
+  var all = CATP.all[x.id] ? '<select onchange="if(this.value)catPendApply(\'' + id + '\',this.value)" style="font-size:12px;max-width:220px"><option value="">— усі статті —</option>'
+      + cats.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select>'
+    : '<button class="btn btn-secondary btn-xs" onclick="CATP.all[\'' + id + '\']=1;catPendRender()">📋 Усі статті</button>';
+  var ask = x.asked ? '<span style="font-size:12px;color:var(--gray)">❓ директора спитано</span>'
+    : '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendAsk(\'' + id + '\')">❓ Спитати директора</button>';
+  var purpose = [x.items, x.caption].filter(function(t){ return t && String(t).trim(); }).join(' · ');
+  return '<tr><td style="padding:6px 4px;vertical-align:top"><b>' + escapeHtml(x.supplier || '—') + '</b>' + (x.edrpou ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.edrpou) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b>' + (x.date ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.date) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top;font-size:12px">' + escapeHtml(purpose || '—') + (x.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(x.from) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top">' + (x.hasFile ? '<button class="btn btn-secondary btn-xs" onclick="catPendFile(\'' + id + '\')">📄 Рахунок</button>' : '—') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + ask + '</div>'
+    + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(res.msg) + '</div>' : '') + '</td></tr>';
+}
+function catPendRender(){
+  var el = document.getElementById('catPend'); if (!el) return;
+  var show = RC.mode === 'expenses' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo';
+  if (!show){ el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (!CATP.data && !CATP.busy && !CATP.err){ catPendLoad(); return; }
+  if (CATP.busy && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Стаття витрати — завантаження…</div>'; return; }
+  if (CATP.err && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Стаття витрати: ' + escapeHtml(CATP.err) + ' <button class="btn btn-secondary btn-xs" onclick="CATP.err=\'\';catPendLoad()">ще раз</button></div>'; return; }
+  var loc = _rcpSelLoc(), items = (CATP.data.items || []).filter(function(x){ return !loc || x.loc === loc; });
+  var by = {}; items.forEach(function(x){ (by[x.loc] = by[x.loc] || []).push(x); });
+  var sum = items.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0);
+  var body = Object.keys(by).sort().map(function(l){
+    return '<div style="margin-top:10px"><b>📍 ' + escapeHtml(l) + '</b> · ' + by[l].length + '<table style="width:100%;border-collapse:collapse;margin-top:4px">'
+      + '<tr style="font-size:11px;color:var(--gray);text-align:left"><th>Контрагент</th><th style="text-align:right">Сума</th><th>Призначення</th><th>Файл</th><th>Стаття</th></tr>'
+      + by[l].map(_catpRow).join('') + '</table></div>';
+  }).join('');
+  el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #c9d8f3"' + (CATP.open ? ' open' : '') + ' ontoggle="CATP.open=this.open">'
+    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">❓ Стаття витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + items.length + (items.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</b>'
+    + '<span style="color:var(--gray);font-size:12px">рахунки без статті — бот не питає директора, поки не натиснете «❓ Спитати директора»</span>'
+    + '<button class="btn btn-secondary btn-xs" onclick="event.preventDefault();catPendLoad()">🔄</button></summary>'
+    + (items.length ? body : '<div class="inv-empty">✅ Усім рахункам статтю призначено.</div>') + '</details>';
+}
+async function catPendApply(id, cat){
+  CATP.res[id] = {busy:true}; catPendRender(); var j;
+  try { j = await _rcPost({action:'catPendingApply', actorId:S.user && S.user.id, id:id, cat:cat}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  if (j.ok){ CATP.data.items = CATP.data.items.filter(function(x){ return String(x.id) !== String(id); }); delete CATP.res[id];
+    showToast('✅ Стаття: ' + (j.rejected ? 'не рахунок' : j.cat) + (j.learned ? ' · запам\'ятав' : ''), 'info', 4000); }
+  else CATP.res[id] = {msg:'❌ ' + (j.error || 'не записано'), bad:true};
+  catPendRender();
+}
+async function catPendAsk(id){
+  CATP.res[id] = {busy:true}; catPendRender(); var j;
+  try { j = await _rcPost({action:'catPendingAsk', actorId:S.user && S.user.id, id:id}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  var x = (CATP.data.items || []).filter(function(z){ return String(z.id) === String(id); })[0];
+  if (j.ok){ if (x) x.asked = true; CATP.res[id] = {msg:'❓ питання надіслано в групу локації'}; } else CATP.res[id] = {msg:'❌ ' + (j.error || 'не надіслано'), bad:true};
+  catPendRender();
+}
+async function catPendFile(id){
+  var w = window.open('', '_blank'); if (w) w.document.write('⏳ Завантажую рахунок…');
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getInvoiceFileData&actorId=' + _rcpUid() + '&id=' + encodeURIComponent(id), {redirect:'follow'}), j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'помилка');
+    var bin = atob(j.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([u8], {type:j.mime || 'application/octet-stream'}));
+    if (w) w.location.href = url; else window.open(url, '_blank'); }
+  catch(e){ if (w) w.document.body.textContent = '❌ ' + String(e && e.message || e); else showToast('❌ ' + String(e && e.message || e), 'error', 5000); }
+}
 var OPX = {busy:false, data:null, err:'', open:false, sel:{}, res:{}, refreshing:false, allBusy:false, sw:{on:null, busy:false, err:''}};
 function _opxShowSw(){ return _rcAutoSwitchShow(); }
 function _opxSwHtml(){
@@ -3405,6 +3478,7 @@ function rcExportExpenses(){
 function rcRenderAll(){
   try { rcAutoSwRender(); } catch(_w){}   // v7.661
   try { rcPendRender(); } catch(_p){}   // v7.656: «Залишилось рознести» — лише на «Надходженнях»
+  try { catPendRender(); } catch(_c){}   // v7.701: «❓ Стаття витрати»
   try { opxPendRender(); } catch(_o){}   // v7.671: «Залишилось рознести — витрати» — лише на «Витратах»
   // v7.75: режим «Витрати» — окремий перегляд (нічого не записується).
   if(RC.mode==='expenses'){

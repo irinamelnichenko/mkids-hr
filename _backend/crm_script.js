@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.701: «❓ СТАТТЯ ВИТРАТИ» — питання про статтю не йде в Telegram; CFO обирає в reconcile.html (getCatPending / catPendingApply / catPendingAsk / getInvoiceFileData); у групу локації лише «✅ Рахунок прийнято: контрагент, сума»
 // v7.700: БОТ РАХУНКІВ — стаття лише з історії локації (≥ 2 внесення контрагента в одну статтю) або ЗП (мапа ФОП / викладач допів); ШІ, позиції, підпис статтю не ставлять; питання — кнопками без «X чи Y»
 // v7.700: SAL_ROW_RENAMED — Тичини «МК» → «МК Чобіток», Школа 228 «Модельне агентство» → «CREATIVE CLUB» (рядки не створюються)
 // v7.700: getSalaryData — файл за роком (year=2027 → Salary 2027), як у записі; раніше завжди 2026
@@ -7117,6 +7118,17 @@ function _catQuestionText(id, supplier, amount, items, opts){
     '<b>' + _htmlEsc(what) + '</b> — ' + (opts && opts.length ? _htmlEsc(opts.length > 1 ? opts[0] + ' чи ' + opts[1] : opts[0]) + '?' : 'яка стаття?') + '\n' +
     'Оберіть кнопкою або відповідайте (reply) назвою статті.';   // v7.695
 }
+// v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
+var CAT_CFO_SRC = 'чекає CFO';
+function _catAcceptText(supplier, amount){ return '✅ Рахунок прийнято: ' + _htmlEsc(String(supplier || '').trim() || 'рахунок') + (amount ? ', ' + _bankMoney(amount) + ' ₴' : ''); }
+// v7.701: чи чекає заявка статті від CFO (рядок аркуша заявок). Чиста (тест).
+function _catPendingRow(o){
+  var st = String(o['статус'] || '').trim(), src = String(o['стаття_джерело'] || '').trim(), cat = String(o['стаття (з підпису)'] || '').trim();
+  if (st !== INV_ST.PARSED && st !== INV_ST.REVIEW) return false;
+  if (!String(o['локація'] || '').trim()) return false;
+  if (src === CAT_CFO_SRC) return true;
+  return !cat && src !== 'чекає' && !/^(CFO|відповідь)/.test(src);   // без статті й не в обробці (у т.ч. старі «питання» / «ШІ: …»)
+}
 function _catAnswerParse(text, opts, cats){
   var t = trim(text).toLowerCase().replace(/[.!)]+$/, '');
   if (CAT_SALARY_RE.test(t)) return INV_CAT_SALARY;     // v7.695: «Зарплата», «Заробітна плата», «ЗП» → ЗП (Salary)
@@ -7192,12 +7204,12 @@ function _invSmartCategory(sh, rowNum, opts){
   return _catForRow(row, H, opts, function(d, res){
     var set = function(n, val){ if (c(n) >= 0) sh.getRange(rowNum, c(n) + 1).setValue(val); };
     var asked = '';
-    if (d.ask && !_bankSentKey('catq:' + res.id)){   // v7.700: питання без «X чи Y» — стаття кнопкою
-      var q = _bankSend(res.loc, _catQuestionText(res.id, res.supplier, res.amount, res.items, []), 'catQ', {id:res.id, opts:[]}, 'catq:' + res.id,
-                        {reply_markup:_catKeyboard(res.id, (res.locTop || []).slice(0, 3), _invOpexCats(res.loc), false)});   // v7.700: ЗП + статті з історії локації   // v7.695: кнопки; v7.698: + статті з історії локації
-      if (q && q.ok) asked = String(q.result.message_id);
+    // v7.701 (Іра): питання «яка стаття?» більше НЕ йде в Telegram — заявка чекає CFO в блоці «❓ Стаття витрати» (reconcile.html);
+    //   у групу «Банк» локації — лише «✅ Рахунок прийнято: контрагент, сума» (один раз). «❓ Спитати директора» — catPendingAsk.
+    if (d.ask){
+      if (!_bankSentKey('invok:' + res.id)) try { _bankSend(res.loc, _catAcceptText(res.supplier, res.amount), 'invOk', {id:res.id}, 'invok:' + res.id); } catch(_ok){}
+      d.cat = ''; d.src = CAT_CFO_SRC;
     }
-    if (d.ask && !asked){ d.cat = ''; d.src = _bankSentKey('catq:' + res.id) ? 'питання (уже надіслано)' : 'без статті (група «Банк» не ввімкнена)'; }   // v7.700
     set('стаття (з підпису)', d.cat);
     set('стаття_джерело', d.src);
     set('стаття_довіра', d.conf);
@@ -7298,13 +7310,13 @@ function _catApply(loc, id, cat, who, how){
     if (trim(v[r][c('статус')]) === INV_ST.PAID && cat === CAT_NOT_INVOICE) return {ok:false, ignored:'оплачено'};
     if (cat === CAT_NOT_INVOICE){
       sh.getRange(r + 1, c('статус') + 1).setValue(INV_ST.REJECTED);
-      sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + '🚫 не рахунок — ' + how + ' у групі «Банк» ' + who + ' ' + when);
+      sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + '🚫 не рахунок — ' + how + (how === 'CFO у звірці' ? ' ' : ' у групі «Банк» ') + who + ' ' + when);
       return {ok:true, rejected:true, text:'🚫 #' + _htmlEsc(id) + ' — не рахунок, прибрано з черги' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '.'};
     }
     sh.getRange(r + 1, c('стаття (з підпису)') + 1).setValue(cat);
     sh.getRange(r + 1, c('стаття_джерело') + 1).setValue('відповідь ' + who);
     sh.getRange(r + 1, c('стаття_довіра') + 1).setValue(1);
-    sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'стаття ' + cat + ' — ' + how + ' у групі «Банк» ' + who + ' ' + when);
+    sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'стаття ' + cat + ' — ' + how + (how === 'CFO у звірці' ? ' ' : ' у групі «Банк» ') + who + ' ' + when);
     var L = {saved:[]};
     if (cat !== INV_CAT_SALARY) try { L = _catLearn(loc, v[r][c('ЄДРПОУ')], trim(v[r][c('постачальник')]), _catItemsFromCell(v[r][c('позиції')]), cat, 'відповідь', who, id); } catch(_l){ _tgErr('inv:catLearn', _l); }
     return {ok:true, learned:L.saved.length, text:'✅ #' + _htmlEsc(id) + ' → <b>' + _htmlEsc(cat) + '</b>' + (who ? ' (' + _htmlEsc(who) + ')' : '') + (L.saved.length ? '. Запам\'ятав на майбутнє.' : '')};
@@ -7425,6 +7437,71 @@ function invoiceCatPreview(p){
   return {ok:true, total:list.length, offset:off, next:next, ms:Date.now() - t0, hasKey:!!_invProp('ANTHROPIC_API_KEY'), model:_invProp('INVOICE_CAT_MODEL') || CAT_LLM_MODEL, items:out};
 }
 // GET ?action=invoiceFileText&actorId=&id= — текст файлу рахунку (OCR) і знайдена сума (CFO, лише читання).
+// ═══ v7.701: «❓ Стаття витрати» (CFO, reconcile.html) ═══
+// GET getCatPending — заявки без статті, що чекають CFO: локація → рахунок; кнопки = ЗП + до 3 статей з історії локації + усі статті OPEX.
+function getCatPending(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var sh = _invSheet(false); if (!sh) return {ok:true, items:[]};
+  var v = sh.getDataRange().getValues(), H = v[0].map(String), items = [], hidx = null, catsBy = {}, topBy = {};
+  for (var r = 1; r < v.length; r++){
+    var o = {}; for (var c = 0; c < H.length; c++) o[H[c]] = v[r][c] instanceof Date ? formatDate(v[r][c]) : String(v[r][c] == null ? '' : v[r][c]);
+    if (!o['invoice_id'] || !_catPendingRow(o)) continue;
+    var loc = o['локація'].trim();
+    if (!catsBy[loc]){ catsBy[loc] = _invOpexCats(loc); if (!hidx) hidx = _catHistIndex(_catHistRows()); topBy[loc] = _catLocTop(hidx, loc, catsBy[loc], 3); }
+    items.push({id:o['invoice_id'], loc:loc, created:o['created_at'], supplier:o['постачальник'], edrpou:o['ЄДРПОУ'], no:o['№ рахунку'], date:String(o['дата рахунку'] || '').slice(0, 10),
+      amount:Number(String(o['сума']).replace(/\s/g, '').replace(',', '.')) || 0, caption:o['підпис'], items:o['позиції'], from:o['від кого'], status:o['статус'],
+      asked:!!String(o['стаття_питання'] || '').trim() || _bankSentKey('catq:' + o['invoice_id']), hasFile:!!o['file_id'], fileName:o['file_name'] || ''});
+  }
+  return {ok:true, count:items.length, items:items, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
+}
+// POST catPendingApply {id, cat} — CFO обирає статтю: так само, як відповідь директора (_catApply + _catLearn). cat: стаття OPEX | 'ЗП (Salary)' | '__not_invoice__'
+function catPendingApply(b){
+  b = b || {};
+  if (!_bankCfo(b.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var id = String(b.id || '').trim(), cat = String(b.cat || '').trim(); if (!id || !cat) return {ok:false, error:'id і cat обовʼязкові'};
+  var row = _invRowById(id); if (!row) return {ok:false, error:'заявку не знайдено'};
+  var loc = row.loc;
+  if (cat !== INV_CAT_SALARY && cat !== CAT_NOT_INVOICE){ var m = _catInList(cat, _invOpexCats(loc)); if (!m) return {ok:false, error:'статті «' + cat + '» немає в OPEX ' + loc}; cat = m; }
+  var lock = LockService.getScriptLock(); try { lock.waitLock(30000); } catch(_l){ return {ok:false, error:'LOCK_TIMEOUT'}; }
+  try { var r = _catApply(loc, id, cat, (function(){ try { var a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || b.actorId); return 'CFO ' + (a.name || ''); } catch(_a){ return 'CFO'; } })().trim(), 'CFO у звірці'); return r.ok ? {ok:true, id:id, cat:cat, learned:r.learned || 0, rejected:!!r.rejected} : {ok:false, error:r.ignored || 'не записано'}; }
+  finally { try { lock.releaseLock(); } catch(_r){} }
+}
+// POST catPendingAsk {id} — «❓ Спитати директора»: питання з кнопками в групу «Банк» локації (як до v7.701)
+function catPendingAsk(b){
+  b = b || {};
+  if (!_bankCfo(b.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var row = _invRowById(String(b.id || '').trim()); if (!row) return {ok:false, error:'заявку не знайдено'};
+  if (_bankSentKey('catq:' + row.id)) return {ok:true, already:true};
+  var cats = _invOpexCats(row.loc), top = _catLocTop(_catHistIndex(_catHistRows()), row.loc, cats, 3);
+  var q = _bankSend(row.loc, _catQuestionText(row.id, row.supplier, row.amount, row.items, []), 'catQ', {id:row.id, opts:[]}, 'catq:' + row.id, {reply_markup:_catKeyboard(row.id, top, cats, false)});
+  if (!q || !q.ok) return {ok:false, error:'не надіслано' + (q && q.error ? ': ' + q.error : ' (група «Банк» локації не ввімкнена?)')};
+  var sh = _invSheet(false), H = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String), cq = H.indexOf('стаття_питання'), cs = H.indexOf('стаття_джерело');
+  if (cq >= 0) sh.getRange(row.r, cq + 1).setValue(String(q.result.message_id));
+  if (cs >= 0) sh.getRange(row.r, cs + 1).setValue('питання директору (CFO)');
+  return {ok:true, sent:true};
+}
+// GET getInvoiceFileData&id= (CFO) — файл рахунку base64 для перегляду в звірці (до 8 МБ)
+function getInvoiceFileData(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var sh = _invSheet(false); if (!sh) return {ok:false, error:'листа заявок немає'};
+  var v = sh.getDataRange().getValues(), H = v[0].map(String), row = null;
+  for (var r = 1; r < v.length; r++) if (String(v[r][H.indexOf('invoice_id')]) === String(p.id)){ row = v[r]; break; }
+  if (!row) return {ok:false, error:'заявку не знайдено'};
+  var f = _invFetchFile(String(row[H.indexOf('file_id')] || '')); if (!f || !f.ok) return {ok:false, error:'файл: ' + ((f && f.error) || 'не скачано')};
+  if (f.size > 8 * 1024 * 1024) return {ok:false, error:'файл завеликий (' + Math.round(f.size / 1048576) + ' МБ)'};
+  var nm = String(row[H.indexOf('file_name')] || f.name || 'invoice'), mime = f.mime || '';
+  if (!mime || mime === 'application/octet-stream') mime = /\.pdf$/i.test(nm) ? 'application/pdf' : /\.(jpe?g)$/i.test(nm + f.name) ? 'image/jpeg' : /\.png$/i.test(nm + f.name) ? 'image/png' : 'application/octet-stream';
+  return {ok:true, name:nm, mime:mime, b64:Utilities.base64Encode(f.blob.getBytes())};
+}
+function _invRowById(id){
+  var sh = _invSheet(false); if (!sh || !id) return null;
+  var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
+  for (var r = 1; r < v.length; r++) if (String(v[r][c('invoice_id')]) === String(id))
+    return {r:r + 1, id:String(id), loc:trim(v[r][c('локація')]), supplier:trim(v[r][c('постачальник')]), amount:Number(v[r][c('сума')]) || 0, items:c('позиції') >= 0 ? _catItemsFromCell(v[r][c('позиції')]) : []};
+  return null;
+}
 function invoiceFileText(p){
   p = p || {};
   if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -11389,7 +11466,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.700', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.701', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11418,6 +11495,8 @@ function doGet(e) {
     else if (action === 'bankStatus')         result = bankStatus(e.parameter || {});      // v7.375 банк: токени (маска) + рахунки
     else if (action === 'bankFetch')          result = bankFetch(e.parameter || {});       // v7.375 банк: транзакції за період (формат виписки)
     else if (action === 'invoiceRecDay')      result = invoiceRecDay(e.parameter || {});      // v7.542 звірка надходжень за день (CFO, читання)
+    else if (action === 'getCatPending')      result = getCatPending(e.parameter || {});   // v7.701 «❓ Стаття витрати»
+    else if (action === 'getInvoiceFileData')    result = getInvoiceFileData(e.parameter || {});   // v7.701 файл рахунку (CFO)
     else if (action === 'invoiceFileText')    result = invoiceFileText(e.parameter || {});   // v7.538 текст файлу рахунку (CFO)
     else if (action === 'invoiceAudit')       result = invoiceAudit(e.parameter || {});      // v7.538 розбіжності підпис/сума/стаття (CFO)
     else if (action === 'invoiceCatPreview')  result = invoiceCatPreview(e.parameter || {}); // v7.544 розумна стаття: «було → стало», без запису (CFO)
@@ -11859,6 +11938,8 @@ function doPost(e) {
     else if (body.action === 'opexSetBudget')             result = opexSetBudget(body || {});        // v7.342 правка бюджету OPEX (лише CFO, dryRun за замовч.)
     else if (body.action === 'opexAddExpenses')           result = opexAddExpenses(body || {});      // v7.84 запис витрат у OPEX (dryRun за замовч.)
     else if (body.action === 'saveSalaryFopBinding')      result = saveSalaryFopBinding(body || {});  // v7.85+ upsert зв'язку ФОП→Salary-рядок
+    else if (body.action === 'catPendingApply')         result = catPendingApply(body || {});   // v7.701 стаття заявки від CFO
+    else if (body.action === 'catPendingAsk')           result = catPendingAsk(body || {});     // v7.701 «❓ Спитати директора»
     else if (body.action === 'salaryFopMapRepair')        result = salaryFopMapRepair(body || {});   // v7.698 номери рядків мапи ФОП за назвою заняття
     else if (body.action === 'salaryAddExtrasPayments')   result = salaryAddExtrasPayments(body || {}); // v7.85+ запис платежу ФОПу у ФАКТ Salary-рядка (dryRun за замовч.)
     else if (body.action === 'savePredMerge')             result = savePredMerge(body || {});

@@ -2478,6 +2478,17 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
     [[8695.56, 6354.44], [33.33, 66.67], null]);
 }
 
+// ── v7.701: «❓ Стаття витрати» ──
+if (src.indexOf('\nfunction _catPendingRow(') >= 0){
+  const CP = new Function(['INV_ST','CAT_CFO_SRC'].map(varLine).join('\n') + '\n' + ['_htmlEsc','_invMoneyUa','_bankMoney','_catAcceptText','_catPendingRow'].map(fn).join('\n') + '\nreturn {_catAcceptText,_catPendingRow};')();
+  const row = (o) => Object.assign({'статус':'розпізнано','локація':'Л1','стаття_джерело':'чекає CFO','стаття (з підпису)':''}, o);
+  check('Бот v7.701: заявка чекає CFO', 'чекає CFO / старе питання без статті — так; є стаття, відповідь директора, оплачено, без локації, ще в обробці — ні',
+    [row({}), row({'стаття_джерело':'питання'}), row({'стаття_джерело':'історія локації: 3 внес.','стаття (з підпису)':'РЕМОНТ'}), row({'стаття_джерело':'відповідь Директор','стаття (з підпису)':'РЕМОНТ'}),
+     row({'статус':'оплачено'}), row({'локація':''}), row({'стаття_джерело':'чекає'})].map(CP._catPendingRow), [true, true, false, false, false, false, false]);
+  check('Бот v7.701: «Рахунок прийнято»', 'контрагент і сума, без питань', CP._catAcceptText('ФОП Тест <А>', 1500), '✅ Рахунок прийнято: ФОП Тест &lt;А&gt;, 1 500 ₴');
+  check('Бот v7.701: Telegram без питання', '_invSmartCategory не шле catQ; catPendingAsk — шле', [/'catQ'/.test(fn('_invSmartCategory')), /'catQ'/.test(fn('catPendingAsk'))], [false, true]);
+}
+
 // ── v7.700: стаття лише з історії локації ──
 if (src.indexOf('\nfunction _catLocHist(') >= 0){
   const LH = new Function(['trim','_catNorm','_catInList','_catLocHist'].map(fn).join('\n') + '\nfunction _invEdrMatch(a,b){ return a===b; }\nreturn _catLocHist;')();
