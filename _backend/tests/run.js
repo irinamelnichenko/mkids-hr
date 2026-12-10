@@ -2478,6 +2478,15 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
     [[8695.56, 6354.44], [33.33, 66.67], null]);
 }
 
+// ── v7.704: нічний прогрів звірки ──
+if (src.indexOf('\nfunction _catWarmPack(') >= 0){
+  const WP = new Function(fn('_catWarmPack') + '\nreturn _catWarmPack;')();
+  const big = Array.from({length:400}, (_, i) => 'СТАТТЯ ДОВГА НАЗВА ' + i);
+  const a = WP(['РЕМОНТ','СНІДАНКИ'], ['РЕМОНТ','СНІДАНКИ','ОРЕНДА','ЗАЙВА'], 5), b = WP(big, [], 5);
+  check('Звірка v7.704: прогрів «Стаття витрати»', 'топ ≤ 3; JSON вкладається у властивість (< 8,5 КБ)', [a.top.length, a.cats.length, JSON.stringify(b).length < 8500, b.cats.length > 0], [3, 2, true, true]);
+  check('Звірка v7.704: прогрів після нічного завантаження', 'bankNightly → _reconcileWarm; getCatPending бере статті з прогріву', [/_reconcileWarm\(\)/.test(fn('_bankNightly__impl')), /_catWarmGet\(loc\)/.test(fn('getCatPending'))], [true, true]);
+}
+
 // ── v7.701: «❓ Стаття витрати» ──
 if (src.indexOf('\nfunction _catPendingRow(') >= 0){
   const CP = new Function(['INV_ST','CAT_CFO_SRC'].map(varLine).join('\n') + '\n' + ['_htmlEsc','_invMoneyUa','_bankMoney','_catAcceptText','_invIsKitchen','_catPendingRow'].map(fn).join('\n') + '\nreturn {_catAcceptText,_catPendingRow,_invIsKitchen};')();

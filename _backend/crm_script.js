@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.704: НІЧНИЙ ПРОГРІВ (bankNightly 03:00): статті/топ «❓ Стаття витрати» у властивостях CATW| до наступної ночі; реквізити звірки — кеш 6 год, одне читання
 // v7.703: getCatPending швидше — кеш статей/топу локацій, надіслані питання одним читанням
 // v7.702: КУХНІ («Кухня … (не локація)») — поза «❓ Стаття витрати» і автовнесенням OPEX; бот лише «✅ Рахунок прийнято» у гілці кухні
 // v7.701: «❓ СТАТТЯ ВИТРАТИ» — питання про статтю не йде в Telegram; CFO обирає в reconcile.html (getCatPending / catPendingApply / catPendingAsk / getInvoiceFileData); у групу локації лише «✅ Рахунок прийнято: контрагент, сума»
@@ -7455,6 +7456,40 @@ function invoiceCatPreview(p){
   return {ok:true, total:list.length, offset:off, next:next, ms:Date.now() - t0, hasKey:!!_invProp('ANTHROPIC_API_KEY'), model:_invProp('INVOICE_CAT_MODEL') || CAT_LLM_MODEL, items:out};
 }
 // GET ?action=invoiceFileText&actorId=&id= — текст файлу рахунку (OCR) і знайдена сума (CFO, лише читання).
+// ═══ v7.704: НІЧНИЙ ПРОГРІВ звірки (після bankNightly 03:00) ═══
+// «❓ Стаття витрати»: статті OPEX і «топ» з історії по кожній локації — у властивості скрипта CATW|<локація> (тримаються до наступного прогріву);
+// «Залишилось рознести»: реквізити — у кеш скрипта (6 год). Оцінка: ~20–35 с на добу (≈ 0,5 хв квоти).
+var CAT_WARM_PFX = 'CATW|';
+var _CAT_WARM = null;
+function _catWarmGet(loc){
+  if (_CAT_WARM === null){ _CAT_WARM = {}; try { var all = PropertiesService.getScriptProperties().getProperties();
+    Object.keys(all).forEach(function(k){ if (k.indexOf(CAT_WARM_PFX) === 0) try { _CAT_WARM[k.slice(CAT_WARM_PFX.length)] = JSON.parse(all[k]); } catch(_j){} }); } catch(_p){} }
+  var w = _CAT_WARM[loc]; return (w && w.cats && w.cats.length) ? w : null;
+}
+// Чиста (тест): що класти у властивість — статті, топ; укорочує статті, щоб JSON < 8,5 КБ (ліміт властивості 9 КБ)
+function _catWarmPack(cats, top, at){
+  var o = {at:at || 0, cats:(cats || []).slice(), top:(top || []).slice(0, 3)};
+  while (JSON.stringify(o).length > 8500 && o.cats.length) o.cats.pop();
+  return o;
+}
+function _reconcileWarm(){
+  var t0 = Date.now(), out = {locs:0, ms:0};
+  var rq = _rcReqValues(), locs = {};   // свіже читання кладе реквізити в кеш скрипта
+  rq.slice(1).forEach(function(r){ var l = trim(r[0]); if (l && !_invIsKitchen(l)) locs[l] = 1; });
+  // локації, що є в заявках бота (окрім кухонь)
+  try { var sh = _invSheet(false); if (sh){ var v = sh.getDataRange().getValues(), cL = v[0].map(String).indexOf('локація');
+    for (var r = 1; r < v.length; r++){ var l2 = trim(v[r][cL]); if (l2 && !_invIsKitchen(l2)) locs[l2] = 1; } } } catch(_i){}
+  var hidx = _catHistIndex(_catHistRows()), P = PropertiesService.getScriptProperties(), now = Date.now(), put = {};
+  Object.keys(locs).forEach(function(l){
+    if (Date.now() - t0 > 240000) return;   // запобіжник — не довше 4 хв
+    var cats = []; try { cats = _invOpexCats(l); } catch(_c){}
+    if (!cats.length) return;
+    put[CAT_WARM_PFX + l] = JSON.stringify(_catWarmPack(cats, _catLocTop(hidx, l, cats, 3), now)); out.locs++;
+  });
+  if (out.locs) P.setProperties(put, false);
+  out.ms = Date.now() - t0; Logger.log('[reconcileWarm] %s', JSON.stringify(out));
+  return out;
+}
 // ═══ v7.701: «❓ Стаття витрати» (CFO, reconcile.html) ═══
 // GET getCatPending — заявки без статті, що чекають CFO: локація → рахунок; кнопки = ЗП + до 3 статей з історії локації + усі статті OPEX.
 function getCatPending(p){
@@ -7467,6 +7502,7 @@ function getCatPending(p){
   var sent = {}; try { var bs = _bankSheet(BANK_MSG_SHEET, BANK_MSG_HEADER); if (bs.getLastRow() > 1) bs.getRange(2, 7, bs.getLastRow() - 1, 1).getValues().forEach(function(q){ sent[String(q[0])] = 1; }); } catch(_s){}
   var catsOf = function(loc){
     if (catsBy[loc]) return catsBy[loc];
+    var w = _catWarmGet(loc); if (w){ catsBy[loc] = w.cats; topBy[loc] = w.top; return catsBy[loc]; }   // v7.704: нічний прогрів (до наступного)
     var k = 'catp_cats|' + loc, hit = null; try { hit = C && C.get(k); } catch(_g){}
     if (hit){ catsBy[loc] = JSON.parse(hit); } else { catsBy[loc] = _invOpexCats(loc); try { if (C && catsBy[loc].length) C.put(k, JSON.stringify(catsBy[loc]), 21600); } catch(_p){} }
     var kt = 'catp_top|' + loc, ht = null; try { ht = C && C.get(kt); } catch(_g2){}
@@ -11496,7 +11532,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.703', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.704', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23438,6 +23474,7 @@ function _bankNightly__impl(){
   try { r.opxPend = _opxPendIngest(r.groups); } catch(e){ _tgErr('opx:pend', e); }   // v7.671 «Залишилось рознести — витрати»
   try { r.salPay = _bankSalPayIngest(r.groups); } catch(e){ _tgErr('bank:salpay', e); }   // v7.664 списання для «Фонд ЗП»
   try { r.rcAuto = _rcAutoQueue(r); } catch(e){ _tgErr('rc:auto', e); }   // v7.644 автовнесення надходжень — у тіках invoiceQueueTick
+  try { r.warm = _reconcileWarm(); } catch(e){ _tgErr('rc:warm', e); }   // v7.704 прогрів «❓ Стаття витрати» і «Залишилось рознести»
   return r;
 }
 // ═══ v7.644: АВТОВНЕСЕННЯ НАДХОДЖЕНЬ ═══════════════════════════════════════════════════════════════════
@@ -23501,7 +23538,19 @@ function _rcBankDaysMissed(lastIso, yIso){
 }
 function _rcAutoLoad(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(RC_AUTO_KEY) || 'null'); } catch(_e){ return null; } }
 function _rcAutoSave(st){ PropertiesService.getScriptProperties().setProperty(RC_AUTO_KEY, JSON.stringify(st)); }
-function _rcReqValues(){ var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'); return sh ? sh.getDataRange().getValues() : []; }   // v7.660: одне читання на виклик
+// v7.704: «Реквізити_Локацій»: _rcReqValues — завжди аркуш (як і раніше); _rcReqValuesCached — лише для показу «Залишилось рознести»
+//   (кеш скрипта 6 год, кладе нічний прогрів і кожне свіже читання). Нові рахунки, додані вручну, видно в списку щонайпізніше за 6 год,
+//   а нічне завантаження / автовнесення / внесення читають аркуш напряму.
+var RC_REQ_CACHE_KEY = 'rc_req_vals1';
+function _rcReqValues(){
+  var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'), v = sh ? sh.getDataRange().getValues() : [];
+  try { var js = JSON.stringify(v.map(function(r){ return r.map(function(x){ return x instanceof Date ? '' : x; }); })); if (js.length < 95000) CacheService.getScriptCache().put(RC_REQ_CACHE_KEY, js, 21600); } catch(_p){}
+  return v;
+}
+function _rcReqValuesCached(){
+  try { var h = CacheService.getScriptCache().get(RC_REQ_CACHE_KEY); if (h) return JSON.parse(h); } catch(_g){}
+  return _rcReqValues();
+}
 function _rcLocAccounts(vals){   // IBAN → {loc, type, org, types} з «Реквізити_Локацій»
   var out = {}; vals = vals || _rcReqValues(); if (!vals.length) return out;
   vals.slice(1).forEach(function(r){ var ib = String(r[4] || '').replace(/\s+/g, '').toUpperCase(); if (!ib) return;
@@ -23782,8 +23831,8 @@ function _rcPendLogSets(v){
   return {applied:applied, splitBase:splitBase, noRef:noRef};
 }
 function _rcPendList(){
-  var st = _rcPendRead(), L = _rcPendLogSets();
-  var o = _rcPendSplit(st.items, st.skipped, L.applied, L.splitBase, L.noRef, _rcNetEdr(), _rcLocAccounts(), _rcPendFrom());
+  var st = _rcPendRead(), L = _rcPendLogSets(), rq = _rcReqValuesCached();   // v7.704: реквізити — одне читання (з кешу)
+  var o = _rcPendSplit(st.items, st.skipped, L.applied, L.splitBase, L.noRef, _rcNetEdr(rq), _rcLocAccounts(rq), _rcPendFrom());
   o.updated = st.updated; o.from = _rcPendFrom(); o.st = st; o.L = L;
   return o;
 }
