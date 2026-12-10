@@ -3191,72 +3191,82 @@ async function rcPendRefresh(){
 //   Список — списання рахунків локацій, ще не внесені в OPEX. План сервера: 🟢 — однозначно (як попередні внесення / заявка), інакше — причина
 //   й пропозиція статті. «Внести» — opexAddExpenses (дедуп за референсом, закриті місяці), «Пропустити» — з причиною (можна повернути).
 /* ═══ v7.701: «❓ Стаття витрати» — заявки без статті (бот більше не питає в Telegram); CFO обирає тут ═══ */
-var CATP = {busy:false, data:null, err:'', open:false, res:{}, all:{}};
+var CATP = {busy:false, data:null, err:'', open:false, res:{}, all:{}, period:''};
+/* v7.709: «❓ Стаття витрати» = витрати з виписки за дати вгорі (rcBankFrom…rcBankTo), ще без статті; до кожної — рахунок із групи */
+function _catpPeriod(){ var f = document.getElementById('rcBankFrom'), t = document.getElementById('rcBankTo'); return {from:(f && f.value) || '', to:(t && t.value) || (f && f.value) || ''}; }
 async function catPendLoad(){
-  CATP.t0 = Date.now();
-  if (!CATP.data){ CATP.busy = true; catPendRender(); var _tk = setInterval(function(){ if (!CATP.busy) return clearInterval(_tk); catPendRender(); }, 1000); }
-  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getCatPending&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
+  var pr = _catpPeriod(); CATP.period = pr.from + '|' + pr.to; CATP.t0 = Date.now();
+  CATP.busy = true; CATP.data = null; catPendRender(); var _tk = setInterval(function(){ if (!CATP.busy) return clearInterval(_tk); catPendRender(); }, 1000);
+  try { var r = await fetch(CFG.SCRIPT_URL + '?action=getCatPending&actorId=' + _rcpUid() + '&from=' + encodeURIComponent(pr.from) + '&to=' + encodeURIComponent(pr.to), {redirect:'follow'}), j = await r.json();
     if (!j.ok) throw new Error(j.error || 'помилка'); CATP.data = j; CATP.err = ''; }
   catch(e){ CATP.err = String(e && e.message || e); }
   CATP.busy = false; catPendRender();
 }
-function _catpWord(n){ var a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? 'рахунок' : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? 'рахунки' : 'рахунків'; }
+function _catpWord(n){ var a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? 'витрата' : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? 'витрати' : 'витрат'; }
 function _catpQ(x){ return escapeHtml(String(x)).replace(/'/g, "\\'"); }
+function _catpDMY(iso){ var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '.' + m[2] + '.' + m[1] : iso; }
 function _catpRow(x){
-  var d = CATP.data || {}, cats = (d.cats || {})[x.loc] || [], top = ((d.top || {})[x.loc] || []).slice(0, 3), res = CATP.res[x.id] || {}, id = _catpQ(x.id);
-  var btn = function(cat, label, cls){ return '<button class="btn ' + (cls || 'btn-secondary') + ' btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendApply(\'' + id + '\',\'' + _catpQ(cat) + '\')">' + label + '</button>'; };
-  var btns = btn(d.salary || 'ЗП (Salary)', '💼 ЗП', 'btn-primary') + top.map(function(c){ return btn(c, '✅ ' + escapeHtml(c)); }).join('');
-  var all = CATP.all[x.id] ? '<select onchange="if(this.value)catPendApply(\'' + id + '\',this.value)" style="font-size:12px;max-width:220px"><option value="">— усі статті —</option>'
+  var d = CATP.data || {}, cats = (d.cats || {})[x.loc] || [], top = ((d.top || {})[x.loc] || []).slice(0, 3), res = CATP.res[x.key] || {}, k = _catpQ(x.key), inv = x.inv;
+  var sug = x.plan && x.plan.sug && cats.indexOf(x.plan.sug) >= 0 ? x.plan.sug : '';
+  if (!sug && inv && inv.cat && cats.indexOf(inv.cat) >= 0) sug = inv.cat;
+  var btn = function(cat, label, cls){ return '<button class="btn ' + (cls || 'btn-secondary') + ' btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPayApply(\'' + k + '\',\'' + _catpQ(cat) + '\')">' + label + '</button>'; };
+  var tops = (sug ? [sug] : []).concat(top.filter(function(c){ return c !== sug; })).slice(0, 3);
+  var btns = btn(d.salary || 'ЗП (Salary)', '💼 ЗП', 'btn-secondary') + tops.map(function(c, i){ return btn(c, (i === 0 && sug ? '🟢 ' : '✅ ') + escapeHtml(c), i === 0 && sug ? 'btn-primary' : ''); }).join('');
+  var all = CATP.all[x.key] ? '<select onchange="if(this.value)catPayApply(\'' + k + '\',this.value)" style="font-size:12px;max-width:220px"><option value="">— усі статті —</option>'
       + cats.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select>'
-    : '<button class="btn btn-secondary btn-xs" onclick="CATP.all[\'' + id + '\']=1;catPendRender()">📋 Усі статті</button>';
-  var ask = x.asked ? '<span style="font-size:12px;color:var(--gray)">❓ директора спитано</span>'
-    : '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendAsk(\'' + id + '\')">❓ Спитати директора</button>';
-  var purpose = [x.items, x.caption].filter(function(t){ return t && String(t).trim(); }).join(' · ');
-  return '<tr><td style="padding:6px 4px;vertical-align:top">' + (x.supplier ? '<b>' + escapeHtml(x.supplier) + '</b>' + (x.supplierSrc ? ' <span style="font-size:11px;color:var(--gray)">(' + escapeHtml(x.supplierSrc) + ')</span>' : '') : '<span style="color:var(--orange)">❓ невідомо, відкрийте рахунок</span>') + (x.edrpou ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.edrpou) + '</div>' : '') + '</td>'
-    + '<td style="padding:6px 14px 6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b>' + (x.date ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.date) + '</div>' : '') + '</td>'
-    + '<td style="padding:6px 4px 6px 14px;vertical-align:top;font-size:12px">' + escapeHtml(purpose || '—') + (x.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(x.from) + '</div>' : '')
-      + (x.maybePaid ? '<div style="font-size:12px;color:var(--orange);margin-top:3px">💡 можливо оплачено: ' + escapeHtml(x.maybePaid.date || '') + ', ' + escapeHtml(x.maybePaid.cp || 'отримувач невідомий') + (x.maybePaid.edrpou ? ' (' + escapeHtml(x.maybePaid.edrpou) + ')' : '') + ', ' + fmtUah(x.maybePaid.amount) + ' ₴</div>' : '') + '</td>'
-    + '<td style="padding:6px 4px;vertical-align:top">' + (x.hasFile ? '<button class="btn btn-secondary btn-xs" onclick="catPendFile(\'' + id + '\')">📄 Рахунок</button>' : '—') + '</td>'
-    + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + ask + '</div>'
+    : '<button class="btn btn-secondary btn-xs" onclick="CATP.all[\'' + k + '\']=1;catPendRender()">📋 Усі статті</button>';
+  var invHtml = inv ? '<div style="font-size:12px"><b>Рахунок' + (inv.no ? ' № ' + escapeHtml(inv.no) : '') + '</b>' + (inv.sup ? ' · ' + escapeHtml(inv.sup) : '') + (inv.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(inv.from) + '</div>' : '')
+      + '<div style="display:flex;gap:4px;margin-top:3px;flex-wrap:wrap">' + (inv.hasFile ? '<button class="btn btn-secondary btn-xs" onclick="catPendFile(\'' + _catpQ(inv.id) + '\')">📄 Рахунок</button>' : '')
+      + (inv.asked ? '<span style="font-size:11px;color:var(--gray)">❓ директора спитано</span>' : '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendAsk(\'' + _catpQ(inv.id) + '\',\'' + k + '\')">❓ Спитати директора</button>') + '</div></div>'
+    : '<span style="font-size:12px;color:var(--gray)">рахунку в групі не знайдено</span>';
+  return '<tr><td style="padding:6px 4px;vertical-align:top;white-space:nowrap;font-size:12px">' + escapeHtml(x.date) + (x.acc ? '<div style="font-size:11px;color:var(--gray)">р. …' + escapeHtml(x.acc) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top"><b>' + escapeHtml(x.supplier || '—') + '</b>' + (x.edrpou ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(x.edrpou) + '</div>' : '') + '</td>'
+    + '<td style="padding:6px 14px 6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b></td>'
+    + '<td style="padding:6px 4px 6px 14px;vertical-align:top;font-size:12px;max-width:280px">' + escapeHtml(x.purpose || '—') + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top;min-width:150px">' + invHtml + '</td>'
+    + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + '</div>'
     + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(res.msg) + '</div>' : '') + '</td></tr>';
 }
 // v7.703: помилка рендера не лишає «завантаження…» назавжди — показуємо її
 function catPendRender(){ try { _catPendRender0(); } catch(e){ var el = document.getElementById('catPend'); if (el){ el.style.display = ''; el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Стаття витрати: ' + escapeHtml(String(e && e.message || e)) + '</div>'; } try { console.error(e); } catch(_c){} } }
 function _catPendRender0(){
   var el = document.getElementById('catPend'); if (!el) return;
-  var show = String((S.user && S.user.role) || '').toLowerCase() === 'cfo';   // v7.703: одразу при відкритті, без виписки й незалежно від вкладки
+  var show = String((S.user && S.user.role) || '').toLowerCase() === 'cfo';
   if (!show){ el.style.display = 'none'; return; }
   el.style.display = '';
-  if (!CATP.data && !CATP.busy && !CATP.err){ catPendLoad(); return; }
+  var pr = _catpPeriod();
+  if (!CATP.busy && (pr.from + '|' + pr.to) !== CATP.period){ catPendLoad(); return; }   // дати вгорі змінились — перечитати
   if (CATP.busy && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ ❓ Стаття витрати — завантаження… ' + Math.round((Date.now() - (CATP.t0 || Date.now())) / 1000) + ' с</div>'; return; }
   if (CATP.err && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Стаття витрати: ' + escapeHtml(CATP.err) + ' <button class="btn btn-secondary btn-xs" onclick="CATP.err=\'\';catPendLoad()">ще раз</button></div>'; return; }
-  var loc = _rcpSelLoc(), items = (CATP.data.items || []).filter(function(x){ return !loc || x.loc === loc; });
+  var d = CATP.data, loc = _rcpSelLoc(), items = (d.items || []).filter(function(x){ return !loc || x.loc === loc; });
   var by = {}; items.forEach(function(x){ (by[x.loc] = by[x.loc] || []).push(x); });
-  var sum = items.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0);
+  var sum = items.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0), per = d.from === d.to ? _catpDMY(d.from) : _catpDMY(d.from) + '–' + _catpDMY(d.to);
   var body = Object.keys(by).sort().map(function(l){
     return '<div style="margin-top:10px"><b>📍 ' + escapeHtml(l) + '</b> · ' + by[l].length + '<table style="width:100%;border-collapse:collapse;margin-top:4px">'
-      + '<tr style="font-size:11px;color:var(--gray);text-align:left"><th style="padding:4px">Контрагент</th><th style="padding:4px 14px 4px 4px;text-align:right">Сума</th><th style="padding:4px 4px 4px 14px">Призначення</th><th style="padding:4px">Файл</th><th style="padding:4px">Стаття</th></tr>'
+      + '<tr style="font-size:11px;color:var(--gray);text-align:left"><th style="padding:4px">Дата</th><th style="padding:4px">Отримувач</th><th style="padding:4px 14px 4px 4px;text-align:right">Сума</th><th style="padding:4px 4px 4px 14px">Призначення</th><th style="padding:4px">Рахунок із групи</th><th style="padding:4px">Стаття</th></tr>'
       + by[l].map(_catpRow).join('') + '</table></div>';
   }).join('');
   el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #c9d8f3"' + (CATP.open ? ' open' : '') + ' ontoggle="CATP.open=this.open">'
-    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">❓ Стаття витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ' — ' + items.length + ' ' + _catpWord(items.length) + (items.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</b>'
-    + '<span style="color:var(--gray);font-size:12px">рахунки без статті — бот не питає директора, поки не натиснете «❓ Спитати директора»</span>'
+    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">❓ Стаття витрати · ' + escapeHtml(per) + (loc ? ' · ' + escapeHtml(loc) : '') + ' — ' + items.length + ' ' + _catpWord(items.length) + (items.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</b>'
+    + '<span style="color:var(--gray);font-size:12px">витрати з виписки за дати вгорі, ще без статті</span>'
     + '<button class="btn btn-secondary btn-xs" onclick="event.preventDefault();catPendLoad()">🔄</button></summary>'
-    + (items.length ? body : '<div class="inv-empty">✅ Усім рахункам статтю призначено.</div>') + '</details>';
+    + (items.length ? body : '<div class="inv-empty">✅ За ці дати всі витрати рознесено.</div>') + '</details>';
 }
-async function catPendApply(id, cat){
-  CATP.res[id] = {busy:true}; catPendRender(); var j;
-  try { j = await _rcPost({action:'catPendingApply', actorId:S.user && S.user.id, id:id, cat:cat}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
-  if (j.ok){ CATP.data.items = CATP.data.items.filter(function(x){ return String(x.id) !== String(id); }); delete CATP.res[id];
-    showToast('✅ Стаття: ' + (j.rejected ? 'не рахунок' : j.cat) + (j.learned ? ' · запам\'ятав' : ''), 'info', 4000); }
-  else CATP.res[id] = {msg:'❌ ' + (j.error || 'не записано'), bad:true};
+async function catPayApply(key, cat){
+  var x = ((CATP.data && CATP.data.items) || []).filter(function(z){ return z.key === key; })[0]; if (!x) return;
+  CATP.res[key] = {busy:true}; catPendRender(); var j;
+  try { j = await _rcPost({action:'catPayApply', actorId:S.user && S.user.id, key:key, cat:cat, invId:x.inv ? x.inv.id : ''}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  if (j.ok){ CATP.data.items = CATP.data.items.filter(function(z){ return z.key !== key; }); delete CATP.res[key];
+    showToast(j.skipped ? '💼 ЗП — пропущено у витратах, внесіть у «Звірці ЗП»' : '✅ Внесено в OPEX: ' + j.cat + ' · ' + fmtUah(x.amount) + ' ₴', 'info', 5000);
+    try { if (typeof OPX !== 'undefined'){ OPX.data = null; } } catch(_o){} }
+  else CATP.res[key] = {msg:'❌ ' + (j.error || 'не записано'), bad:true};
   catPendRender();
 }
-async function catPendAsk(id){
-  CATP.res[id] = {busy:true}; catPendRender(); var j;
+async function catPendAsk(id, key){
+  CATP.res[key] = {busy:true}; catPendRender(); var j;
   try { j = await _rcPost({action:'catPendingAsk', actorId:S.user && S.user.id, id:id}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
-  var x = (CATP.data.items || []).filter(function(z){ return String(z.id) === String(id); })[0];
-  if (j.ok){ if (x) x.asked = true; CATP.res[id] = {msg:'❓ питання надіслано в групу локації'}; } else CATP.res[id] = {msg:'❌ ' + (j.error || 'не надіслано'), bad:true};
+  var x = ((CATP.data && CATP.data.items) || []).filter(function(z){ return z.key === key; })[0];
+  if (j.ok){ if (x && x.inv) x.inv.asked = true; CATP.res[key] = {msg:'❓ питання надіслано в групу локації'}; } else CATP.res[key] = {msg:'❌ ' + (j.error || 'не надіслано'), bad:true};
   catPendRender();
 }
 async function catPendFile(id){
@@ -3781,6 +3791,7 @@ async function rcApply(){
   if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
     var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); } catch(_e){} try { catPendRender(); } catch(_c){} try { opxPendRender(); } catch(_o){} });   // v7.657 фільтр за локацією
     rcPendRender();
+    ['rcBankFrom', 'rcBankTo'].forEach(function(id){ var el = document.getElementById(id); if (el) el.addEventListener('change', function(){ try { catPendRender(); } catch(_e){} }); });   // v7.709: дати вгорі → «❓ Стаття витрати»
     try { catPendRender(); } catch(_cp){}   // v7.703: «❓ Стаття витрати» одразу, паралельно з «Залишилось рознести»
     rcPendLoad().then(function(){ if (location.hash === '#pending'){ RCP.open = true; rcPendRender(); var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
   }

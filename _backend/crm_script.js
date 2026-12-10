@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.709: «❓ СТАТТЯ ВИТРАТИ» = витрати з виписки за період вгорі (за замовч. попередній робочий день; пн — пт…нд) без статті + рахунок із групи (ЄДРПОУ / № / отримувач); неоплачені рахунки не показуємо; вікно 60 днів (v7.708) скасовано
 // v7.708: ЄДРПОУ+сума і № рахунку в призначенні — вікно від дати рахунку до +60 днів (раніше дати рахунку — не збіг)
 // v7.707: збіг лише за сумою — не ховаємо, підказка «можливо оплачено: дата, отримувач, сума»
 // v7.706: «❓ Стаття витрати»: оплачено = витрата тієї ж локації з тією ж сумою за −1…+14 днів від дати рахунку (ЄДРПОУ / № рахунку в призначенні / отримувач / єдина); отримувач з виписки → контрагент заявки
@@ -7146,22 +7147,43 @@ function _catInvNo(inv){
   return n.replace(/^0+/, '');
 }
 function _catNameTok(s){ return String(s || '').toLowerCase().replace(/фізична\s+особа\s*[-–]?\s*підприємець|фоп|тов|прат|пп/g, ' ').replace(/[^a-zа-яіїєґ]+/g, ' ').trim().split(' ').filter(function(w){ return w.length >= 4; })[0] || ''; }
-function _catPaidMatch(inv, pays){
-  // v7.708 (Іра): ЄДРПОУ + точна сума або № рахунку в призначенні — від дати рахунку до +60 днів (оплата раніше дати рахунку — не збіг);
-  //   отримувач / лише сума — від −1 до +14 днів, як у v7.706 (лише сума — підказка, не ховаємо)
+function _catPaidMatch(inv, pays){   // v7.709: вікно 60 днів (v7.708) скасовано — як у v7.707
   if (!(inv.amount > 0)) return null;
   var base = inv.ms || inv.cms; if (!base) return null;
-  var amtOk = function(p){ return (!inv.loc || !p.loc || p.loc === inv.loc) && Math.abs(p.amount - inv.amount) < 0.011 && p.ms; };
-  var wide = (pays || []).filter(function(p){ return amtOk(p) && p.ms >= base && p.ms <= base + 60 * 86400000; });
-  var near = (pays || []).filter(function(p){ return amtOk(p) && p.ms >= base - 86400000 && p.ms <= base + 14 * 86400000; });
-  if (inv.edr){ var e = wide.filter(function(p){ return p.edr === inv.edr; }); if (e.length) return e[0]; }
+  var c = (pays || []).filter(function(p){
+    return (!inv.loc || !p.loc || p.loc === inv.loc) && Math.abs(p.amount - inv.amount) < 0.011 && p.ms && p.ms >= base - 86400000 && p.ms <= base + 14 * 86400000;
+  });
+  if (!c.length) return null;
+  if (inv.edr){ var e = c.filter(function(p){ return p.edr === inv.edr; }); if (e.length) return e[0]; if (c.every(function(p){ return p.edr; })) return null; }
   var no = _catInvNo(inv);
-  if (no){ var n = wide.filter(function(p){ return String(p.purpose || '').replace(/\s+/g, ' ').indexOf(no) >= 0; }); if (n.length) return n[0]; }
-  if (inv.edr && near.length && near.every(function(p){ return p.edr; })) return null;   // інший ЄДРПОУ — не наш платіж
+  if (no){ var n = c.filter(function(p){ return String(p.purpose || '').replace(/\s+/g, ' ').indexOf(no) >= 0; }); if (n.length) return n[0]; }
   var tk = _catNameTok(inv.sup);
-  if (tk){ var s = near.filter(function(p){ return String(p.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s.length) return s[0]; }
-  // v7.707 (Іра): лише сума — НЕ ховаємо, лише підказка «можливо оплачено»
-  return (!inv.edr && near.length === 1) ? {weak:true, p:near[0]} : null;
+  if (tk){ var s2 = c.filter(function(p){ return String(p.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s2.length) return s2[0]; }
+  return (!inv.edr && c.length === 1) ? {weak:true, p:c[0]} : null;
+}
+// v7.709: рахунок із групи для витрати з виписки (та сама локація або без локації, сума ±1 коп., рахунок не пізніше оплати і не раніше ніж за 60 днів):
+//   ЄДРПОУ → № рахунку в призначенні → отримувач ≈ постачальник. Лише сума — не прив'язуємо. Чиста (тест).
+function _catInvForPay(pay, invs){
+  var c = (invs || []).filter(function(i){
+    var base = i.ms || i.cms;
+    return (!i.loc || !pay.loc || i.loc === pay.loc) && Math.abs(i.amount - pay.amount) < 0.011 && (!base || !pay.ms || (base <= pay.ms + 86400000 && base >= pay.ms - 60 * 86400000));
+  });
+  if (!c.length) return null;
+  var e = pay.edr ? c.filter(function(i){ return i.edr && i.edr === pay.edr; }) : []; if (e.length) return e[0];
+  var pur = String(pay.purpose || '').replace(/\s+/g, ' ');
+  var n = c.filter(function(i){ var no = _catInvNo(i); return no && no.length >= 2 && pur.indexOf(no) >= 0; }); if (n.length) return n[0];
+  var s3 = c.filter(function(i){ var tk = _catNameTok(i.sup); return tk && String(pay.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s3.length) return s3[0];
+  return null;
+}
+// v7.709: період за замовчуванням — попередній робочий день; у понеділок — пʼятниця…неділя. today — 'yyyy-MM-dd'. Чиста (тест).
+function _catDefaultPeriod(today){
+  var d = new Date(today + 'T12:00:00Z'), wd = d.getUTCDay(), f = new Date(d), t = new Date(d);
+  if (wd === 1){ f.setUTCDate(d.getUTCDate() - 3); t.setUTCDate(d.getUTCDate() - 1); }
+  else if (wd === 0){ f.setUTCDate(d.getUTCDate() - 2); t.setUTCDate(d.getUTCDate() - 2); }
+  else if (wd === 6){ f.setUTCDate(d.getUTCDate() - 1); t.setUTCDate(d.getUTCDate() - 1); }
+  else { f.setUTCDate(d.getUTCDate() - 1); t.setUTCDate(d.getUTCDate() - 1); }
+  var iso = function(x){ return x.toISOString().slice(0, 10); };
+  return {from:iso(f), to:iso(t)};
 }
 // v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
 var CAT_CFO_SRC = 'чекає CFO', CAT_KITCHEN_SRC = 'кухня — CFO вручну (загальний файл)';
@@ -7533,16 +7555,18 @@ function _reconcileWarm(){
 // ═══ v7.701: «❓ Стаття витрати» (CFO, reconcile.html) ═══
 // GET getCatPending — заявки без статті, що чекають CFO: локація → рахунок; кнопки = ЗП + до 3 статей з історії локації + усі статті OPEX.
 function getCatPending(p){
+  // v7.709 (Іра): блок = витрати з виписки за період (вгорі сторінки; за замовчуванням — попередній робочий день, у понеділок пт–нд),
+  //   ще без статті (є в «Залишилось рознести — витрати»), не перекази мережі й не пропущені. До кожної — рахунок із групи (ЄДРПОУ / № / отримувач).
+  //   Неоплачені рахунки й старіші за період — не показуємо.
   p = p || {};
   if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  var sh = _invSheet(false); if (!sh) return {ok:true, items:[]};
-  var v = sh.getDataRange().getValues(), H = v[0].map(String), items = [], hidx = null, catsBy = {}, topBy = {};
-  // v7.703: швидкодія (було ~24 с): статті локацій і «топ» з історії — з кешу скрипта (6 год / 1 год); надіслані питання — одним читанням
-  var C = null; try { C = CacheService.getScriptCache(); } catch(_c){}
-  var sent = {}; try { var bs = _bankSheet(BANK_MSG_SHEET, BANK_MSG_HEADER); if (bs.getLastRow() > 1) bs.getRange(2, 7, bs.getLastRow() - 1, 1).getValues().forEach(function(q){ sent[String(q[0])] = 1; }); } catch(_s){}
+  var dp = _catDefaultPeriod(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'));
+  var from = /^\d{4}-\d{2}-\d{2}$/.test(String(p.from || '')) ? String(p.from) : dp.from, to = /^\d{4}-\d{2}-\d{2}$/.test(String(p.to || '')) ? String(p.to) : dp.to;
+  if (to < from){ var tt = to; to = from; from = tt; }
+  var hidx = null, catsBy = {}, topBy = {}, C = null; try { C = CacheService.getScriptCache(); } catch(_c){}
   var catsOf = function(loc){
     if (catsBy[loc]) return catsBy[loc];
-    var w = _catWarmGet(loc); if (w){ catsBy[loc] = w.cats; topBy[loc] = w.top; return catsBy[loc]; }   // v7.704: нічний прогрів (до наступного)
+    var w = _catWarmGet(loc); if (w){ catsBy[loc] = w.cats; topBy[loc] = w.top; return catsBy[loc]; }
     var k = 'catp_cats|' + loc, hit = null; try { hit = C && C.get(k); } catch(_g){}
     if (hit){ catsBy[loc] = JSON.parse(hit); } else { catsBy[loc] = _invOpexCats(loc); try { if (C && catsBy[loc].length) C.put(k, JSON.stringify(catsBy[loc]), 21600); } catch(_p){} }
     var kt = 'catp_top|' + loc, ht = null; try { ht = C && C.get(kt); } catch(_g2){}
@@ -7550,49 +7574,44 @@ function getCatPending(p){
     else { if (!hidx) hidx = _catHistIndex(_catHistRows()); topBy[loc] = _catLocTop(hidx, loc, catsBy[loc], 3); try { if (C) C.put(kt, JSON.stringify(topBy[loc]), 3600); } catch(_p2){} }
     return catsBy[loc];
   };
-  // v7.705: назва контрагента за ЄДРПОУ (інші заявки → журнал витрат → виписка) і оплати з виписки (рознесені / чекають рознесення)
-  var names = {}, pays = [], addName = function(e, n){ e = String(e || '').replace(/\D/g, ''); n = String(n || '').trim(); if (e && n && !_catGenericName(n) && !names[e]) names[e] = n; };
-  var all = [];
-  for (var r0 = 1; r0 < v.length; r0++){ var o0 = {__r:r0 + 1}; for (var c0 = 0; c0 < H.length; c0++) o0[H[c0]] = v[r0][c0] instanceof Date ? formatDate(v[r0][c0]) : String(v[r0][c0] == null ? '' : v[r0][c0]); all.push(o0); addName(o0['ЄДРПОУ'], o0['постачальник']); }
-  try { (getSalaryFopMap({}).items || []).forEach(function(m){ addName(m.edrpou, m.name); }); } catch(_m){}   // мапа ФОП → ПІБ викладача
-  try { var lv = _catHistRows(), seen = {};
-    for (var q = 1; q < lv.length; q++){ var lr = lv[q]; addName(lr[4], lr[12]);
-      if (String(lr[10] || '').trim() === 'пропущено') continue;
-      var bref = _opxRefBase(lr[3]), k0 = bref || ('row' + q), g = seen[k0] || (seen[k0] = {edr:String(lr[4] || '').replace(/\D/g, ''), amount:0, ms:_opxMs(lr[2] instanceof Date ? Utilities.formatDate(lr[2], 'Europe/Kiev', 'dd.MM.yyyy') : lr[2]),
-        loc:String(lr[0] || '').trim(), cp:String(lr[12] || ''), purpose:String(lr[13] || ''), ref:bref, cat:String(lr[6] || ''), how:'рознесено'});
-      g.amount = Math.round((g.amount + _opxNum(lr[5])) * 100) / 100; }
-    Object.keys(seen).forEach(function(k){ pays.push(seen[k]); }); } catch(_l){}
-  try { var ops = _opxPendRead(); Object.keys(ops.items || {}).forEach(function(k){ var pp = ops.items[k].p || {}; addName(pp.edrpou, pp.counterparty);
-    pays.push({edr:String(pp.edrpou || '').replace(/\D/g, ''), amount:_opxNum(pp.amount), ms:_opxMs(pp.date), loc:String(ops.items[k].loc || ''), cp:String(pp.counterparty || ''), purpose:String(pp.purpose || ''), ref:String(pp.ref || ''), how:'оплачено (чекає рознесення)'}); }); } catch(_o){}
-  var hidden = {old:0, paid:0}, fill = [];
-  all.forEach(function(o){
-    if (!o['invoice_id'] || !_catPendingRow(o)) return;   // v7.702: кухні відсіює _catPendingRow
-    var loc = o['локація'].trim(), amt = Number(String(o['сума']).replace(/\s/g, '').replace(',', '.')) || 0, edr = String(o['ЄДРПОУ'] || '').replace(/\D/g, '');
-    var dMs = _opxMs(o['дата рахунку']), cMs = _opxMs(o['created_at']);
-    if (_catTooOld(dMs, cMs)){ hidden.old++; return; }   // рахунки до 01.11.2026 — не тут
-    var pd = _catPaidMatch({loc:loc, edr:edr, amount:amt, ms:dMs, cms:cMs, no:o['№ рахунку'], text:[o['позиції'], o['підпис']].join(' '), sup:o['постачальник']}, pays);
-    var maybe = null; if (pd && pd.weak){ maybe = pd.p; pd = null; }
-    if (pd){ hidden.paid++;   // v7.706: отримувача з виписки — у заявку (лише коли постачальник/ЄДРПОУ порожні або службові)
-      if ((_catGenericName(o['постачальник']) && pd.cp) || (!edr && pd.edr)) fill.push({r:o.__r, sup:_catGenericName(o['постачальник']) ? pd.cp : '', edr:!edr ? pd.edr : '', ref:pd.ref, how:pd.how});
-      return; }
-    catsOf(loc);
-    var sup = String(o['постачальник'] || '').trim(), supSrc = '';
-    if (_catGenericName(sup)){ sup = names[edr] || ''; supSrc = sup ? 'за ЄДРПОУ' : ''; }
-    items.push({id:o['invoice_id'], loc:loc, created:o['created_at'], supplier:sup, supplierSrc:supSrc, edrpou:o['ЄДРПОУ'], no:o['№ рахунку'], date:String(o['дата рахунку'] || '').slice(0, 10),
-      amount:amt, caption:o['підпис'], items:o['позиції'], from:o['від кого'], status:o['статус'],
-      asked:String(o['стаття_джерело'] || '').trim() === CAT_ASKED_SRC, hasFile:!!o['file_id'], fileName:o['file_name'] || '',
-      maybePaid:maybe ? {date:maybe.ms ? Utilities.formatDate(new Date(maybe.ms), 'Europe/Kiev', 'dd.MM.yyyy') : '', cp:maybe.cp || '', edrpou:maybe.edr || '', amount:maybe.amount, how:maybe.how} : null});   // v7.705: «спитано» — лише через кнопку (v7.701+)
+  var l = _opxPendList(), rows = l.pending.filter(function(x){ var d = _rcPendIso(x.p.date); return d >= from && d <= to; });
+  // заявки бота (без відхилених і кухонь)
+  var invs = [], sh = _invSheet(false);
+  if (sh && rows.length){ var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
+    for (var r = 1; r < v.length; r++){ var row = v[r], st = trim(row[c('статус')]), loc = trim(row[c('локація')]);
+      if (!row[c('invoice_id')] || st === INV_ST.REJECTED || _invIsKitchen(loc)) continue;
+      var fd = function(x){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(x || ''); };
+      invs.push({id:String(row[c('invoice_id')]), loc:loc, edr:String(row[c('ЄДРПОУ')] || '').replace(/\D/g, ''), amount:_opxNum(row[c('сума')]), ms:_opxMs(fd(row[c('дата рахунку')])), cms:_opxMs(fd(row[c('created_at')])),
+        no:String(row[c('№ рахунку')] || ''), text:[row[c('позиції')], row[c('підпис')]].join(' '), sup:trim(row[c('постачальник')]), cat:trim(row[c('стаття (з підпису)')]),
+        file:!!row[c('file_id')], from:trim(row[c('від кого')]), status:st, src:trim(row[c('стаття_джерело')])}); } }
+  var items = rows.map(function(x){
+    var pp = x.p || {}, pay = {loc:x.loc, edr:String(pp.edrpou || '').replace(/\D/g, ''), amount:_opxNum(pp.amount), ms:_opxMs(pp.date), purpose:pp.purpose, cp:pp.counterparty};
+    var inv = _catInvForPay(pay, invs); catsOf(x.loc);
+    return {key:x.key, loc:x.loc, acc:x.acc, date:String(pp.date || '').slice(0, 10), amount:pay.amount, supplier:pp.counterparty || '', edrpou:pay.edr, purpose:pp.purpose || '',
+      plan:x.plan ? {status:x.plan.status, reason:x.plan.reason, sug:x.plan.sug || '', parts:x.plan.parts || []} : null,
+      inv:inv ? {id:inv.id, no:inv.no, sup:inv.sup, cat:inv.cat && !/^розбивка/.test(inv.cat) ? inv.cat : '', hasFile:inv.file, from:inv.from, status:inv.status, asked:inv.src === CAT_ASKED_SRC} : null};
   });
-  // v7.706: контрагент з виписки → заявка (постачальник / ЄДРПОУ + лог), щоб далі не було «❓ невідомо»
-  if (fill.length && !p.dry) try {
-    var cS = H.indexOf('постачальник') + 1, cE = H.indexOf('ЄДРПОУ') + 1, cLg = H.indexOf('лог') + 1;
-    fill.forEach(function(f){
-      if (f.sup && cS > 0) sh.getRange(f.r, cS).setValue(f.sup);
-      if (f.edr && cE > 0) sh.getRange(f.r, cE).setNumberFormat('@').setValue(f.edr);
-      if (cLg > 0){ var pv = String(sh.getRange(f.r, cLg).getValue() || ''); sh.getRange(f.r, cLg).setValue((pv ? pv + ' · ' : '') + 'контрагент з виписки (' + f.how + (f.ref ? ', ' + f.ref : '') + ') ' + formatDate(new Date())); }
-    });
-  } catch(_f){}
-  return {ok:true, count:items.length, items:items, hidden:hidden, filled:fill.length, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
+  return {ok:true, from:from, to:to, count:items.length, items:items, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
+}
+// v7.709: POST catPayApply {key, cat} — стаття для витрати з виписки: OPEX → внесення (як «Залишилось рознести — витрати»);
+//   «ЗП (Salary)» → пропуск у списку витрат з причиною «ЗП — у звірці ЗП». Рахунок із групи (invId) отримує ту саму статтю (навчання як відповідь директора).
+function catPayApply(b){
+  b = b || {};
+  if (!_bankCfo(b.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var key = String(b.key || '').trim(), cat = String(b.cat || '').trim(); if (!key || !cat) return {ok:false, error:'key і cat обовʼязкові'};
+  var l = _opxPendList(), row = l.pending.filter(function(x){ return x.key === key; })[0];
+  if (!row) return {ok:false, error:'витрати вже немає в списку (внесено або пропущено)'};
+  var res;
+  if (cat === INV_CAT_SALARY){ res = opexPendSkip({actorId:b.actorId, key:key, reason:'ЗП (Salary) — внести у «Звірці ЗП»'}, false); if (!res.ok) return res; }
+  else {
+    var m = _catInList(cat, _invOpexCats(row.loc)); if (!m) return {ok:false, error:'статті «' + cat + '» немає в OPEX ' + row.loc};
+    var r = _opxApplyOne(row, [{loc:row.loc, cat:m, amount:Number(row.p.amount)}], undefined, false);
+    if (!(r.ok && r.written)) return {ok:false, error:r.error || 'не внесено'};
+    cat = m; res = {ok:true, written:true, invClosed:r.invClosed};
+  }
+  if (b.invId) try { var lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try { _catApply(row.loc, String(b.invId), cat, 'CFO', 'CFO у звірці'); } finally { lock.releaseLock(); } } catch(_i){}
+  return {ok:true, key:key, cat:cat, written:!!res.written, skipped:cat === INV_CAT_SALARY};
 }
 // POST catPendingApply {id, cat} — CFO обирає статтю: так само, як відповідь директора (_catApply + _catLearn). cat: стаття OPEX | 'ЗП (Salary)' | '__not_invoice__'
 function catPendingApply(b){
@@ -11605,7 +11624,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.708', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.709', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12078,6 +12097,7 @@ function doPost(e) {
     else if (body.action === 'opexAddExpenses')           result = opexAddExpenses(body || {});      // v7.84 запис витрат у OPEX (dryRun за замовч.)
     else if (body.action === 'saveSalaryFopBinding')      result = saveSalaryFopBinding(body || {});  // v7.85+ upsert зв'язку ФОП→Salary-рядок
     else if (body.action === 'catPendingApply')         result = catPendingApply(body || {});   // v7.701 стаття заявки від CFO
+    else if (body.action === 'catPayApply')             result = catPayApply(body || {});       // v7.709 стаття витрати з виписки
     else if (body.action === 'catPendingAsk')           result = catPendingAsk(body || {});     // v7.701 «❓ Спитати директора»
     else if (body.action === 'salaryFopMapRepair')        result = salaryFopMapRepair(body || {});   // v7.698 номери рядків мапи ФОП за назвою заняття
     else if (body.action === 'salaryAddExtrasPayments')   result = salaryAddExtrasPayments(body || {}); // v7.85+ запис платежу ФОПу у ФАКТ Salary-рядка (dryRun за замовч.)
