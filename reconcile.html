@@ -3191,7 +3191,7 @@ async function rcPendRefresh(){
 //   Список — списання рахунків локацій, ще не внесені в OPEX. План сервера: 🟢 — однозначно (як попередні внесення / заявка), інакше — причина
 //   й пропозиція статті. «Внести» — opexAddExpenses (дедуп за референсом, закриті місяці), «Пропустити» — з причиною (можна повернути).
 /* ═══ v7.701: «❓ Стаття витрати» — заявки без статті (бот більше не питає в Telegram); CFO обирає тут ═══ */
-var CATP = {busy:false, data:null, err:'', open:false, res:{}, all:{}, period:''};
+var CATP = {busy:false, data:null, err:'', open:false, res:{}, all:{}, period:'', split:{}, sid:{}, sn:0};
 /* v7.709: «❓ Стаття витрати» = витрати з виписки за дати вгорі (rcBankFrom…rcBankTo), ще без статті; до кожної — рахунок із групи */
 function _catpPeriod(){ var f = document.getElementById('rcBankFrom'), t = document.getElementById('rcBankTo'); return {from:(f && f.value) || '', to:(t && t.value) || (f && f.value) || ''}; }
 async function catPendLoad(){
@@ -3207,11 +3207,16 @@ function _catpQ(x){ return escapeHtml(String(x)).replace(/'/g, "\\'"); }
 function _catpDMY(iso){ var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '.' + m[2] + '.' + m[1] : iso; }
 function _catpRow(x){
   var d = CATP.data || {}, cats = (d.cats || {})[x.loc] || [], top = ((d.top || {})[x.loc] || []).slice(0, 3), res = CATP.res[x.key] || {}, k = _catpQ(x.key), inv = x.inv;
+  var mixed = !!(x.hist && x.hist.mixed), hcats = ((x.hist && x.hist.cats) || []).filter(function(h){ return h.inList; });
   var sug = x.plan && x.plan.sug && cats.indexOf(x.plan.sug) >= 0 ? x.plan.sug : '';
   if (!sug && inv && inv.cat && cats.indexOf(inv.cat) >= 0) sug = inv.cat;
+  if (mixed) sug = '';   // v7.710: різні статті в історії — без підказки 🟢, лише статті з історії цього контрагента
   var btn = function(cat, label, cls){ return '<button class="btn ' + (cls || 'btn-secondary') + ' btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPayApply(\'' + k + '\',\'' + _catpQ(cat) + '\')">' + label + '</button>'; };
   var tops = (sug ? [sug] : []).concat(top.filter(function(c){ return c !== sug; })).slice(0, 3);
-  var btns = btn(d.salary || 'ЗП (Salary)', '💼 ЗП', 'btn-secondary') + tops.map(function(c, i){ return btn(c, (i === 0 && sug ? '🟢 ' : '✅ ') + escapeHtml(c), i === 0 && sug ? 'btn-primary' : ''); }).join('');
+  var btns = btn(d.salary || 'ЗП (Salary)', '💼 ЗП', 'btn-secondary') + (mixed
+      ? hcats.map(function(h){ return btn(h.cat, '✅ ' + escapeHtml(h.cat) + ' <span style="opacity:.65">×' + h.n + '</span>', ''); }).join('')
+      : tops.map(function(c, i){ return btn(c, (i === 0 && sug ? '🟢 ' : '✅ ') + escapeHtml(c), i === 0 && sug ? 'btn-primary' : ''); }).join(''))
+    + '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catSplitOpen(\'' + k + '\')">✂️ Розділити</button>';
   var all = CATP.all[x.key] ? '<select onchange="if(this.value)catPayApply(\'' + k + '\',this.value)" style="font-size:12px;max-width:220px"><option value="">— усі статті —</option>'
       + cats.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select>'
     : '<button class="btn btn-secondary btn-xs" onclick="CATP.all[\'' + k + '\']=1;catPendRender()">📋 Усі статті</button>';
@@ -3224,7 +3229,8 @@ function _catpRow(x){
     + '<td style="padding:6px 14px 6px 4px;vertical-align:top;white-space:nowrap;text-align:right"><b>' + fmtUah(x.amount) + ' ₴</b></td>'
     + '<td style="padding:6px 4px 6px 14px;vertical-align:top;font-size:12px;max-width:280px">' + escapeHtml(x.purpose || '—') + '</td>'
     + '<td style="padding:6px 4px;vertical-align:top;min-width:150px">' + invHtml + '</td>'
-    + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + '</div>'
+    + '<td style="padding:6px 4px;vertical-align:top">' + (mixed ? '<div style="font-size:11px;color:#b9770a;margin-bottom:3px">⚠️ різні статті в історії — автоматично не ставиться, оберіть</div>' : '')
+    + '<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + '</div>' + _catpSplitHtml(x, cats, hcats)
     + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(res.msg) + '</div>' : '') + '</td></tr>';
 }
 // v7.703: помилка рендера не лишає «завантаження…» назавжди — показуємо її
@@ -3251,6 +3257,7 @@ function _catPendRender0(){
     + '<span style="color:var(--gray);font-size:12px">витрати з виписки за дати вгорі, ще без статті</span>'
     + '<button class="btn btn-secondary btn-xs" onclick="event.preventDefault();catPendLoad()">🔄</button></summary>'
     + (items.length ? body : '<div class="inv-empty">✅ За ці дати всі витрати рознесено.</div>') + '</details>';
+  Object.keys(CATP.split).forEach(_catpSplitUpd);   // v7.710
 }
 async function catPayApply(key, cat){
   var x = ((CATP.data && CATP.data.items) || []).filter(function(z){ return z.key === key; })[0]; if (!x) return;
@@ -3260,6 +3267,62 @@ async function catPayApply(key, cat){
     showToast(j.skipped ? '💼 ЗП — пропущено у витратах, внесіть у «Звірці ЗП»' : '✅ Внесено в OPEX: ' + j.cat + ' · ' + fmtUah(x.amount) + ' ₴', 'info', 5000);
     try { if (typeof OPX !== 'undefined'){ OPX.data = null; } } catch(_o){} }
   else CATP.res[key] = {msg:'❌ ' + (j.error || 'не записано'), bad:true};
+  catPendRender();
+}
+/* v7.710: «✂️ Розділити» — одна витрата → кілька статей; сума частин = сумі платежу, інакше «Зберегти» неактивна. ЗП-частина — позначка «внести у Звірці ЗП». Правил не створює. */
+function _catpSid(key){ return CATP.sid[key] || (CATP.sid[key] = 'cps' + (++CATP.sn)); }
+function _catpCents(v){ var n = Number(String(v == null ? '' : v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? Math.round(n * 100) : 0; }
+function catSplitOpen(key){
+  if (CATP.split[key]){ delete CATP.split[key]; catPendRender(); return; }
+  CATP.split[key] = {parts:[{cat:'', amount:''}, {cat:'', amount:''}], busy:false, err:''}; catPendRender();
+}
+function _catpSplitHtml(x, cats, hcats){
+  var sp = CATP.split[x.key]; if (!sp) return '';
+  var sid = _catpSid(x.key), k = _catpQ(x.key), sal = (CATP.data && CATP.data.salary) || 'ЗП (Salary)';
+  var first = hcats.map(function(h){ return h.cat; }), rest = cats.filter(function(c){ return first.indexOf(c) < 0; });
+  var opts = function(sel){ var o = function(c, lb){ return '<option value="' + escapeHtml(c) + '"' + (c === sel ? ' selected' : '') + '>' + escapeHtml(lb || c) + '</option>'; };
+    return '<option value="">— стаття —</option>' + o(sal, '💼 ЗП (Salary) — у «Звірці ЗП»')
+      + (first.length ? '<optgroup label="З історії контрагента">' + hcats.map(function(h){ return o(h.cat, h.cat + ' ×' + h.n); }).join('') + '</optgroup><optgroup label="Інші статті">' : '')
+      + rest.map(function(c){ return o(c); }).join('') + (first.length ? '</optgroup>' : ''); };
+  var rows = sp.parts.map(function(q, i){
+    return '<div style="display:flex;gap:4px;align-items:center;margin-top:3px"><select style="font-size:12px;max-width:230px" onchange="catSplitSet(\'' + k + '\',' + i + ',\'cat\',this.value)">' + opts(q.cat) + '</select>'
+      + '<input type="text" inputmode="decimal" placeholder="сума" value="' + escapeHtml(String(q.amount)) + '" style="width:90px;font-size:12px;text-align:right" oninput="catSplitSet(\'' + k + '\',' + i + ',\'amount\',this.value)">'
+      + (sp.parts.length > 2 ? '<button class="btn btn-secondary btn-xs" title="прибрати" onclick="catSplitDel(\'' + k + '\',' + i + ')">✕</button>' : '') + '</div>';
+  }).join('');
+  return '<div style="margin-top:6px;padding:6px 8px;border:1px dashed #b9c7e0;border-radius:8px;background:#f8faff">'
+    + '<div style="font-size:12px"><b>✂️ Розділити ' + fmtUah(x.amount) + ' ₴</b> — кожна частина у свою статтю; ЗП не пишеться в OPEX (позначка «внести у Звірці ЗП»)</div>' + rows
+    + '<div style="display:flex;gap:6px;align-items:center;margin-top:5px;flex-wrap:wrap"><button class="btn btn-secondary btn-xs" onclick="catSplitAdd(\'' + k + '\')">+ частина</button>'
+    + '<span id="' + sid + '_left" style="font-size:12px"></span>'
+    + '<button id="' + sid + '_save" class="btn btn-primary btn-xs" disabled onclick="catSplitSave(\'' + k + '\')">' + (sp.busy ? '⏳' : 'Зберегти') + '</button>'
+    + '<button class="btn btn-secondary btn-xs" onclick="catSplitOpen(\'' + k + '\')">Скасувати</button></div>'
+    + (sp.err ? '<div style="font-size:12px;color:var(--red2);margin-top:3px">❌ ' + escapeHtml(sp.err) + '</div>' : '') + '</div>';
+}
+function _catpSplitState(key){
+  var x = ((CATP.data && CATP.data.items) || []).filter(function(z){ return z.key === key; })[0], sp = CATP.split[key]; if (!x || !sp) return null;
+  var want = _catpCents(x.amount), sum = 0, ok = sp.parts.length >= 2;
+  sp.parts.forEach(function(q){ var c = _catpCents(q.amount); sum += c; if (!q.cat || !(c > 0)) ok = false; });
+  return {left:want - sum, ok:ok && sum === want};
+}
+function _catpSplitUpd(key){
+  var st = _catpSplitState(key), sid = CATP.sid[key]; if (!st || !sid) return;
+  var l = document.getElementById(sid + '_left'), b = document.getElementById(sid + '_save'), sp = CATP.split[key];
+  if (l){ l.textContent = st.left === 0 ? '✓ сума частин = платежу' : (st.left > 0 ? 'ще розподілити ' : 'перевищено на ') + fmtUah(Math.abs(st.left) / 100) + ' ₴'; l.style.color = st.left === 0 ? '#1b7a3a' : 'var(--red2)'; }
+  if (b) b.disabled = !st.ok || !!(sp && sp.busy);
+}
+function catSplitSet(key, i, f, v){ var sp = CATP.split[key]; if (!sp || !sp.parts[i]) return; sp.parts[i][f] = v; sp.err = ''; _catpSplitUpd(key); }
+function catSplitAdd(key){ var sp = CATP.split[key]; if (!sp) return; sp.parts.push({cat:'', amount:''}); catPendRender(); }
+function catSplitDel(key, i){ var sp = CATP.split[key]; if (!sp || sp.parts.length <= 2) return; sp.parts.splice(i, 1); catPendRender(); }
+async function catSplitSave(key){
+  var x = ((CATP.data && CATP.data.items) || []).filter(function(z){ return z.key === key; })[0], sp = CATP.split[key]; if (!x || !sp || sp.busy) return;
+  var st = _catpSplitState(key); if (!st || !st.ok){ sp.err = 'сума частин має дорівнювати ' + fmtUah(x.amount) + ' ₴, у кожної частини — стаття'; catPendRender(); return; }
+  sp.busy = true; catPendRender(); var j;
+  try { j = await _rcPost({action:'catPaySplit', actorId:S.user && S.user.id, key:key, invId:x.inv ? x.inv.id : '', parts:sp.parts.map(function(q){ return {cat:q.cat, amount:_catpCents(q.amount) / 100}; })}); }
+  catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  sp.busy = false;
+  if (j.ok){ delete CATP.split[key]; CATP.data.items = CATP.data.items.filter(function(z){ return z.key !== key; }); delete CATP.res[key];
+    showToast('✂️ Розділено: ' + (j.parts || []).map(function(q){ return q.cat + ' ' + fmtUah(q.amount); }).join(' · ') + (j.salary ? ' — ЗП внесіть у «Звірці ЗП»' : ''), 'info', 7000);
+    try { if (typeof OPX !== 'undefined'){ OPX.data = null; } } catch(_o){} }
+  else sp.err = j.error || 'не записано';
   catPendRender();
 }
 async function catPendAsk(id, key){

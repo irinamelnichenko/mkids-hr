@@ -2536,10 +2536,26 @@ if (src.indexOf('\nfunction _catPendingRow(') >= 0){
 if (src.indexOf('\nfunction _catLocHist(') >= 0){
   const LH = new Function(['trim','_catNorm','_catInList','_catLocHist'].map(fn).join('\n') + '\nfunction _invEdrMatch(a,b){ return a===b; }\nreturn _catLocHist;')();
   const cats = ['РЕМОНТ','КАНЦТОВАРИ','СНІДАНКИ'];
-  const h = {'111':{'Л1':{'РЕМОНТ':2,'КАНЦТОВАРИ':1}, 'Л2':{'СНІДАНКИ':9}}, '222':{'Л1':{'РЕМОНТ':1}}, '333':{'Л1':{'РЕМОНТ':3,'КАНЦТОВАРИ':2}}};
-  check('Бот v7.700: стаття з історії локації', '≥2 у статті своєї локації → вона; 1 раз / інша локація / дві статті ≥2 / мінус сама заявка → без статті',
-    [LH(h,'111','Л1',cats).cat, LH(h,'222','Л1',cats).cat, LH(h,'111','Л3',cats).cat, LH(h,'333','Л1',cats).cat, LH(h,'111','Л1',cats,[{loc:'Л1',cat:'РЕМОНТ'}]).cat, LH(h,'','Л1',cats).cat],
-    ['РЕМОНТ', '', '', '', '', '']);
+  const h = {'111':{'Л1':{'РЕМОНТ':2,'КАНЦТОВАРИ':1}, 'Л2':{'СНІДАНКИ':9}}, '222':{'Л1':{'РЕМОНТ':1}}, '333':{'Л1':{'РЕМОНТ':3,'КАНЦТОВАРИ':2}}, '444':{'Л1':{'РЕМОНТ':3}}, '555':{'Л1':{'РЕМОНТ':4,'Стара стаття':1}}};
+  check('Бот v7.710: стаття з історії локації — лише коли ВСІ внесення в одній статті', 'усі 3 в РЕМОНТ → РЕМОНТ; 2 ремонт + 1 канцтовари / 1 раз / інша локація / 3+2 / стаття поза списком / мінус сама заявка → без статті',
+    [LH(h,'444','Л1',cats).cat, LH(h,'111','Л1',cats).cat, LH(h,'222','Л1',cats).cat, LH(h,'111','Л3',cats).cat, LH(h,'333','Л1',cats).cat, LH(h,'555','Л1',cats).cat, LH(h,'444','Л1',cats,[{loc:'Л1',cat:'РЕМОНТ'},{loc:'Л1',cat:'РЕМОНТ'}]).cat, LH(h,'','Л1',cats).cat, LH(h,'111','Л2',cats).cat],
+    ['РЕМОНТ', '', '', '', '', '', '', '', 'СНІДАНКИ']);
+  const MX = new Function(['trim','_catNorm','_catLocMix'].map(fn).join('\n') + '\nfunction _invEdrMatch(a,b){ return a===b; }\nreturn _catLocMix;')();
+  const ep = {'32490244':{'Пуща':{'КАНЦТОВАРИ':7,'ХОЗ.ТОВАРИ':6,'РЕМОНТ':2}, 'Оранж':{'РЕМОНТ':2}}};
+  check('Бот v7.710: статті контрагента з історії (кнопки)', 'Епіцентр Пуща — 3 статті за частотою, mixed; Оранж лише РЕМОНТ — не mixed, але з вибором КАНЦТОВАРИ — mixed; немає історії — порожньо',
+    [MX(ep,'32490244','Пуща').list, MX(ep,'32490244','Пуща').mixed, MX(ep,'32490244','Оранж').mixed, MX(ep,'32490244','Оранж','КАНЦТОВАРИ').mixed, MX(ep,'32490244','Оранж','ремонт').mixed, MX(ep,'1','Пуща').list],
+    [['КАНЦТОВАРИ','ХОЗ.ТОВАРИ','РЕМОНТ'], true, false, true, false, []]);
+  check('Бот v7.710: вибір у блоці не вчить правило для змішаного контрагента', '_catLearn: різні статті → без правил (перевірка _catLocMix з вибраною статтею)',
+    /_catLocMix\(_catHistIndex\(_catHistRows\(\)\), e, loc, cat\)\.mixed[\s\S]*if \(mixed\) return \{saved:\[\], mixed:true\}/.test(fn('_catLearn')), true);
+  check('Бот v7.710: розділені частини правил не створюють', '_catLearnFromAlloc пропускає ref …-split-N',
+    /split-\\d\+\$\/\.test/.test(fn('_catLearnFromAlloc')), true);
+  const SC = new Function(['trim','_catNorm','_catInList','_catSplitCheck'].map(fn).join('\n') + '\nreturn _catSplitCheck;')();
+  const sc = (parts, amt) => { const r = SC(parts, amt, ['РЕМОНТ','КАНЦТОВАРИ','Методична частина'], 'ЗП (Salary)'); return r.ok ? r.parts.map(q => q.cat + ':' + q.amount + (q.sal ? ':зп' : '')).join('|') : 'ERR ' + r.error; };
+  check('Бот v7.710: «✂️ Розділити» — сума частин = платежу', 'рівно → ок (у т.ч. копійки й ЗП-частина); менше / більше / 1 частина / стаття поза OPEX / без суми → помилка',
+    [sc([{cat:'ремонт',amount:'1200.50'},{cat:'КАНЦТОВАРИ',amount:799.5}], 2000), sc([{cat:'РЕМОНТ',amount:1500},{cat:'ЗП (Salary)',amount:500}], 2000),
+     sc([{cat:'РЕМОНТ',amount:1000},{cat:'КАНЦТОВАРИ',amount:999.99}], 2000).slice(0, 18), sc([{cat:'РЕМОНТ',amount:1500},{cat:'КАНЦТОВАРИ',amount:600}], 2000).slice(0, 18),
+     sc([{cat:'РЕМОНТ',amount:2000}], 2000), sc([{cat:'Оренда',amount:1000},{cat:'РЕМОНТ',amount:1000}], 2000), sc([{cat:'РЕМОНТ',amount:2000},{cat:'КАНЦТОВАРИ',amount:''}], 2000)],
+    ['РЕМОНТ:1200.5|КАНЦТОВАРИ:799.5', 'РЕМОНТ:1500|ЗП (Salary):500:зп', 'ERR сума частин 19', 'ERR сума частин 21', 'ERR потрібно щонайменше 2 частини', 'ERR статті «Оренда» немає в OPEX локації', 'ERR частина 2: сума']);
   check('Бот v7.700: _catForRow без ШІ', 'немає виклику _invCatLlm / _catDecide / підпису у виборі статті',
     /_invCatLlm|_catDecide|_invCaptionCategory/.test(fn('_catForRow')), false);
 }

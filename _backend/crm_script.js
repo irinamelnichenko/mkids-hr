@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.710: «❓ СТАТТЯ ВИТРАТИ» — контрагент з різними статтями на локації (Епіцентр: ремонт / канцтовари / методчастина) статтю автоматично не отримує ніколи: авто лише коли ВСІ внесення контрагента на локації в одній статті (≥ 2); вибір у блоці / відповідь директора / рознесення правило для такого контрагента не створюють; кнопки — статті з історії цього контрагента; «✂️ Розділити» (catPaySplit): одна витрата → кілька статей, сума частин = платежу, ЗП-частина — позначка «внести у Звірці ЗП», розділені правил не створюють; catRulesAudit — правила й мапа контрагентів, що суперечать історії (прибрати)
 // v7.709: «❓ СТАТТЯ ВИТРАТИ» = витрати з виписки за період вгорі (за замовч. попередній робочий день; пн — пт…нд) без статті + рахунок із групи (ЄДРПОУ / № / отримувач); неоплачені рахунки не показуємо; вікно 60 днів (v7.708) скасовано
 // v7.708: ЄДРПОУ+сума і № рахунку в призначенні — вікно від дати рахунку до +60 днів (раніше дати рахунку — не збіг)
 // v7.707: збіг лише за сумою — не ховаємо, підказка «можливо оплачено: дата, отримувач, сума»
@@ -7095,16 +7096,28 @@ function _catSalaryPick(idx, res){
   for (var i = 0; i < keys.length; i++) if (idx.names && idx.names[keys[i]]) return {cat:INV_CAT_SALARY, src:'ЗП: викладач (' + idx.names[keys[i]] + ')', conf:1};
   return null;   // v7.700 (Іра): лише мапа ФОП / викладач допів; текст призначення статтю не ставить
 }
-// v7.700: стаття з історії ЦІЄЇ локації: контрагент (ЄДРПОУ) ≥ 2 рази в одній статті; таких статей рівно одна → вона, інакше ''. Чиста (тест).
+// v7.700: стаття з історії ЦІЄЇ локації. v7.710 (Іра): лише коли ВСІ внесення контрагента на локації в одній статті і їх ≥ 2;
+//   різні статті (Епіцентр: ремонт / канцтовари / методчастина) → '' завжди. Чиста (тест).
 function _catLocHist(hidx, edrpou, loc, cats, minus){
   var e = String(edrpou || '').replace(/\D/g, ''), cnt = {}; if (!e || !loc) return {cat:'', n:0, by:{}};
   Object.keys(hidx || {}).forEach(function(k){
     if (!(k === e || (typeof _invEdrMatch === 'function' && _invEdrMatch(k, e)))) return;
-    var l = hidx[k][loc]; if (l) Object.keys(l).forEach(function(c){ var m = _catInList(c, cats); if (m) cnt[m] = (cnt[m] || 0) + l[c]; });
+    var l = hidx[k][loc]; if (l) Object.keys(l).forEach(function(c){ var m = _catInList(c, cats) || String(c).trim(); if (m) cnt[m] = (cnt[m] || 0) + l[c]; });
   });
-  (minus || []).forEach(function(x){ var m = x.loc === loc ? _catInList(x.cat, cats) : ''; if (m && cnt[m]) cnt[m]--; });
-  var ok = Object.keys(cnt).filter(function(c){ return cnt[c] >= 2; });
-  return ok.length === 1 ? {cat:ok[0], n:cnt[ok[0]], by:cnt} : {cat:'', n:0, by:cnt};
+  (minus || []).forEach(function(x){ var m = x.loc === loc ? (_catInList(x.cat, cats) || String(x.cat || '').trim()) : ''; if (m && cnt[m]) cnt[m]--; });
+  var ks = Object.keys(cnt).filter(function(c){ return cnt[c] > 0; });
+  return (ks.length === 1 && cnt[ks[0]] >= 2 && _catInList(ks[0], cats)) ? {cat:ks[0], n:cnt[ks[0]], by:cnt} : {cat:'', n:0, by:cnt, mixed:ks.length > 1};
+}
+// v7.710: статті контрагента на локації з історії (OPEX_Витрати_Лог, без пропущених і →Salary): by {стаття: n}, list — за частотою, mixed — ≥ 2 різні. Чиста (тест).
+function _catLocMix(hidx, edrpou, loc, extra){
+  var e = String(edrpou || '').replace(/\D/g, ''), by = {}, seen = {};
+  if (e && loc) Object.keys(hidx || {}).forEach(function(k){
+    if (!(k === e || (typeof _invEdrMatch === 'function' && _invEdrMatch(k, e)))) return;
+    var l = hidx[k][loc]; if (l) Object.keys(l).forEach(function(c){ var n = _catNorm(c); if (!n) return; var nm = seen[n] || (seen[n] = String(c).trim()); by[nm] = (by[nm] || 0) + l[c]; });
+  });
+  var list = Object.keys(by).sort(function(a, b){ return by[b] - by[a] || (a < b ? -1 : 1); });
+  var norms = list.map(_catNorm); if (extra && _catNorm(extra) && norms.indexOf(_catNorm(extra)) < 0) norms.push(_catNorm(extra));
+  return {by:by, list:list, mixed:norms.length > 1, n:list.reduce(function(t, c){ return t + by[c]; }, 0)};
 }
 // Статті з історії локації (OPEX_Витрати_Лог) — для кнопок питання: найчастіші n, лише зі списку статей локації.
 function _catLocTop(hidx, loc, cats, n){
@@ -7224,8 +7237,9 @@ function _catRules(){
 // Запам'ятати рішення людини. Постачальник зі змішаною історією (< 80% в одній статті, Епіцентр/Ашан) — лише позиції.
 function _catLearn(loc, edrpou, supplier, items, cat, src, by, id){
   var e = String(edrpou || '').replace(/\D/g, ''), keys = (items || []).map(function(it){ return {k:_catItemKey(it), name:it}; }).filter(function(x){ return x.k; });
-  var h = e ? _catHistPick(_catHistIndex(_catHistRows()), e, loc, _invOpexCats(loc), []) : null;
-  var mixed = !!(h && h.n >= CAT_HIST_MIN_N && h.share < CAT_HIST_SHARE);
+  // v7.710 (Іра): контрагент з різними статтями на локації (з урахуванням цього вибору) — жодних правил (ні постачальника, ні позицій)
+  var mixed = !!(e && _catLocMix(_catHistIndex(_catHistRows()), e, loc, cat).mixed);
+  if (mixed) return {saved:[], mixed:true};
   var sh = _invCfgSheet(CAT_RULES_SHEET, CAT_RULES_HEADER, true), v = sh.getDataRange().getValues(), now = new Date(), saved = [];
   var put = function(type, key, name){
     var rec = [type, key, name || '', loc, cat, src, by || '', now, String(id || '')];
@@ -7475,6 +7489,7 @@ function _catLearnFromAlloc(rows, by){
   var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); }, byRef = {}, n = 0;
   for (var r = 1; r < v.length; r++) String(v[r][c('matched_ref')] || '').split('+').forEach(function(x){ x = _invRefBase(x); if (x) byRef[x] = r; });
   rows.forEach(function(x){
+    if (/-(?:sal)?split-\d+$/.test(String(x.ref || '').trim())) return;   // v7.710: розділені — без правил
     var r = byRef[_invRefBase(x.ref)]; if (r == null) return;
     var inv = trim(v[r][c('стаття (з підпису)')]); if (/^розбивка:/.test(inv) || _catNorm(inv) === _catNorm(x.cat)) return;
     try { _catLearn(x.loc, v[r][c('ЄДРПОУ')] || x.edrpou, trim(v[r][c('постачальник')]), c('позиції') >= 0 ? _catItemsFromCell(v[r][c('позиції')]) : [], x.cat, 'рознесення', by, v[r][c('invoice_id')]); n++; } catch(_e){}
@@ -7587,11 +7602,99 @@ function getCatPending(p){
   var items = rows.map(function(x){
     var pp = x.p || {}, pay = {loc:x.loc, edr:String(pp.edrpou || '').replace(/\D/g, ''), amount:_opxNum(pp.amount), ms:_opxMs(pp.date), purpose:pp.purpose, cp:pp.counterparty};
     var inv = _catInvForPay(pay, invs); catsOf(x.loc);
-    return {key:x.key, loc:x.loc, acc:x.acc, date:String(pp.date || '').slice(0, 10), amount:pay.amount, supplier:pp.counterparty || '', edrpou:pay.edr, purpose:pp.purpose || '',
+    if (!hidx) hidx = _catHistIndex(_catHistRows());
+    var mx = _catLocMix(hidx, pay.edr, x.loc), hc = mx.list.map(function(c){ return {cat:_catInList(c, catsBy[x.loc]) || c, n:mx.by[c], inList:!!_catInList(c, catsBy[x.loc])}; });
+    return {hist:{mixed:mx.mixed, cats:hc}, key:x.key, loc:x.loc, acc:x.acc, date:String(pp.date || '').slice(0, 10), amount:pay.amount, supplier:pp.counterparty || '', edrpou:pay.edr, purpose:pp.purpose || '',
       plan:x.plan ? {status:x.plan.status, reason:x.plan.reason, sug:x.plan.sug || '', parts:x.plan.parts || []} : null,
       inv:inv ? {id:inv.id, no:inv.no, sup:inv.sup, cat:inv.cat && !/^розбивка/.test(inv.cat) ? inv.cat : '', hasFile:inv.file, from:inv.from, status:inv.status, asked:inv.src === CAT_ASKED_SRC} : null};
   });
   return {ok:true, from:from, to:to, count:items.length, items:items, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
+}
+// v7.710: частини розділеної витрати → перевірка. parts [{cat, amount}], amount — сума платежу, cats — статті OPEX локації. Чиста (тест).
+//   → {ok, parts:[{cat, amount, sal}], error}. Сума частин має дорівнювати платежу до копійки; ≥ 2 частини; стаття — OPEX локації або ЗП.
+function _catSplitCheck(parts, amount, cats, salCat){
+  parts = (parts || []).filter(function(q){ return q && (String(q.cat || '').trim() || Number(q.amount)); });
+  if (parts.length < 2) return {ok:false, error:'потрібно щонайменше 2 частини'};
+  var out = [], sum = 0, want = Math.round((Number(amount) || 0) * 100);
+  for (var i = 0; i < parts.length; i++){
+    var c = String(parts[i].cat || '').trim(), a = Math.round((Number(String(parts[i].amount).replace(',', '.')) || 0) * 100);
+    if (!c) return {ok:false, error:'частина ' + (i + 1) + ': оберіть статтю'};
+    if (!(a > 0)) return {ok:false, error:'частина ' + (i + 1) + ': сума'};
+    var sal = c === salCat, m = sal ? salCat : _catInList(c, cats);
+    if (!m) return {ok:false, error:'статті «' + c + '» немає в OPEX локації'};
+    out.push({cat:m, amount:a / 100, sal:sal}); sum += a;
+  }
+  if (sum !== want) return {ok:false, error:'сума частин ' + (sum / 100).toFixed(2) + ' ≠ платежу ' + (want / 100).toFixed(2) + ' (різниця ' + ((want - sum) / 100).toFixed(2) + ')'};
+  return {ok:true, parts:out};
+}
+// v7.710: POST catPaySplit {key, parts:[{cat, amount}], invId} — «✂️ Розділити»: кожна частина — у свою статтю OPEX (окремий рядок журналу ref-split-i);
+//   ЗП-частина в OPEX не пишеться — рядок журналу «пропущено» з позначкою «ЗП (Salary) — внести у «Звірці ЗП»». Правил не створює.
+function catPaySplit(b){
+  b = b || {};
+  if (!_bankCfo(b.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var key = String(b.key || '').trim(); if (!key) return {ok:false, error:'key обовʼязковий'};
+  var l = _opxPendList(), row = l.pending.filter(function(x){ return x.key === key; })[0];
+  if (!row) return {ok:false, error:'витрати вже немає в списку (внесено або пропущено)'};
+  var p = row.p, chk = _catSplitCheck(b.parts, p.amount, _invOpexCats(row.loc), INV_CAT_SALARY); if (!chk.ok) return chk;
+  var mon = Number(String(p.date || '').slice(3, 5)), year = Number(String(p.date || '').slice(6, 10)) || new Date().getFullYear(), by = _entryAuthor(b.by);
+  var items = chk.parts.map(function(q, i){
+    var it = {loc:row.loc, category:q.cat, amount:q.amount, month:mon, edrpou:p.edrpou, date:p.date, iban:row.iban, ref:String(p.ref || '') + '-split-' + i, note:p.counterparty, purpose:p.purpose};
+    if (q.sal){ it.skip = true; it.skipReason = 'ЗП (Salary) — внести у «Звірці ЗП»: ' + q.amount.toFixed(2) + ' ₴ (розділено)'; }
+    return it;
+  });
+  var label = 'розбивка: ' + chk.parts.map(function(q){ return q.cat + ' ' + q.amount.toFixed(2); }).join(' / ');
+  if (b.invId) try {   // до запису: заявка «розбивка:» — _catLearnFromAlloc і _catForRow її не чіпають
+    var sh = _invSheet(false), v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
+    for (var r = 1; r < v.length; r++) if (String(v[r][c('invoice_id')]) === String(b.invId)){
+      sh.getRange(r + 1, c('стаття (з підпису)') + 1).setValue(label);
+      if (c('стаття_джерело') >= 0) sh.getRange(r + 1, c('стаття_джерело') + 1).setValue('CFO розділила');
+      var lc = c('лог') + 1, prev = String(v[r][lc - 1] || ''); sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + label + ' — CFO у звірці ' + formatDate(new Date()));
+      break;
+    }
+  } catch(_i){ _tgErr('cat:split', _i); }
+  var res = opexAddExpenses({loc:row.loc, year:year, items:items, dryRun:false, by:by});
+  if (!res || !res.ok) return {ok:false, error:(res && res.error) || 'запис не вдався'};
+  var bad = (res.results || []).filter(function(x, i){ return x.skipped && !(items[i] && items[i].skip); });
+  if (bad.length) return {ok:false, written:res.written, error:bad.map(function(x){ return x.category + ': ' + x.reason; }).join('; ')};
+  var out = {ok:true, key:key, written:res.written, parts:chk.parts, salary:chk.parts.filter(function(q){ return q.sal; }).length};
+  if (row.plan && row.plan.invId) out.invClosed = _opxInvClose(row.plan.invId, String(p.ref || ''), p.date, row.iban, by);
+  return out;
+}
+// v7.710: GET/POST catRulesAudit (CFO) [apply=1] — правила, що суперечать «автоматично лише коли всі внесення в одній статті»:
+//   «Рахунки_Правила_Статей» — постачальник / позиція заявки, чий контрагент має на локації різні статті (або одна стаття ≠ стаття правила);
+//   «OPEX_Контрагенти» — стаття для контрагента з різними статтями хоч на одній локації. apply — правила видаляються, у мапі стаття → «— не вносити —» (завжди вручну, назва лишається).
+function catRulesAudit(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var apply = p.apply === true || p.apply === 1 || String(p.apply) === '1' || String(p.apply) === 'true';
+  var hidx = _catHistIndex(_catHistRows()), rules = [], map = [], mixedAll = [];
+  var fmt = function(m){ return m.list.map(function(c){ return c + ' ×' + m.by[c]; }).join(', '); };
+  Object.keys(hidx).forEach(function(e){ Object.keys(hidx[e]).forEach(function(l){ var m = _catLocMix(hidx, e, l); if (m.mixed) mixedAll.push({loc:l, edrpou:e, hist:fmt(m)}); }); });
+  var invEdr = {}; try { var ish = _invSheet(false), iv = ish ? ish.getDataRange().getValues() : [], IH = iv.length ? iv[0].map(String) : [];
+    for (var r = 1; r < iv.length; r++) invEdr[String(iv[r][IH.indexOf('invoice_id')])] = {edr:String(iv[r][IH.indexOf('ЄДРПОУ')] || '').replace(/\D/g, ''), sup:String(iv[r][IH.indexOf('постачальник')] || '').trim()}; } catch(_iv){}
+  var rsh = null; try { rsh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(CAT_RULES_SHEET); } catch(_r){}
+  var rv = rsh && rsh.getLastRow() > 1 ? rsh.getRange(1, 1, rsh.getLastRow(), CAT_RULES_HEADER.length).getValues() : [];
+  for (var i = 1; i < rv.length; i++){
+    var type = trim(rv[i][0]), loc = trim(rv[i][3]), cat = trim(rv[i][4]), iv2 = invEdr[String(rv[i][8])] || {};
+    var e = type === 'постачальник' ? String(rv[i][1]).replace(/\D/g, '') : iv2.edr; if (!e || !loc) continue;
+    var m = _catLocMix(hidx, e, loc), bad = m.mixed || (m.list.length === 1 && _catNorm(m.list[0]) !== _catNorm(cat));
+    if (bad) rules.push({row:i + 1, type:type, loc:loc, edrpou:e, name:type === 'постачальник' ? trim(rv[i][2]) : (iv2.sup + ' · ' + trim(rv[i][2])), cat:cat, hist:fmt(m)});
+  }
+  var csh = _opexEnsureCfgSheet(OPEX_CONTRACTORS_SHEET, OPEX_CONTRACTORS_HEADER, false), cv = csh ? csh.getDataRange().getValues() : [];
+  for (var j = 1; j < cv.length; j++){
+    var ce = String(cv[j][0] || '').replace(/\D/g, ''), cc = trim(cv[j][2]); if (!ce || !cc || cc === OPEX_SKIP_CAT || /^подат/i.test(cc)) continue;   // податкові (Казначейство: ПОДАТОК / ВЗ з оренди) — окрема логіка податків
+    var ml = Object.keys(hidx[ce] || {}).filter(function(l){ return _catLocMix(hidx, ce, l).mixed; });
+    if (ml.length) map.push({row:j + 1, edrpou:ce, name:trim(cv[j][1]), cat:cc, locs:ml.map(function(l){ return l + ': ' + fmt(_catLocMix(hidx, ce, l)); }).join(' | ')});
+  }
+  if (apply){
+    var lock = LockService.getScriptLock(); try { lock.waitLock(30000); } catch(_l){ return {ok:false, error:'LOCK_TIMEOUT'}; }
+    try {
+      rules.slice().sort(function(a, b){ return b.row - a.row; }).forEach(function(x){ rsh.deleteRow(x.row); });
+      map.forEach(function(x){ csh.getRange(x.row, 3).setValue(OPEX_SKIP_CAT); });
+      try { CacheService.getScriptCache().remove('catSalIdx2'); } catch(_c){}
+    } finally { lock.releaseLock(); }
+  }
+  return {ok:true, applied:apply, rules:rules, contractors:map, mixed:mixedAll.sort(function(a, b){ return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0; })};
 }
 // v7.709: POST catPayApply {key, cat} — стаття для витрати з виписки: OPEX → внесення (як «Залишилось рознести — витрати»);
 //   «ЗП (Salary)» → пропуск у списку витрат з причиною «ЗП — у звірці ЗП». Рахунок із групи (invId) отримує ту саму статтю (навчання як відповідь директора).
@@ -11624,7 +11727,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.709', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.710', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11654,6 +11757,7 @@ function doGet(e) {
     else if (action === 'bankFetch')          result = bankFetch(e.parameter || {});       // v7.375 банк: транзакції за період (формат виписки)
     else if (action === 'invoiceRecDay')      result = invoiceRecDay(e.parameter || {});      // v7.542 звірка надходжень за день (CFO, читання)
     else if (action === 'getCatPending')      result = getCatPending(e.parameter || {});   // v7.701 «❓ Стаття витрати»
+    else if (action === 'catRulesAudit')      result = catRulesAudit(Object.assign({}, e.parameter || {}, {apply:false}));   // v7.710 лише список
     else if (action === 'getInvoiceFileData')    result = getInvoiceFileData(e.parameter || {});   // v7.701 файл рахунку (CFO)
     else if (action === 'invoiceFileText')    result = invoiceFileText(e.parameter || {});   // v7.538 текст файлу рахунку (CFO)
     else if (action === 'invoiceAudit')       result = invoiceAudit(e.parameter || {});      // v7.538 розбіжності підпис/сума/стаття (CFO)
@@ -12098,6 +12202,8 @@ function doPost(e) {
     else if (body.action === 'saveSalaryFopBinding')      result = saveSalaryFopBinding(body || {});  // v7.85+ upsert зв'язку ФОП→Salary-рядок
     else if (body.action === 'catPendingApply')         result = catPendingApply(body || {});   // v7.701 стаття заявки від CFO
     else if (body.action === 'catPayApply')             result = catPayApply(body || {});       // v7.709 стаття витрати з виписки
+    else if (body.action === 'catPaySplit')             result = catPaySplit(body || {});       // v7.710 «✂️ Розділити»
+    else if (body.action === 'catRulesAudit')           result = catRulesAudit(body || {});     // v7.710 правила vs історія (apply)
     else if (body.action === 'catPendingAsk')           result = catPendingAsk(body || {});     // v7.701 «❓ Спитати директора»
     else if (body.action === 'salaryFopMapRepair')        result = salaryFopMapRepair(body || {});   // v7.698 номери рядків мапи ФОП за назвою заняття
     else if (body.action === 'salaryAddExtrasPayments')   result = salaryAddExtrasPayments(body || {}); // v7.85+ запис платежу ФОПу у ФАКТ Salary-рядка (dryRun за замовч.)
@@ -24960,7 +25066,7 @@ function opexAddExpenses(body){
 
       // v7.86: рішення «не вносити» — в OPEX не пишемо, лише лог зі статусом «пропущено».
       if (isSkip){
-        out.skipped = true; out.reason = 'не вносити (рішення)'; skipped++;
+        out.skipped = true; out.reason = String(it.skipReason || '').trim().slice(0, 200) || 'не вносити (рішення)'; skipped++;   // v7.710: + причина (ЗП-частина розділеної витрати)
         var kS = _opexDedupKey(ref, date, edrpou, amount, mon);
         var alreadyS = seenSkip[iloc] && seenSkip[iloc][kS];
         if (alreadyS){ out.reason = 'не вносити (вже у журналі)'; return results.push(out); }
@@ -25014,16 +25120,23 @@ function opexAddExpenses(body){
     Object.keys(_opexTouched).forEach(function(l){ _cacheBump('opex_' + _nameFold(l)); });   // v7.341 кеш OPEX
 
     // remember → мапа контрагентів (лише при реальному записі)
-    var remembered = 0;
+    var remembered = 0, notRemembered = [];
     if (!dryRun && Array.isArray(body.remember)){
+      var _mixIdx = null;   // v7.710: контрагент з різними статтями на будь-якій локації — у мапу не пишемо (статтю не підставляти)
       body.remember.forEach(function(r){
+        var e = String(r.edrpou || '').replace(/\D/g, '');
+        if (e && String(r.category || '') !== OPEX_SKIP_CAT){
+          _mixIdx = _mixIdx || _catHistIndex(_catHistRows());
+          var locs = Object.keys(_mixIdx[e] || {}); if (locs.indexOf(String(r.loc || loc)) < 0) locs.push(String(r.loc || loc));
+          if (locs.some(function(l){ return _catLocMix(_mixIdx, e, l, l === String(r.loc || loc) ? r.category : '').mixed; })){ notRemembered.push(r.name || e); return; }
+        }
         var res = saveOpexContractor({edrpou: r.edrpou, name: r.name, category: r.category, loc: (r.loc || ''), by: by});
         if (res && res.ok) remembered++;
       });
     }
 
     return {ok: true, dryRun: dryRun, loc: loc, year: year,
-            written: written, skipped: skipped, remembered: remembered,
+            written: written, skipped: skipped, remembered: remembered, notRemembered: notRemembered,
             formulaConverted: formulaConverted, categories: gctx.catList,   // v7.85: реальні назви статей OPEX-файлу (глоб. локації)
             results: results};
   } catch(e){
