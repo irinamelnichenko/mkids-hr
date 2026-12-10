@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.707: збіг лише за сумою — не ховаємо, підказка «можливо оплачено: дата, отримувач, сума»
 // v7.706: «❓ Стаття витрати»: оплачено = витрата тієї ж локації з тією ж сумою за −1…+14 днів від дати рахунку (ЄДРПОУ / № рахунку в призначенні / отримувач / єдина); отримувач з виписки → контрагент заявки
 // v7.705: «❓ Стаття витрати»: контрагент за ЄДРПОУ (заявки / журнал / виписка), без рахунків до 01.11.2026 і вже оплачених у виписці, «спитано» лише через кнопку
 // v7.704: НІЧНИЙ ПРОГРІВ (bankNightly 03:00): статті/топ «❓ Стаття витрати» у властивостях CATW| до наступної ночі; реквізити звірки — кеш 6 год, одне читання
@@ -7156,7 +7157,8 @@ function _catPaidMatch(inv, pays){
   if (no){ var n = c.filter(function(p){ return String(p.purpose || '').replace(/\s+/g, ' ').indexOf(no) >= 0; }); if (n.length) return n[0]; }
   var tk = _catNameTok(inv.sup);
   if (tk){ var s = c.filter(function(p){ return String(p.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s.length) return s[0]; }
-  return (!inv.edr && c.length === 1) ? c[0] : null;
+  // v7.707 (Іра): лише сума — НЕ ховаємо, лише підказка «можливо оплачено»
+  return (!inv.edr && c.length === 1) ? {weak:true, p:c[0]} : null;
 }
 // v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
 var CAT_CFO_SRC = 'чекає CFO', CAT_KITCHEN_SRC = 'кухня — CFO вручну (загальний файл)';
@@ -7566,6 +7568,7 @@ function getCatPending(p){
     var dMs = _opxMs(o['дата рахунку']), cMs = _opxMs(o['created_at']);
     if (_catTooOld(dMs, cMs)){ hidden.old++; return; }   // рахунки до 01.11.2026 — не тут
     var pd = _catPaidMatch({loc:loc, edr:edr, amount:amt, ms:dMs, cms:cMs, no:o['№ рахунку'], text:[o['позиції'], o['підпис']].join(' '), sup:o['постачальник']}, pays);
+    var maybe = null; if (pd && pd.weak){ maybe = pd.p; pd = null; }
     if (pd){ hidden.paid++;   // v7.706: отримувача з виписки — у заявку (лише коли постачальник/ЄДРПОУ порожні або службові)
       if ((_catGenericName(o['постачальник']) && pd.cp) || (!edr && pd.edr)) fill.push({r:o.__r, sup:_catGenericName(o['постачальник']) ? pd.cp : '', edr:!edr ? pd.edr : '', ref:pd.ref, how:pd.how});
       return; }
@@ -7574,7 +7577,8 @@ function getCatPending(p){
     if (_catGenericName(sup)){ sup = names[edr] || ''; supSrc = sup ? 'за ЄДРПОУ' : ''; }
     items.push({id:o['invoice_id'], loc:loc, created:o['created_at'], supplier:sup, supplierSrc:supSrc, edrpou:o['ЄДРПОУ'], no:o['№ рахунку'], date:String(o['дата рахунку'] || '').slice(0, 10),
       amount:amt, caption:o['підпис'], items:o['позиції'], from:o['від кого'], status:o['статус'],
-      asked:String(o['стаття_джерело'] || '').trim() === CAT_ASKED_SRC, hasFile:!!o['file_id'], fileName:o['file_name'] || ''});   // v7.705: «спитано» — лише через кнопку (v7.701+)
+      asked:String(o['стаття_джерело'] || '').trim() === CAT_ASKED_SRC, hasFile:!!o['file_id'], fileName:o['file_name'] || '',
+      maybePaid:maybe ? {date:maybe.ms ? Utilities.formatDate(new Date(maybe.ms), 'Europe/Kiev', 'dd.MM.yyyy') : '', cp:maybe.cp || '', edrpou:maybe.edr || '', amount:maybe.amount, how:maybe.how} : null});   // v7.705: «спитано» — лише через кнопку (v7.701+)
   });
   // v7.706: контрагент з виписки → заявка (постачальник / ЄДРПОУ + лог), щоб далі не було «❓ невідомо»
   if (fill.length && !p.dry) try {
@@ -11598,7 +11602,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.706', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.707', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
