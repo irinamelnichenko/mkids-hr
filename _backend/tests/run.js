@@ -2442,7 +2442,7 @@ if (src.indexOf('\nfunction _catSalaryPick(') >= 0){
   Z._catNameKeys('Марина Шевчук', true).forEach(k => idx.names[k] = 'каталог допів');
   ['Робототехніка','Майнкрафт','Шахи'].forEach(a => Z._catActStems(a).forEach(st => idx.acts[st] = a));
   const pick = (r) => { const x = Z._catSalaryPick(idx, r); return x ? x.src.replace(/\s*\(.*$/, '').replace(/,.*$/, '') : '—'; };
-  check('Бот v7.698: ЗП без питання', 'ЄДРПОУ з мапи; викладач з каталогу (ініціали теж); ФОП з «інформаційно-консультаційних послуг» / «послуг з робототехніки»; ТОВ і чужі ПІБ — ні',
+  check('Бот v7.700: ЗП без питання', 'лише ЄДРПОУ з мапи і викладач з каталогу (ініціали теж); текст призначення, ТОВ, чужі ПІБ — ні',
     [pick({edrpou:'1111111111', supplier:'ФОП ТЕСТОВИЙ АНДРІЙ БОРИСОВИЧ'}),
      pick({edrpou:'2222222222', supplier:'ФОП Петренко О. В.'}),
      pick({edrpou:'2222222222', supplier:'ФОП Шевчук Марина Іванівна'}),
@@ -2451,7 +2451,7 @@ if (src.indexOf('\nfunction _catSalaryPick(') >= 0){
      pick({edrpou:'3333333333', supplier:'ФОП Іваненко Ольга', items:['Послуги з робототехніки']}),
      pick({edrpou:'44444444', supplier:'ТОВ «Тест»', items:['Інформаційно-консультаційні послуги']}),
      pick({edrpou:'3333333333', supplier:'ФОП Іваненко Ольга', items:['Послуги з ремонту']})],
-    ['ЗП: Salary_ФОП_Мапа', 'ЗП: викладач', 'ЗП: викладач', '—', 'ЗП: ФОП', 'ЗП: ФОП', '—', '—']);
+    ['ЗП: Salary_ФОП_Мапа', 'ЗП: викладач', 'ЗП: викладач', '—', '—', '—', '—', '—']);   // v7.700: текст призначення ЗП не ставить
   const hidx = {'1':{'Л1':{'РЕМОНТ':5,'КАНЦТОВАРИ':3}}, '2':{'Л1':{'ХОЗ.ТОВАРИ':4,'Чужа стаття':9}, 'Л2':{'ІГРАШКИ':20}}};
   const cats = ['РЕМОНТ','КАНЦТОВАРИ','ХОЗ.ТОВАРИ','ІГРАШКИ'], top = Z._catLocTop(hidx, 'Л1', cats, 3);
   check('Бот v7.698: кнопки питання', 'статті з історії локації (лише свої статті); здогадка ШІ + 2 з історії; без здогадки — 3 з історії',
@@ -2476,6 +2476,39 @@ if (src.indexOf('\nfunction _salRowsByName(') >= 0){
   check('Salary v7.699: поділ суми ФОПа', 'пропорційно нарахуванню (9100 : 6650), копійки в останній; нарахування немає → null (питати)',
     [N._salSplitByAccrual(15050, [9100, 6650]), N._salSplitByAccrual(100, [1, 2]), N._salSplitByAccrual(15050, [0, 0])],
     [[8695.56, 6354.44], [33.33, 66.67], null]);
+}
+
+// ── v7.700: стаття лише з історії локації ──
+if (src.indexOf('\nfunction _catLocHist(') >= 0){
+  const LH = new Function(['trim','_catNorm','_catInList','_catLocHist'].map(fn).join('\n') + '\nfunction _invEdrMatch(a,b){ return a===b; }\nreturn _catLocHist;')();
+  const cats = ['РЕМОНТ','КАНЦТОВАРИ','СНІДАНКИ'];
+  const h = {'111':{'Л1':{'РЕМОНТ':2,'КАНЦТОВАРИ':1}, 'Л2':{'СНІДАНКИ':9}}, '222':{'Л1':{'РЕМОНТ':1}}, '333':{'Л1':{'РЕМОНТ':3,'КАНЦТОВАРИ':2}}};
+  check('Бот v7.700: стаття з історії локації', '≥2 у статті своєї локації → вона; 1 раз / інша локація / дві статті ≥2 / мінус сама заявка → без статті',
+    [LH(h,'111','Л1',cats).cat, LH(h,'222','Л1',cats).cat, LH(h,'111','Л3',cats).cat, LH(h,'333','Л1',cats).cat, LH(h,'111','Л1',cats,[{loc:'Л1',cat:'РЕМОНТ'}]).cat, LH(h,'','Л1',cats).cat],
+    ['РЕМОНТ', '', '', '', '', '']);
+  check('Бот v7.700: _catForRow без ШІ', 'немає виклику _invCatLlm / _catDecide / підпису у виборі статті',
+    /_invCatLlm|_catDecide|_invCaptionCategory/.test(fn('_catForRow')), false);
+}
+
+// ── v7.700: перейменовані рядки Salary ──
+if (src.indexOf('\nfunction _salRowsByNameLoc(') >= 0){
+  const RN = new Function(varLine('SAL_ROW_RENAMED') + '\n' + ['_nameFold','_nameFoldTight','_journalNormName','_salRowsByName','_salRenamed','_salRowsByNameLoc'].map(fn).join('\n') + '\nvar _APOSTROPHES = /[’ʼ`]/g;\nreturn {_salRowsByNameLoc,_salRenamed};')();
+  const names = [['h'],['h'],['h'],['Арт'],['МК Чобіток'],['CREATIVE CLUB'],['МК']];
+  check('Salary v7.700: перейменований рядок', 'Тичини «МК» → «МК Чобіток» лише коли «МК» немає; Школа 228 «Модельне агентство» → «CREATIVE CLUB»; інша локація — ні',
+    [RN._salRowsByNameLoc(names.slice(0,6), 'МК', 'Тичини'), RN._salRowsByNameLoc(names, 'МК', 'Тичини'), RN._salRowsByNameLoc(names, 'Модельне агентство', 'Школа 228'), RN._salRowsByNameLoc(names, 'Модельне агентство', 'Тичини')],
+    [[5], [7], [6], []]);
+  const fe = require('fs').readFileSync(__dirname + '/../../reconcile.html', 'utf8');
+  check('Salary v7.700: дзеркало перейменувань у звірці', 'RC_SAL_RENAMED = SAL_ROW_RENAMED',
+    JSON.stringify(new Function('return ' + fe.match(/var RC_SAL_RENAMED=(\{.*?\});/)[1])()), JSON.stringify(new Function(varLine('SAL_ROW_RENAMED') + '\nreturn SAL_ROW_RENAMED;')()));
+}
+
+// ── v7.700: getSalaryData — рік файлу ──
+if (src.indexOf('\nfunction _salaryDataFileYear(') >= 0){
+  const FY = new Function(fn('_salaryDataFileYear') + '\nreturn _salaryDataFileYear;')();
+  check('Salary v7.700: getSalaryData за роком', '2027 → файл 2027; 2026 / порожньо / сміття → базовий 2026',
+    [FY('2027', 2026), FY(2026, 2026), FY('', 2026), FY('abc', 2026), FY(undefined, 2026)], [2027, 2026, 2026, 2026, 2026]);
+  check('Salary v7.700: getSalaryData бере файл через _salaryEntryFor', 'без власного пошуку в реєстрі (той самий шлях, що й запис)',
+    /_salaryEntryFor\(loc, _fy\)/.test(fn('getSalaryData')), true);
 }
 
 // ── v7.694: група вихователя в картці HR ──

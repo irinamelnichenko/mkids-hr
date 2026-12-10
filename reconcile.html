@@ -2542,6 +2542,8 @@ function rcSalBindings(g, loc){
   var key=rcContractorKey(g.edrpou,g.name);
   return ((RC.opex.fopMap&&RC.opex.fopMap[key])||[]).filter(function(b){ return !loc || b.loc===loc; });
 }
+// v7.700: перейменовані рядки Salary (дзеркало SAL_ROW_RENAMED у бекенді)
+var RC_SAL_RENAMED={'Тичини':{'мк':'МК Чобіток'},'Школа 228':{'модельне агентство':'CREATIVE CLUB'}};
 // Одноразовий префіл цілей Salary з мапи ФОП (кілька прив'язок → одразу розбиття).
 function rcSalPrefill(g, loc){
   var sel=_rcSel(g.key);
@@ -2551,6 +2553,7 @@ function rcSalPrefill(g, loc){
   var fold=function(x){ return String(x||'').toLowerCase().replace(/\s+/g,'').replace(/[’ʼ`']/g,"'"); };
   var found=binds.map(function(b){
     var nm=b.activityName||'', h=rows.filter(function(r){ return nm && fold(r.name)===fold(nm); });
+    if(!h.length && nm){ var rn=((RC_SAL_RENAMED[loc]||{})[String(nm).trim().toLowerCase().replace(/\s+/g,' ')])||''; if(rn) h=rows.filter(function(r){ return fold(r.name)===fold(rn); }); }   /* v7.700 перейменовані рядки */
     if(h.length!==1) miss.push(nm||('р.'+b.salaryRowNum)); return h.length===1?h[0]:null;
   });
   sel.salWarn=miss.length?('⚠️ рядок не знайдено: «'+miss.join('», «')+'»'):'';
