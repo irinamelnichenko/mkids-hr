@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.708: ЄДРПОУ+сума і № рахунку в призначенні — вікно від дати рахунку до +60 днів (раніше дати рахунку — не збіг)
 // v7.707: збіг лише за сумою — не ховаємо, підказка «можливо оплачено: дата, отримувач, сума»
 // v7.706: «❓ Стаття витрати»: оплачено = витрата тієї ж локації з тією ж сумою за −1…+14 днів від дати рахунку (ЄДРПОУ / № рахунку в призначенні / отримувач / єдина); отримувач з виписки → контрагент заявки
 // v7.705: «❓ Стаття витрати»: контрагент за ЄДРПОУ (заявки / журнал / виписка), без рахунків до 01.11.2026 і вже оплачених у виписці, «спитано» лише через кнопку
@@ -7146,19 +7147,21 @@ function _catInvNo(inv){
 }
 function _catNameTok(s){ return String(s || '').toLowerCase().replace(/фізична\s+особа\s*[-–]?\s*підприємець|фоп|тов|прат|пп/g, ' ').replace(/[^a-zа-яіїєґ]+/g, ' ').trim().split(' ').filter(function(w){ return w.length >= 4; })[0] || ''; }
 function _catPaidMatch(inv, pays){
+  // v7.708 (Іра): ЄДРПОУ + точна сума або № рахунку в призначенні — від дати рахунку до +60 днів (оплата раніше дати рахунку — не збіг);
+  //   отримувач / лише сума — від −1 до +14 днів, як у v7.706 (лише сума — підказка, не ховаємо)
   if (!(inv.amount > 0)) return null;
   var base = inv.ms || inv.cms; if (!base) return null;
-  var c = (pays || []).filter(function(p){
-    return (!inv.loc || !p.loc || p.loc === inv.loc) && Math.abs(p.amount - inv.amount) < 0.011 && p.ms && p.ms >= base - 86400000 && p.ms <= base + 14 * 86400000;
-  });
-  if (!c.length) return null;
-  if (inv.edr){ var e = c.filter(function(p){ return p.edr === inv.edr; }); if (e.length) return e[0]; if (c.every(function(p){ return p.edr; })) return null; }
+  var amtOk = function(p){ return (!inv.loc || !p.loc || p.loc === inv.loc) && Math.abs(p.amount - inv.amount) < 0.011 && p.ms; };
+  var wide = (pays || []).filter(function(p){ return amtOk(p) && p.ms >= base && p.ms <= base + 60 * 86400000; });
+  var near = (pays || []).filter(function(p){ return amtOk(p) && p.ms >= base - 86400000 && p.ms <= base + 14 * 86400000; });
+  if (inv.edr){ var e = wide.filter(function(p){ return p.edr === inv.edr; }); if (e.length) return e[0]; }
   var no = _catInvNo(inv);
-  if (no){ var n = c.filter(function(p){ return String(p.purpose || '').replace(/\s+/g, ' ').indexOf(no) >= 0; }); if (n.length) return n[0]; }
+  if (no){ var n = wide.filter(function(p){ return String(p.purpose || '').replace(/\s+/g, ' ').indexOf(no) >= 0; }); if (n.length) return n[0]; }
+  if (inv.edr && near.length && near.every(function(p){ return p.edr; })) return null;   // інший ЄДРПОУ — не наш платіж
   var tk = _catNameTok(inv.sup);
-  if (tk){ var s = c.filter(function(p){ return String(p.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s.length) return s[0]; }
+  if (tk){ var s = near.filter(function(p){ return String(p.cp || '').toLowerCase().indexOf(tk) >= 0; }); if (s.length) return s[0]; }
   // v7.707 (Іра): лише сума — НЕ ховаємо, лише підказка «можливо оплачено»
-  return (!inv.edr && c.length === 1) ? {weak:true, p:c[0]} : null;
+  return (!inv.edr && near.length === 1) ? {weak:true, p:near[0]} : null;
 }
 // v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
 var CAT_CFO_SRC = 'чекає CFO', CAT_KITCHEN_SRC = 'кухня — CFO вручну (загальний файл)';
@@ -11602,7 +11605,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.707', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.708', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
