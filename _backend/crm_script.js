@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.703: getCatPending швидше — кеш статей/топу локацій, надіслані питання одним читанням
 // v7.702: КУХНІ («Кухня … (не локація)») — поза «❓ Стаття витрати» і автовнесенням OPEX; бот лише «✅ Рахунок прийнято» у гілці кухні
 // v7.701: «❓ СТАТТЯ ВИТРАТИ» — питання про статтю не йде в Telegram; CFO обирає в reconcile.html (getCatPending / catPendingApply / catPendingAsk / getInvoiceFileData); у групу локації лише «✅ Рахунок прийнято: контрагент, сума»
 // v7.700: БОТ РАХУНКІВ — стаття лише з історії локації (≥ 2 внесення контрагента в одну статтю) або ЗП (мапа ФОП / викладач допів); ШІ, позиції, підпис статтю не ставлять; питання — кнопками без «X чи Y»
@@ -7461,14 +7462,26 @@ function getCatPending(p){
   if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var sh = _invSheet(false); if (!sh) return {ok:true, items:[]};
   var v = sh.getDataRange().getValues(), H = v[0].map(String), items = [], hidx = null, catsBy = {}, topBy = {};
+  // v7.703: швидкодія (було ~24 с): статті локацій і «топ» з історії — з кешу скрипта (6 год / 1 год); надіслані питання — одним читанням
+  var C = null; try { C = CacheService.getScriptCache(); } catch(_c){}
+  var sent = {}; try { var bs = _bankSheet(BANK_MSG_SHEET, BANK_MSG_HEADER); if (bs.getLastRow() > 1) bs.getRange(2, 7, bs.getLastRow() - 1, 1).getValues().forEach(function(q){ sent[String(q[0])] = 1; }); } catch(_s){}
+  var catsOf = function(loc){
+    if (catsBy[loc]) return catsBy[loc];
+    var k = 'catp_cats|' + loc, hit = null; try { hit = C && C.get(k); } catch(_g){}
+    if (hit){ catsBy[loc] = JSON.parse(hit); } else { catsBy[loc] = _invOpexCats(loc); try { if (C && catsBy[loc].length) C.put(k, JSON.stringify(catsBy[loc]), 21600); } catch(_p){} }
+    var kt = 'catp_top|' + loc, ht = null; try { ht = C && C.get(kt); } catch(_g2){}
+    if (ht) topBy[loc] = JSON.parse(ht);
+    else { if (!hidx) hidx = _catHistIndex(_catHistRows()); topBy[loc] = _catLocTop(hidx, loc, catsBy[loc], 3); try { if (C) C.put(kt, JSON.stringify(topBy[loc]), 3600); } catch(_p2){} }
+    return catsBy[loc];
+  };
   for (var r = 1; r < v.length; r++){
     var o = {}; for (var c = 0; c < H.length; c++) o[H[c]] = v[r][c] instanceof Date ? formatDate(v[r][c]) : String(v[r][c] == null ? '' : v[r][c]);
     if (!o['invoice_id'] || !_catPendingRow(o)) continue;   // v7.702: кухні відсіює _catPendingRow
     var loc = o['локація'].trim();
-    if (!catsBy[loc]){ catsBy[loc] = _invOpexCats(loc); if (!hidx) hidx = _catHistIndex(_catHistRows()); topBy[loc] = _catLocTop(hidx, loc, catsBy[loc], 3); }
+    catsOf(loc);
     items.push({id:o['invoice_id'], loc:loc, created:o['created_at'], supplier:o['постачальник'], edrpou:o['ЄДРПОУ'], no:o['№ рахунку'], date:String(o['дата рахунку'] || '').slice(0, 10),
       amount:Number(String(o['сума']).replace(/\s/g, '').replace(',', '.')) || 0, caption:o['підпис'], items:o['позиції'], from:o['від кого'], status:o['статус'],
-      asked:!!String(o['стаття_питання'] || '').trim() || _bankSentKey('catq:' + o['invoice_id']), hasFile:!!o['file_id'], fileName:o['file_name'] || ''});
+      asked:!!String(o['стаття_питання'] || '').trim() || !!sent['catq:' + o['invoice_id']], hasFile:!!o['file_id'], fileName:o['file_name'] || ''});
   }
   return {ok:true, count:items.length, items:items, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
 }
@@ -11483,7 +11496,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.702', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.703', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

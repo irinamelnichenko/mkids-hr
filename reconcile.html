@@ -576,7 +576,7 @@ select,input{font-family:inherit}
   <div id="errBox" class="err hidden"></div>
 
   <div id="content" class="hidden">
-    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div><div id="opxAutoSw" style="margin-bottom:10px;display:none"></div><div id="catPend" style="display:none"></div><div id="opxPend" style="display:none"></div>
+    <div id="rcAutoSw" style="margin-bottom:10px"></div><div id="rcPend"></div><div id="catPend" style="display:none"></div><div id="opxAutoSw" style="margin-bottom:10px;display:none"></div><div id="opxPend" style="display:none"></div>
     <div id="rcBanner"></div>
     <div id="rcSummary" class="fc-chips"></div>
     <div class="inv-card">
@@ -2973,17 +2973,22 @@ var RCP = {busy:false, data:null, err:'', refreshing:false, open:false};
 var RCP_FLOOR = '2026-12-07';   // v7.662
 function _rcpUid(){ return encodeURIComponent((S.user && S.user.id) || ''); }
 async function rcPendLoad(){
-  if (!RCP.data) { RCP.busy = true; rcPendRender(); }
+  // v7.703: getRcPending рахує пропозиції 15–30 с — показуємо останній список з кешу вкладки одразу, свіжий підміняє його
+  if (!RCP.data){ try { var _c = JSON.parse(sessionStorage.getItem('rc_pend_data') || 'null'); if (_c && _c.j && Date.now() - _c.at < 6 * 3600e3){ RCP.data = _c.j; RCP.cachedAt = _c.at; } } catch(_cs){} }
+  RCP.t0 = Date.now(); RCP.loading = true;
+  if (!RCP.data) { RCP.busy = true; rcPendRender(); var _tk = setInterval(function(){ if (!RCP.busy) return clearInterval(_tk); rcPendRender(); }, 1000); }
+  else rcPendRender();
   try {
     var r = await fetch(CFG.SCRIPT_URL + '?action=getRcPending&actorId=' + _rcpUid(), {redirect:'follow'});
     var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка');
     // v7.662: 01–06.12 Інна внесла вручну — список з 07.12 (сервер v7.662 фільтрує сам; тут — те саме для старішого бекенда)
     var fl = String(j.from || '') > RCP_FLOOR ? String(j.from) : RCP_FLOOR, iso = function(d){ var m = String(d || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
     ['pending', 'network', 'skipped'].forEach(function(k){ j[k] = (j[k] || []).filter(function(x){ return iso(x.date) >= fl; }); }); j.from = fl;
-    RCP.data = j; RCP.err = '';
+    RCP.data = j; RCP.err = ''; RCP.cachedAt = 0;
+    try { sessionStorage.setItem('rc_pend_data', JSON.stringify({at:Date.now(), j:j})); } catch(_ss){}
     try { sessionStorage.setItem('rc_pend_cnt', JSON.stringify({n:j.pending.length, at:Date.now()})); window.mkidsRcBadge && window.mkidsRcBadge(j.pending.length); } catch(_s){}
   } catch(e){ RCP.err = String(e && e.message || e); }
-  RCP.busy = false; rcPendRender();
+  RCP.busy = false; RCP.loading = false; rcPendRender();
 }
 function _rcpDT(ms){ if (!ms) return '—'; var d = new Date(ms), p = function(n){ return n < 10 ? '0' + n : '' + n; }; return p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
 // v7.660: рядок списку — підпис рахунку, пропозиція системи й швидке внесення просто тут (дитина з пошуком по локації / розбиття / стаття)
@@ -3073,12 +3078,14 @@ function _rcpDatalists(){
   return locs.map(function(l){ var r = RCP.roster[l];
     return '<datalist id="' + _rcpLocId(l) + '">' + (r ? r.roster.map(function(c){ return '<option value="' + escapeHtml(_rcpChildLabel(c)) + '">'; }).join('') : '') + '</datalist>'; }).join('');
 }
-function rcPendRender(){
+// v7.703: помилка рендера не лишає «завантаження…» назавжди — показуємо її
+function rcPendRender(){ try { _rcPendRender0(); } catch(e){ var el = document.getElementById('rcPend'); if (el){ el.style.display = ''; el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести: ' + escapeHtml(String(e && e.message || e)) + '</div>'; } try { console.error(e); } catch(_c){} } }
+function _rcPendRender0(){
   var el = document.getElementById('rcPend'); if (!el) return;
   if (RC.mode !== 'income' || String((S.user && S.user.role) || '').toLowerCase() !== 'cfo'){ el.style.display = 'none'; return; }
   el.style.display = '';
   try { _rcpSelCounts(); } catch(_c){}
-  if (RCP.busy && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Залишилось рознести — завантаження…</div>'; return; }
+  if (RCP.busy && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Залишилось рознести — завантаження… ' + Math.round((Date.now() - (RCP.t0 || Date.now())) / 1000) + ' с (сервер рахує пропозиції, зазвичай 15–30 с)</div>'; return; }
   if (RCP.err && !RCP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести: ' + escapeHtml(RCP.err) + ' <button class="btn btn-secondary btn-xs" onclick="rcPendLoad()">ще раз</button></div>'; return; }
   var d = RCP.data || {pending:[], network:[], skipped:[]}, loc = _rcpSelLoc(), from = String(d.from || '').split('-').reverse().join('.');
   var f = function(a){ return loc ? a.filter(function(x){ return x.loc === loc; }) : a; };
@@ -3086,7 +3093,7 @@ function rcPendRender(){
   var h = '<details id="rcPendBox" class="inv-card" style="margin-bottom:14px;border:1px solid #cfe3fb"' + (RCP.open ? ' open' : '') + ' ontoggle="RCP.open=this.open">'
     + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
     + '<b style="font-size:15px">📌 Залишилось рознести' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + pend.length + (pend.length ? ' · ' + fmtUah(_rcpSum(pend)) + ' ₴' : '') + '</b>'
-    + '<span style="color:var(--gray);font-size:12px">з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (calc ? ' · пропозиції рахуються для ' + calc : '') + '</span>'
+    + '<span style="color:var(--gray);font-size:12px">з ' + escapeHtml(from) + ' · оновлено ' + _rcpDT(d.updated) + (calc ? ' · пропозиції рахуються для ' + calc : '') + (RCP.loading && RCP.cachedAt ? ' · ⏳ показано збережений список, оновлюю…' : '') + '</span>'
     + (RCP.dry ? '<span style="background:#fff3cd;padding:1px 6px;border-radius:6px;font-size:12px">🧪 сухий режим — без запису</span>' : '') + '</summary>'
     + '<div style="margin-top:10px">' + _rcpDatalists()
     + '<div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">'
@@ -3184,14 +3191,16 @@ async function rcPendRefresh(){
 //   Список — списання рахунків локацій, ще не внесені в OPEX. План сервера: 🟢 — однозначно (як попередні внесення / заявка), інакше — причина
 //   й пропозиція статті. «Внести» — opexAddExpenses (дедуп за референсом, закриті місяці), «Пропустити» — з причиною (можна повернути).
 /* ═══ v7.701: «❓ Стаття витрати» — заявки без статті (бот більше не питає в Telegram); CFO обирає тут ═══ */
-var CATP = {busy:false, data:null, err:'', open:true, res:{}, all:{}};
+var CATP = {busy:false, data:null, err:'', open:false, res:{}, all:{}};
 async function catPendLoad(){
-  if (!CATP.data){ CATP.busy = true; catPendRender(); }
+  CATP.t0 = Date.now();
+  if (!CATP.data){ CATP.busy = true; catPendRender(); var _tk = setInterval(function(){ if (!CATP.busy) return clearInterval(_tk); catPendRender(); }, 1000); }
   try { var r = await fetch(CFG.SCRIPT_URL + '?action=getCatPending&actorId=' + _rcpUid(), {redirect:'follow'}), j = await r.json();
     if (!j.ok) throw new Error(j.error || 'помилка'); CATP.data = j; CATP.err = ''; }
   catch(e){ CATP.err = String(e && e.message || e); }
   CATP.busy = false; catPendRender();
 }
+function _catpWord(n){ var a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? 'рахунок' : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? 'рахунки' : 'рахунків'; }
 function _catpQ(x){ return escapeHtml(String(x)).replace(/'/g, "\\'"); }
 function _catpRow(x){
   var d = CATP.data || {}, cats = (d.cats || {})[x.loc] || [], top = ((d.top || {})[x.loc] || []).slice(0, 3), res = CATP.res[x.id] || {}, id = _catpQ(x.id);
@@ -3210,13 +3219,15 @@ function _catpRow(x){
     + '<td style="padding:6px 4px;vertical-align:top"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + btns + all + ask + '</div>'
     + (res.msg ? '<div style="font-size:12px;margin-top:3px;color:' + (res.bad ? 'var(--red2)' : '#1b7a3a') + '">' + escapeHtml(res.msg) + '</div>' : '') + '</td></tr>';
 }
-function catPendRender(){
+// v7.703: помилка рендера не лишає «завантаження…» назавжди — показуємо її
+function catPendRender(){ try { _catPendRender0(); } catch(e){ var el = document.getElementById('catPend'); if (el){ el.style.display = ''; el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Стаття витрати: ' + escapeHtml(String(e && e.message || e)) + '</div>'; } try { console.error(e); } catch(_c){} } }
+function _catPendRender0(){
   var el = document.getElementById('catPend'); if (!el) return;
-  var show = RC.mode === 'expenses' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo';
+  var show = String((S.user && S.user.role) || '').toLowerCase() === 'cfo';   // v7.703: одразу при відкритті, без виписки й незалежно від вкладки
   if (!show){ el.style.display = 'none'; return; }
   el.style.display = '';
   if (!CATP.data && !CATP.busy && !CATP.err){ catPendLoad(); return; }
-  if (CATP.busy && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Стаття витрати — завантаження…</div>'; return; }
+  if (CATP.busy && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ ❓ Стаття витрати — завантаження… ' + Math.round((Date.now() - (CATP.t0 || Date.now())) / 1000) + ' с</div>'; return; }
   if (CATP.err && !CATP.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Стаття витрати: ' + escapeHtml(CATP.err) + ' <button class="btn btn-secondary btn-xs" onclick="CATP.err=\'\';catPendLoad()">ще раз</button></div>'; return; }
   var loc = _rcpSelLoc(), items = (CATP.data.items || []).filter(function(x){ return !loc || x.loc === loc; });
   var by = {}; items.forEach(function(x){ (by[x.loc] = by[x.loc] || []).push(x); });
@@ -3227,7 +3238,7 @@ function catPendRender(){
       + by[l].map(_catpRow).join('') + '</table></div>';
   }).join('');
   el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #c9d8f3"' + (CATP.open ? ' open' : '') + ' ontoggle="CATP.open=this.open">'
-    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">❓ Стаття витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + items.length + (items.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</b>'
+    + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">❓ Стаття витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ' — ' + items.length + ' ' + _catpWord(items.length) + (items.length ? ' · ' + fmtUah(sum) + ' ₴' : '') + '</b>'
     + '<span style="color:var(--gray);font-size:12px">рахунки без статті — бот не питає директора, поки не натиснете «❓ Спитати директора»</span>'
     + '<button class="btn btn-secondary btn-xs" onclick="event.preventDefault();catPendLoad()">🔄</button></summary>'
     + (items.length ? body : '<div class="inv-empty">✅ Усім рахункам статтю призначено.</div>') + '</details>';
@@ -3767,8 +3778,9 @@ async function rcApply(){
   try { opxAutoStatusLoad(); } catch(_os){}   // v7.671 перемикач автовнесення витрат
   try { rcAutoStatusLoad(); } catch(_as){}   // v7.661 перемикач автовнесення (CFO id 1)
   if (_rl === 'cfo'){   // v7.656: «Залишилось рознести» (сервер віддає лише CFO)
-    var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); opxPendRender(); } catch(_e){} });   // v7.657 фільтр за локацією
+    var _lsel = document.getElementById('rcBankLoc'); if (_lsel) _lsel.addEventListener('change', function(){ try { rcPendRender(); } catch(_e){} try { catPendRender(); } catch(_c){} try { opxPendRender(); } catch(_o){} });   // v7.657 фільтр за локацією
     rcPendRender();
+    try { catPendRender(); } catch(_cp){}   // v7.703: «❓ Стаття витрати» одразу, паралельно з «Залишилось рознести»
     rcPendLoad().then(function(){ if (location.hash === '#pending'){ RCP.open = true; rcPendRender(); var c = document.getElementById('rcPend'); if (c) c.scrollIntoView({behavior:'smooth'}); } });
   }
 })();
