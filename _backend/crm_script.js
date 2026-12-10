@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.698: БОТ РАХУНКІВ — ЗП викладачів допів без питання: ЄДРПОУ у «Salary_ФОП_Мапа» / ПІБ викладача (каталоги допів і предметників, HR-посада викладача) / ФОП з «інформаційно-консультаційних послуг», «послуг з <гурток>», «додаткових занять», «освітніх послуг» → «ЗП (Salary)»; кнопки питання — ЗП + статті з історії локації; salaryFopMapRepair — номери рядків мапи за назвою заняття (рядки Salary зсунулись)
 // v7.697: КВОТА — кеш запуску (_xm) для автовнесення й боржників; автовнесення без уже внесених і старших 7 днів; бюджети: черга локації раз на прогін; запасний тік черги — лише колонка статусу; примітки — місяці файлу разом; дашборд — збірка на запит теж свіжа, вдень без перебудови відсутніх; лічильники тригерів одним записом
 // v7.696: tgInvoiceCbTest — тестова кнопка в групу «Банк» (send/check/clean), перевірка, що натискання доходять до бота
 // v7.695: «Онлайн» (школи) — реєстр CONFIG «Онлайн_навчання» + журнал; у місяці онлайну до сплати = онлайн-сума (+ залишок у бюджеті понад договір) для «Боржників», рахунків і ліміту автовнесення; Payment/договір без змін; onlineCandidates (CFO). Бот рахунків: кнопки статті (inline), «Зарплата» → ЗП (Salary), «Не рахунок»; сума-дата (30,11) не приймається — «Яка сума?» з кнопкою; розбір «Разом:\r\n 4 860,0»; tgInvoiceAllowCallbacks
@@ -7049,6 +7050,56 @@ function _catDecide(rule, hist, llm, capCat){
   var why = llm && llm.error ? ' (' + llm.error + ')' : '';
   return capCat ? {cat:capCat, src:'підпис' + why, conf:0} : {cat:'', src:'без статті' + why, conf:0};
 }
+// ── v7.698: ЗП викладачів допів — без питання (чисті, тест) ──
+// idx: {edrpou:{цифри: 'Назва · локація'}, names:{'прізвище|і': 'звідки'}, acts:{основа5: 'Заняття'}} — з _catSalaryIndex().
+var CAT_SAL_TEACH_POS_RE = /виклад|вчител|педагог|тренер|англ|іспан|польськ|француз|німецьк|музик|вокал|фітнес|спорт|футбол|логопед|психолог|хореограф|танц|арт|лего|айкідо|карате|гончар|робот|інформат|театр|шах|методист|тьютор/i;
+var CAT_SAL_TEXT_RE = /інформаційно[\s\-–—]*консультаційн|додатков\S*\s+занят|освітн\S*\s+послуг|послуг\S*\s+(?:у\s+сфері\s+)?освіт|проведенн\S*\s+(?:занят|гурт|урок)|занят\S*\s+з\s+[а-яіїєґ]{4}/i;
+function _catFold(s){ return String(s == null ? '' : s).toLowerCase().replace(/i/g, 'і').replace(/[’ʼ`']/g, '').replace(/ё/g, 'е'); }
+function _catIsFop(supplier, edrpou){
+  var e = String(edrpou || '').replace(/\D/g, '');
+  return e.length === 10 || /(^|[^а-яіїєґ])(фоп|фізичн\S*\s+особ|підприєм)/.test(_catFold(supplier));
+}
+// ПІБ → ключі: 'p:' — пара повних слів (без порядку), 'i:' — прізвище|ініціал. both — ще й зворотний порядок (каталоги: «Єгор Падалка»).
+// Контрагент — лише прямий порядок (прізвище першим), інакше «Марина П…» збігалась із будь-якою Мариною.
+function _catNameKeys(s, both){
+  var t = _catFold(s).replace(/\([^)]*\)/g, ' ').replace(/фізичн\S*\s+особ\S*|приватн\S*|підприєм\S*|(^|[^а-яіїєґ])фоп(?=[^а-яіїєґ]|$)|одержувач|назва|товариств\S*|обмежен\S*|відповідальн\S*/g, ' ')
+    .replace(/[^а-яіїєґ\s.\-]/g, ' ');
+  var w = t.split(/[\s.]+/).filter(function(x){ return x && !/^[а-яіїєґ]{3,}(івна|ївна|овна|евна|ович|йович|евич|ійович)$/.test(x); });
+  var full = w.filter(function(x){ return x.length >= 3; }), ini = w.filter(function(x){ return x.length === 1; }), out = [];
+  if (full.length >= 2) out.push('p:' + [full[0], full[1]].sort().join('|'));
+  if (full.length >= 1 && ini.length) out.push('i:' + full[0] + '|' + ini[0]);
+  if (full.length >= 2){ out.push('i:' + full[0] + '|' + full[1].charAt(0)); if (both) out.push('i:' + full[1] + '|' + full[0].charAt(0)); }
+  return out;
+}
+function _catActStems(name){ return _catFold(name).split(/[^а-яіїєґa-z]+/).filter(function(x){ return x.length >= 4; }).map(function(x){ return x.slice(0, 5); }); }
+// → {cat:'ЗП (Salary)', src, conf:1} або null. res: {edrpou, supplier, caption, items}.
+function _catSalaryPick(idx, res){
+  if (!idx) return null;
+  var e = String(res.edrpou || '').replace(/\D/g, '');
+  if (e && idx.edrpou && idx.edrpou[e]) return {cat:INV_CAT_SALARY, src:'ЗП: Salary_ФОП_Мапа (' + idx.edrpou[e] + ')', conf:1};
+  if (!_catIsFop(res.supplier, e)) return null;
+  var keys = _catNameKeys(res.supplier);
+  for (var i = 0; i < keys.length; i++) if (idx.names && idx.names[keys[i]]) return {cat:INV_CAT_SALARY, src:'ЗП: викладач (' + idx.names[keys[i]] + ')', conf:1};
+  var t = _catFold([res.caption].concat(res.items || []).join(' · '));
+  var m = t.match(CAT_SAL_TEXT_RE); if (m) return {cat:INV_CAT_SALARY, src:'ЗП: ФОП, «' + m[0] + '»', conf:1};
+  var re = /послуг\S*\s+з\s+([а-яіїєґ]{4,})/g, x;
+  while ((x = re.exec(t))) { var st = x[1].slice(0, 5); if (idx.acts && idx.acts[st]) return {cat:INV_CAT_SALARY, src:'ЗП: ФОП, послуги з «' + idx.acts[st] + '»', conf:1}; }
+  return null;
+}
+// Статті з історії локації (OPEX_Витрати_Лог) — для кнопок питання: найчастіші n, лише зі списку статей локації.
+function _catLocTop(hidx, loc, cats, n){
+  var cnt = {};
+  Object.keys(hidx || {}).forEach(function(e){ var l = hidx[e][loc]; if (l) Object.keys(l).forEach(function(c){ var m = _catInList(c, cats); if (m) cnt[m] = (cnt[m] || 0) + l[c]; }); });
+  return Object.keys(cnt).sort(function(a, b){ return cnt[b] - cnt[a]; }).slice(0, n || 3);
+}
+// Кнопки: здогадка ШІ (1) + статті з історії локації (до 3 усього, з історії — не менше 2, якщо є).
+function _catKbTop(ask, locTop){
+  var out = [], add = function(c){ if (c && out.map(_catNorm).indexOf(_catNorm(c)) < 0) out.push(c); };
+  var hist = (locTop || []).filter(function(c){ return _catNorm(c) !== _catNorm((ask || [])[0]); });
+  add((ask || [])[0]); hist.slice(0, Math.max(2, 3 - out.length)).forEach(add);
+  (ask || []).slice(1).forEach(function(c){ if (out.length < 3) add(c); });
+  return out.slice(0, 3);
+}
 function _catQuestionText(id, supplier, amount, items, opts){
   var what = (items || []).length ? items.slice(0, 3).join(', ') : (supplier || 'рахунок');
   return '❓ Заявка #' + id + (supplier ? ' · ' + _htmlEsc(supplier) : '') + (amount ? ' · ' + _bankMoney(amount) + ' ₴' : '') + '\n' +
@@ -7132,7 +7183,7 @@ function _invSmartCategory(sh, rowNum, opts){
     var asked = '';
     if (d.ask && d.ask.length && !_bankSentKey('catq:' + res.id)){
       var q = _bankSend(res.loc, _catQuestionText(res.id, res.supplier, res.amount, d.items || res.items, d.ask), 'catQ', {id:res.id, opts:d.ask}, 'catq:' + res.id,
-                        {reply_markup:_catKeyboard(res.id, d.ask, _invOpexCats(res.loc), false)});   // v7.695: кнопки
+                        {reply_markup:_catKeyboard(res.id, _catKbTop(d.ask, res.locTop), _invOpexCats(res.loc), false)});   // v7.695: кнопки; v7.698: + статті з історії локації
       if (q && q.ok) asked = String(q.result.message_id);
     }
     if (d.ask && !asked){ d.cat = d.capCat || ''; d.src = 'ШІ: низька впевненість ' + d.conf + ', ' + (d.cat ? 'лишаю з підпису' : 'без статті') + ' (група «Банк» не ввімкнена) · ' + d.ask.join(' / '); }
@@ -7156,9 +7207,13 @@ function _catForRow(row, H, opts, write){
   if (/^розбивка:/.test(before)){ res.skipped = 'розбивка'; return res; }
   if (!opts.dryRun && st === INV_ST.PAID){ res.skipped = 'оплачено'; return res; }
   if (!opts.dryRun && /^(CFO|відповідь)/.test(src0)){ res.skipped = 'стаття від людини'; return res; }
+  // v7.698: ЗП викладача допів (мапа ФОП / ПІБ викладача / «інформаційно-консультаційних послуг», «послуг з <гурток>») — без питання
+  var sidx = opts.salIdx || _catSalaryIndex(), sp = _catSalaryPick(sidx, res);
+  if (sp && /Salary_ФОП_Мапа|викладач/.test(sp.src)) return _catSalaryDone(res, sp, opts, write);
   var cats = _invOpexCats(loc); if (!cats.length){ res.skipped = 'немає статей OPEX'; return res; }
   var rule = _catRulePick(opts.rules || _catRules(), res.edrpou, loc, res.items, cats);
-  var hist = _catHistPick(opts.hist || _catHistIndex(_catHistRows()), res.edrpou, loc, cats, opts.minus);
+  if (sp && !(rule && rule.cat)) return _catSalaryDone(res, sp, opts, write);   // за текстом — якщо немає явного правила постачальника
+  var hidx = opts.hist || _catHistIndex(_catHistRows()), hist = _catHistPick(hidx, res.edrpou, loc, cats, opts.minus);
   // v7.545: мапа OPEX_Контрагенти — одна стаття на постачальника; для «мішаного» (< 80% в одній статті, Епіцентр) не діє — вирішують позиції (ШІ)
   if (rule && /контрагенти/.test(rule.src) && hist && hist.n >= CAT_HIST_MIN_N && hist.share < CAT_HIST_SHARE){ res.ruleIgnored = rule.cat; rule = null; }
   var llm = null;
@@ -7171,12 +7226,44 @@ function _catForRow(row, H, opts, write){
     }
   }
   var d = _catDecide(rule, hist, llm, _invCaptionCategory(res.caption, cats, _invLocList()));
+  if (llm && llm.ok && d.items && d.items.length && !(rule && rule.cat) && !(hist && hist.cat)){   // v7.698: позиції від ШІ («…консультаційних послуг з робототехніки») — ще раз правило ЗП
+    var sp2 = _catSalaryPick(sidx, {edrpou:res.edrpou, supplier:res.supplier, caption:res.caption, items:d.items});
+    if (sp2){ res.items = d.items; return _catSalaryDone(res, sp2, opts, write); }
+  }
+  res.locTop = _catLocTop(hidx, loc, cats, 3);   // v7.698: для кнопок питання
   res.after = d.cat; res.src = d.src; res.conf = d.conf; res.ask = d.ask || null; res.guess = d.guess || '';
   if (d.items && d.items.length) res.items = d.items;
   if (hist) res.hist = {share:hist.share, n:hist.n, top:hist.top};
   if (llm) res.llm = llm.ok ? {cat:llm.cat, alt:llm.alt, conf:llm.conf, ms:llm.ms} : {error:llm.error};
   if (!opts.dryRun && write) write(d, res);
   return res;
+}
+// v7.698: заявка → ЗП (Salary) без питання і без «навчання» правил OPEX.
+function _catSalaryDone(res, sp, opts, write){
+  res.after = INV_CAT_SALARY; res.src = sp.src; res.conf = 1; res.ask = null; res.salary = true;
+  if (!opts.dryRun && write) write({cat:INV_CAT_SALARY, src:sp.src, conf:1}, res);
+  return res;
+}
+// v7.698: довідник «хто викладач» для правила ЗП — один раз на запуск (_xm). Мапа ФОП→Salary, каталоги допів і предметників, HR (посада викладача).
+var _CAT_SAL_IDX = null;   // на один запуск скрипта
+function _catSalaryIndex(){
+  if (_CAT_SAL_IDX) return _CAT_SAL_IDX;
+  var C = null; try { C = CacheService.getScriptCache(); var hit = C.get('catSalIdx1'); if (hit) return (_CAT_SAL_IDX = JSON.parse(hit)); } catch(_c){}   // година кешу — менше читань у тіку черги
+  _CAT_SAL_IDX = (function(){
+    var idx = {edrpou:{}, names:{}, acts:{}}, addName = function(n, from, both){ _catNameKeys(n, both).forEach(function(k){ if (!idx.names[k]) idx.names[k] = from; }); };
+    var addAct = function(n){ _catActStems(n).forEach(function(st){ if (!idx.acts[st]) idx.acts[st] = String(n).trim(); }); };
+    try { (getSalaryFopMap({}).items || []).forEach(function(r){
+      var e = String(r.edrpou || '').replace(/\D/g, ''); if (e.length >= 8) idx.edrpou[e] = idx.edrpou[e] || (r.name + ' · ' + r.loc);
+      addName(r.name, 'мапа ФОП · ' + r.loc); if (r.activityName) addAct(r.activityName); }); } catch(_m){}
+    try { (getActivitiesCatalog('').items || []).forEach(function(a){ addAct(a.name); if (a.teacher) addName(a.teacher, 'каталог допів · ' + a.loc + ' · ' + a.name, true); }); } catch(_a){}
+    try { (getPredmetnyCatalog('').items || []).forEach(function(a){ addAct(a.subject); if (a.teacher) addName(a.teacher, 'предметники · ' + a.loc + ' · ' + a.subject, true); }); } catch(_p){}
+    try { var sh = _getHrSheet(), n = sh.getLastRow() - 1;
+      if (n > 0) sh.getRange(2, 1, n, 8).getValues().forEach(function(r){
+        var pos = String(r[7] || ''); if (r[4] && CAT_SAL_TEACH_POS_RE.test(pos) && !/вихов|помічн|директор|тімлід/i.test(pos)) addName(String(r[4]) + ' ' + String(r[5] || ''), 'HR · ' + String(r[2] || '') + ' · ' + pos); }); } catch(_h){}
+    return idx;
+  })();
+  try { if (C) C.put('catSalIdx1', JSON.stringify(_CAT_SAL_IDX), 3600); } catch(_p){}
+  return _CAT_SAL_IDX;
 }
 // Тік черги: заявки, яким підпис (локація) прийшов уже після розпізнавання файлу, — «стаття_джерело» = «чекає».
 function _catPendingSweep(deadline){
@@ -11312,7 +11399,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.697', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.698', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11782,6 +11869,7 @@ function doPost(e) {
     else if (body.action === 'opexSetBudget')             result = opexSetBudget(body || {});        // v7.342 правка бюджету OPEX (лише CFO, dryRun за замовч.)
     else if (body.action === 'opexAddExpenses')           result = opexAddExpenses(body || {});      // v7.84 запис витрат у OPEX (dryRun за замовч.)
     else if (body.action === 'saveSalaryFopBinding')      result = saveSalaryFopBinding(body || {});  // v7.85+ upsert зв'язку ФОП→Salary-рядок
+    else if (body.action === 'salaryFopMapRepair')        result = salaryFopMapRepair(body || {});   // v7.698 номери рядків мапи ФОП за назвою заняття
     else if (body.action === 'salaryAddExtrasPayments')   result = salaryAddExtrasPayments(body || {}); // v7.85+ запис платежу ФОПу у ФАКТ Salary-рядка (dryRun за замовч.)
     else if (body.action === 'savePredMerge')             result = savePredMerge(body || {});
     else if (body.action === 'deletePredMerge')           result = deletePredMerge(body || {});
@@ -24738,6 +24826,35 @@ function saveSalaryFopBinding(body){
     return {ok: true, created: true, key: key, salaryRowNum: salRow};
   } catch(e){ return {ok: false, error: String(e && e.message || e)}; }
   finally { try { lock.releaseLock(); } catch(_){} }
+}
+
+// v7.698: POST salaryFopMapRepair {actorId, dryRun=true, loc?} — номер рядка зв'язку ФОП→Salary за назвою заняття (activityName).
+// Рядки Salary зсуваються (вставили рядок вище) — мапа показувала чужий рядок (Лісовик: 62 «Логопед груповий» замість 64 «Майнкрафт»).
+// Пишемо лише кол. D мапи; Salary не чіпаємо. Неоднозначні / ненайдені — у звіт. Борщагівка (закрита) і без activityName — пропуск.
+function salaryFopMapRepair(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var dry = body.dryRun !== false, only = trim(body.loc || '');
+  var sh = _opexEnsureCfgSheet(SALARY_FOP_MAP_SHEET, SALARY_FOP_MAP_HEADER, false); if (!sh) return {ok:true, items:[]};
+  var v = sh.getDataRange().getValues(), files = {}, out = [], fixed = 0;
+  var names = function(loc){
+    if (files[loc]) return files[loc];
+    var op = _salaryOpenSheet(loc); if (!op.ok) return (files[loc] = {error:op.error});
+    var n = Math.max(op.sheet.getLastRow(), 4);
+    return (files[loc] = {file:op.ss.getName(), sheet:op.sheet.getName(), col:op.sheet.getRange(1, 1, n, 1).getValues().map(function(r){ return _nameFold(r[0]); })});
+  };
+  for (var i = 1; i < v.length; i++){
+    var loc = trim(v[i][2]), row = Number(v[i][3]) || 0, act = trim(v[i][4]);
+    if (!loc || !act || (only && loc !== only) || /Борщагівка/.test(loc)) continue;
+    var f = names(loc); if (f.error){ out.push({map:i + 1, loc:loc, name:trim(v[i][1]), act:act, row:row, error:f.error}); continue; }
+    var want = _nameFold(act); if (f.col[row - 1] === want) continue;
+    var hits = []; f.col.forEach(function(x, k){ if (k >= 3 && x === want) hits.push(k + 1); });
+    var rec = {map:i + 1, loc:loc, name:trim(v[i][1]), act:act, row:row, rowNow:f.col[row - 1] || '', file:f.file, sheet:f.sheet};
+    if (hits.length !== 1){ rec.error = hits.length ? 'кілька рядків «' + act + '»: ' + hits.join(', ') : 'рядка «' + act + '» немає'; out.push(rec); continue; }
+    rec.fix = hits[0]; out.push(rec);
+    if (!dry){ sh.getRange(i + 1, 4).setValue(hits[0]); fixed++; }
+  }
+  return {ok:true, dryRun:dry, fixed:fixed, toFix:out.filter(function(x){ return x.fix; }).length, problems:out.filter(function(x){ return x.error; }).length, items:out};
 }
 
 // READ: рядки Salary секції extras для випадайки → {row, name, months:[{month, fact}]}.

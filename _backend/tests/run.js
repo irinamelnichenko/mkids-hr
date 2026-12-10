@@ -2431,6 +2431,34 @@ if (src.indexOf('\nfunction _catKeyboard(') >= 0){
     B._invPickAmount('АКТ № 18 від 30.11.2026 \r\n Ціна \r\n Сума\r\n 4 860,0 \r\n Разом: \r\n\t4 860,0\r\n').amount, 4860);
 }
 
+// ── v7.698: ЗП викладачів допів без питання; кнопки з історії локації ──
+if (src.indexOf('\nfunction _catSalaryPick(') >= 0){
+  const Z = new Function(['INV_CAT_SALARY','CAT_SAL_TEACH_POS_RE','CAT_SAL_TEXT_RE'].map(varLine).join('\n') + '\n' +
+    ['trim','_catNorm','_catFold','_catIsFop','_catNameKeys','_catActStems','_catSalaryPick','_catLocTop','_catKbTop'].map(fn).join('\n') +
+    '\nfunction _catInList(c, cats){ for (var i = 0; i < cats.length; i++) if (_catNorm(cats[i]) === _catNorm(c)) return cats[i]; return \'\'; }' +
+    '\nreturn {_catSalaryPick,_catNameKeys,_catActStems,_catLocTop,_catKbTop};')();
+  const idx = {edrpou:{'1111111111':'ТЕСТОВИЙ А.Б. ФОП · Локація1'}, names:{}, acts:{}};
+  Z._catNameKeys('Петренко Остап', true).forEach(k => idx.names[k] = 'каталог допів');
+  Z._catNameKeys('Марина Шевчук', true).forEach(k => idx.names[k] = 'каталог допів');
+  ['Робототехніка','Майнкрафт','Шахи'].forEach(a => Z._catActStems(a).forEach(st => idx.acts[st] = a));
+  const pick = (r) => { const x = Z._catSalaryPick(idx, r); return x ? x.src.replace(/\s*\(.*$/, '').replace(/,.*$/, '') : '—'; };
+  check('Бот v7.698: ЗП без питання', 'ЄДРПОУ з мапи; викладач з каталогу (ініціали теж); ФОП з «інформаційно-консультаційних послуг» / «послуг з робототехніки»; ТОВ і чужі ПІБ — ні',
+    [pick({edrpou:'1111111111', supplier:'ФОП ТЕСТОВИЙ АНДРІЙ БОРИСОВИЧ'}),
+     pick({edrpou:'2222222222', supplier:'ФОП Петренко О. В.'}),
+     pick({edrpou:'2222222222', supplier:'ФОП Шевчук Марина Іванівна'}),
+     pick({edrpou:'3333333333', supplier:'ФОП Іваненко Марина Петрівна', items:['Папір А4']}),
+     pick({edrpou:'3333333333', supplier:'ФОП Іваненко Ольга', items:['Надання інформаційно-консультаційних послуг з творчих занять']}),
+     pick({edrpou:'3333333333', supplier:'ФОП Іваненко Ольга', items:['Послуги з робототехніки']}),
+     pick({edrpou:'44444444', supplier:'ТОВ «Тест»', items:['Інформаційно-консультаційні послуги']}),
+     pick({edrpou:'3333333333', supplier:'ФОП Іваненко Ольга', items:['Послуги з ремонту']})],
+    ['ЗП: Salary_ФОП_Мапа', 'ЗП: викладач', 'ЗП: викладач', '—', 'ЗП: ФОП', 'ЗП: ФОП', '—', '—']);
+  const hidx = {'1':{'Л1':{'РЕМОНТ':5,'КАНЦТОВАРИ':3}}, '2':{'Л1':{'ХОЗ.ТОВАРИ':4,'Чужа стаття':9}, 'Л2':{'ІГРАШКИ':20}}};
+  const cats = ['РЕМОНТ','КАНЦТОВАРИ','ХОЗ.ТОВАРИ','ІГРАШКИ'], top = Z._catLocTop(hidx, 'Л1', cats, 3);
+  check('Бот v7.698: кнопки питання', 'статті з історії локації (лише свої статті); здогадка ШІ + 2 з історії; без здогадки — 3 з історії',
+    [top, Z._catKbTop(['ІГРАШКИ','РЕМОНТ'], top), Z._catKbTop([], top), Z._catKbTop(['РЕМОНТ'], top)],
+    [['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ'], ['ІГРАШКИ','РЕМОНТ','ХОЗ.ТОВАРИ'], ['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ'], ['РЕМОНТ','ХОЗ.ТОВАРИ','КАНЦТОВАРИ']]);
+}
+
 // ── v7.694: група вихователя в картці HR ──
 if (src.indexOf('\nfunction _hrGroupIssues(') >= 0){
   const G = new Function([varLine('PAY_CLASS_HEADER_RE'), 'function trim(x){ return String(x == null ? \'\' : x).trim(); }', varBlock('_GT_TRANSLIT'),
