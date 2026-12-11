@@ -2861,12 +2861,23 @@ if (src.indexOf('\nfunction rcAutoSet(') >= 0){
   const props = {}, actors = {1: {role: 'cfo'}, 7: {role: 'cfo'}, 3: {role: 'director'}};
   const env = {PropertiesService: {getScriptProperties: () => ({getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }})}, Logger: {log(){}},
     _CURRENT_AUTH: null, _getActor: (id) => actors[id] || null, _roleKey: (r) => r};
-  const F = new Function(...Object.keys(env), ['_bankCfo', '_rcAutoAdmin', 'getRcAutoStatus', 'rcAutoSet'].map(fn).join('\n') + '\nreturn {G:getRcAutoStatus, S:rcAutoSet};')(...Object.values(env));
+  const F = new Function(...Object.keys(env), varLine('RC_AUTO_HIST_KEY') + '\nvar RC_AUTO_KEY = "RC_AUTO_STATE";\n' + ['_bankCfo', '_rcAutoAdmin', '_rcAutoJson', '_rcAutoHistPush', '_rcAutoRunSummary', 'getRcAutoStatus', 'rcAutoSet'].map(fn).join('\n') + '\nreturn {G:getRcAutoStatus, S:rcAutoSet};')(...Object.values(env));
   const g0 = F.G({actorId: 1}), d3 = F.S({actorId: 3, on: true}), d7 = F.S({actorId: 7, on: true}), bad = F.S({actorId: 1, on: 'on'});
   const s1 = F.S({actorId: 1, on: true}), g1 = F.G({actorId: 1}), s2 = F.S({actorId: 1, on: false});
   check('перемикач автовнесення v7.661', 'стан до — вимкнено; директор і інший CFO — відмова; не булеве — відмова; CFO id 1: on → увімкнено, off → вимкнено',
     {g0: g0.on, d3: d3.code, d7: d7.code, bad: bad.ok, s1: [s1.on, g1.on, g1.value], s2: [s2.on, props.RC_AUTO_APPLY]},
     {g0: false, d3: 'PERM_DENIED', d7: 'PERM_DENIED', bad: false, s1: [true, true, 'on'], s2: [false, 'off']});
+}
+if (src.indexOf('function _rcAutoRunSummary(') >= 0){
+  const props = {RC_AUTO_STATE: JSON.stringify({day:'2026-12-11', at:0, queue:['a','b','c'], pos:3, applied:[{amount:5970},{amount:5620.5}], wait:4, none:2, failed:['8762: x'], errors:[], dropped:1})};
+  const actors = {1: {role: 'cfo'}};
+  const env = {PropertiesService: {getScriptProperties: () => ({getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }})}, Logger: {log(){}},
+    _CURRENT_AUTH: null, _getActor: (id) => actors[id] || null, _roleKey: (r) => r};
+  const F = new Function(...Object.keys(env), varLine('RC_AUTO_HIST_KEY') + '\nvar RC_AUTO_KEY = "RC_AUTO_STATE";\n' + ['_bankCfo', '_rcAutoAdmin', '_rcAutoJson', '_rcAutoHistPush', '_rcAutoRunSummary', 'getRcAutoStatus', 'rcAutoSet'].map(fn).join('\n') + '\nreturn {G:getRcAutoStatus, S:rcAutoSet, H:_rcAutoHistPush};')(...Object.values(env));
+  F.S({actorId: 1, on: false}); F.S({actorId: 1, on: true}); const g = F.G({actorId: 1});
+  check('журнал автовнесення v7.714', 'перемикання записуються (нові зверху, хто/з/на); поточний прогін — рахунки, внесено, сума; журнал ≤ max',
+    {h: g.hist.map(x => [x.by, x.from, x.to]), c: [g.current.accounts, g.current.done, g.current.applied, g.current.sum, g.current.failed.length], cap: F.H([1,2,3], 0, 3)},
+    {h: [['1', 'off', 'on'], ['1', '(не задано)', 'off']], c: [3, 3, 2, 11590.5, 1], cap: [0, 1, 2]});
 }
 
 // ── v7.662: список і автовнесення — лише з 07.12 ──

@@ -11730,7 +11730,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.713', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.714', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23800,8 +23800,24 @@ function _rcAutoAdmin(id){ var me = String((_CURRENT_AUTH && _CURRENT_AUTH.id) |
 // GET getRcAutoStatus&actorId= — поточний стан RC_AUTO_APPLY
 function getRcAutoStatus(p){
   if (!_rcAutoAdmin((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  var v = PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') || '';
-  return {ok:true, on:v === 'on', value:v || '(не задано)'};
+  var P = PropertiesService.getScriptProperties(), v = P.getProperty('RC_AUTO_APPLY') || '';
+  // v7.714: хто/коли перемикав (з v7.714; раніші зміни не записувались), поточний і минулі прогони
+  var hist = _rcAutoJson(P.getProperty(RC_AUTO_HIST_KEY), []), runs = _rcAutoJson(P.getProperty(RC_AUTO_RUNS_KEY), []);
+  var cur = _rcAutoRunSummary(_rcAutoJson(P.getProperty(RC_AUTO_KEY), null));
+  return {ok:true, on:v === 'on', value:v || '(не задано)', hist:hist, current:cur, runs:runs};
+}
+// v7.714: журнал перемикань і прогонів автовнесення (властивості, по 30 / 14 записів)
+var RC_AUTO_HIST_KEY = 'RC_AUTO_HIST', RC_AUTO_RUNS_KEY = 'RC_AUTO_RUNS';
+function _rcAutoJson(s, dflt){ try { var x = JSON.parse(s || 'null'); return x == null ? dflt : x; } catch(_e){ return dflt; } }
+// Чиста (тест): новий запис на початок, не більше max
+function _rcAutoHistPush(list, entry, max){ return [entry].concat(Array.isArray(list) ? list : []).slice(0, max || 30); }
+// Чиста (тест): коротко про прогін з RC_AUTO_STATE
+function _rcAutoRunSummary(st){
+  if (!st || !st.day) return null;
+  var ap = st.applied || [], sum = ap.reduce(function(a, x){ return a + (Number(x.amount) || 0); }, 0);
+  return {day:st.day, startedAt:st.at ? new Date(st.at).toISOString() : '', accounts:(st.queue || []).length, done:st.pos || 0,
+          applied:ap.length, sum:Math.round(sum * 100) / 100, wait:st.wait || 0, none:st.none || 0, dropped:st.dropped || 0,
+          failed:(st.failed || []).slice(0, 20), errors:(st.errors || []).map(function(e){ return String(e).slice(0, 200); }).slice(0, 10)};
 }
 // POST {action:'rcAutoSet', actorId, on:true|false} — RC_AUTO_APPLY = on / off
 function rcAutoSet(body){
@@ -23809,8 +23825,11 @@ function rcAutoSet(body){
   if (!_rcAutoAdmin(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   if (typeof body.on !== 'boolean') return {ok:false, error:'on має бути true або false'};
   var P = PropertiesService.getScriptProperties();
+  var was = P.getProperty('RC_AUTO_APPLY') || '';
   P.setProperty('RC_AUTO_APPLY', body.on ? 'on' : 'off');
   Logger.log('[rcAutoSet] RC_AUTO_APPLY=%s', body.on ? 'on' : 'off');
+  try { P.setProperty(RC_AUTO_HIST_KEY, JSON.stringify(_rcAutoHistPush(_rcAutoJson(P.getProperty(RC_AUTO_HIST_KEY), []),
+    {at:new Date().toISOString(), by:String((_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId || ''), from:was || '(не задано)', to:body.on ? 'on' : 'off'}, 30))); } catch(_h){}   // v7.714
   var v = P.getProperty('RC_AUTO_APPLY');
   return {ok:true, on:v === 'on', value:v};
 }
@@ -23890,6 +23909,8 @@ function _rcAutoQueue(r){
   });
   // v7.655: виписка черги — у файлі на Диску (було: кеш 6 год / ≤100 КБ на рахунок — частина рахунків «втрачалась» і пропускалась)
   _rcAutoPayloadWrite(pay);
+  try { var _pr = _rcAutoRunSummary(_rcAutoLoad()); if (_pr){ var _P = PropertiesService.getScriptProperties();   // v7.714: минулий прогін — у журнал прогонів
+    _P.setProperty(RC_AUTO_RUNS_KEY, JSON.stringify(_rcAutoHistPush(_rcAutoJson(_P.getProperty(RC_AUTO_RUNS_KEY), []), _pr, 14))); } } catch(_r){}
   _rcAutoSave({day:day, at:Date.now(), queue:q, pos:0, tries:{}, applied:[], wait:0, none:0, errors:(r && r.errors) || [], failed:[], dropped:dropped});
   return {queued:q.length, dropped:dropped};
 }
