@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.713: залишки — кредитні рахунки (20xx, 2607/2627) окремо «кредити», у залишок не входять; час залишку не губиться (текст у «Банк_Залишки»)
 // v7.712: «💰 ФІНАНСИ» — плитка «Залишок коштів» = реальні залишки ПриватБанку (API balance) по рахунках: мережа → юрособа (Реквізити_Локацій, кол. C) → локація → рахунок; аркуш «Банк_Залишки»; оновлення в bankNightly + POST bankBalancesRefresh; GET getBankBalances (лише CFO, не засновник); банк не відповів — «⚠️ немає даних», не нуль. До деплою — виправлення v7.711 «+ salRow» без opexLogBackfill
 // v7.711: OPEX — запис без журналу заборонено: рядок журналу готується ДО запису клітинки й дописується навіть після помилки; референс уже в журналі → сума вдруге не пишеться; виправлено «+ salRow» (v7.699: падіння після запису — автовнесення 10.12 дописало оренду ×3 в Оранж/Позняки/Голосієво/Кар'єрна і 599 ×2 у Тичини); (v7.712: opexLogBackfill прибрано — витрати 10.12 скасовано 11.12)
 // v7.710: «❓ СТАТТЯ ВИТРАТИ» — контрагент з різними статтями на локації (Епіцентр: ремонт / канцтовари / методчастина) статтю автоматично не отримує ніколи: авто лише коли ВСІ внесення контрагента на локації в одній статті (≥ 2); вибір у блоці / відповідь директора / рознесення правило для такого контрагента не створюють; кнопки — статті з історії цього контрагента; «✂️ Розділити» (catPaySplit): одна витрата → кілька статей, сума частин = платежу, ЗП-частина — позначка «внести у Звірці ЗП», розділені правил не створюють; catRulesAudit — правила й мапа контрагентів, що суперечать історії (прибрати)
@@ -11729,7 +11730,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.712', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.713', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23570,14 +23571,19 @@ function _bankBalRefresh(){
   var rows = _bankBalRows(toks, resp, dmy.replace(/-/g, '.'), Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'));
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, true);
   var lr = sh.getLastRow(); if (lr > 1) sh.getRange(2, 1, lr - 1, BANK_BAL_HEADER.length).clearContent();
+  sh.getRange(2, 5, Math.max(rows.length, 1), 2).setNumberFormat('@');   // v7.713: дата й час — текстом (інакше аркуш робить дату без часу)
   if (rows.length){ sh.getRange(2, 1, rows.length, 1).setNumberFormat('@'); sh.getRange(2, 1, rows.length, BANK_BAL_HEADER.length).setValues(rows); }
   try { CacheService.getScriptCache().remove('bank_bal'); } catch(_c){}
   var errs = rows.filter(function(r){ return r[7]; }).length;
   return {ok:true, accounts:rows.length, errors:errs, tokenErrors:Object.keys(resp).filter(function(k){ return !resp[k].ok; }).map(function(k){ return all[k].label + ': ' + resp[k].error; })};
 }
+// v7.713: кредитні рахунки (балансовий 20xx — тіло кредиту / відсотки, 2607/2627 — нараховані за овердрафтом) — борг, не кошти:
+//   у залишок не входять, окремою сумою «кредити». Від'ємний 2600 (овердрафт) — у залишку, як у банку.
+function _bankBalIsCredit(iban){ var b = String(iban || '').slice(10).replace(/^0+/, '').slice(0, 4); return /^20/.test(b) || b === '2607' || b === '2627'; }
 // Чиста (тест): рядки аркуша + реквізити (IBAN → {loc, org}) → юрособа → локація → рахунок. Сума — лише UAH з відповіддю банку.
 function _bankBalTree(rows, accs){
-  var ents = {}, total = 0, errN = 0, at = '';
+  var ents = {}, total = 0, errN = 0, at = '', credit = 0;
+  var addC = function(o, v){ o.credit = Math.round(((o.credit || 0) + v) * 100) / 100; };
   var add = function(o, v){ if (v === '' || v == null) o.err++; else o.total = Math.round((o.total + v) * 100) / 100; };
   // рахунок без реквізитів → юрособа інших рахунків того ж токена (якщо вона одна), інакше назва токена
   var tokOrg = {};
@@ -23588,9 +23594,10 @@ function _bankBalTree(rows, accs){
     var a = (accs || {})[iban] || {}, en = a.org || tokOrg[String(r[6] || '')] || String(r[6] || '').trim() || 'Інше', loc = a.loc || BANK_BAL_NOLOC;
     var cur = String(r[3] || 'UAH'), num = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? '' : Number(r[2]);
     var err = String(r[7] || '') || (num === '' ? 'немає даних' : '');
-    var acc = {iban:iban, name:String(r[1] || ''), bal:err ? null : num, cur:cur, date:String(r[4] || ''), at:String(r[5] || ''), err:err};
-    var E = ents[en] || (ents[en] = {name:en, total:0, err:0, locs:{}}), L = E.locs[loc] || (E.locs[loc] = {loc:loc, total:0, err:0, accounts:[]});
+    var acc = {iban:iban, name:String(r[1] || ''), bal:err ? null : num, cur:cur, date:String(r[4] || ''), at:String(r[5] || ''), err:err, credit:_bankBalIsCredit(iban)};
+    var E = ents[en] || (ents[en] = {name:en, total:0, err:0, credit:0, locs:{}}), L = E.locs[loc] || (E.locs[loc] = {loc:loc, total:0, err:0, credit:0, accounts:[]});
     L.accounts.push(acc);
+    if (acc.credit){ if (!err && cur === 'UAH'){ addC(L, num); addC(E, num); credit = Math.round((credit + num) * 100) / 100; } if (acc.at && (!at || acc.at > at)) at = acc.at; return; }
     var v = (!err && cur === 'UAH') ? num : (err ? '' : null);
     if (v !== null){ add(L, v); add(E, v); if (v === '') errN++; else total = Math.round((total + v) * 100) / 100; }
     if (acc.at && (!at || acc.at > at)) at = acc.at;
@@ -23598,7 +23605,7 @@ function _bankBalTree(rows, accs){
   var list = Object.keys(ents).map(function(k){ var E = ents[k];
     E.locs = Object.keys(E.locs).map(function(l){ return E.locs[l]; }).sort(function(x, y){ return x.loc === BANK_BAL_NOLOC ? 1 : y.loc === BANK_BAL_NOLOC ? -1 : x.loc.localeCompare(y.loc, 'uk'); });
     return E; }).sort(function(x, y){ return y.total - x.total; });
-  return {total:total, errors:errN, at:at, entities:list};
+  return {total:total, errors:errN, at:at, credit:credit, entities:list};
 }
 // Лише CFO (не засновник): дійсний токен сесії, або actorId CFO, коли сесії немає (як інші дії банку)
 function _bankBalOk(p){
@@ -23610,7 +23617,7 @@ function getBankBalances(p){
   if (!_bankBalOk(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, false);
   var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
-  rows = rows.map(function(r){ return r.map(function(x){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', 'dd.MM.yyyy') : x; }); });
+  rows = rows.map(function(r){ return r.map(function(x, i){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', i === 5 ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy') : x; }); });
   var t = _bankBalTree(rows, _rcLocAccounts(_rcReqValuesCached()));
   t.ok = true; t.empty = !rows.length; return t;
 }

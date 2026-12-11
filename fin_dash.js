@@ -217,7 +217,8 @@ function balCell(v, err, at, cur){
   if (err) return '<span class="w">⚠️ немає даних</span>' + (at ? ' <span class="tm">' + esc(at) + '</span>' : '');
   return '<b>' + (cur && cur !== 'UAH' ? (Math.round(v * 100) / 100).toLocaleString('uk-UA') + ' ' + esc(cur) : money(v)) + '</b>' + (at ? ' <span class="tm">' + esc(at) + '</span>' : '');
 }
-function sumCell(o, at, n){ if (n && o.err >= n) return balCell(null, 1, at); return '<b>' + money(o.total) + '</b>' + (o.err ? ' <span class="w">⚠️ ' + o.err + ' без даних</span>' : '') + (at ? ' <span class="tm">' + esc(at) + '</span>' : ''); }
+function sumCell(o, at, n){ if (n === 0) return '—'; if (n && o.err >= n) return balCell(null, 1, at); return '<b>' + money(o.total) + '</b>' + (o.err ? ' <span class="w">⚠️ ' + o.err + ' без даних</span>' : '') + (at ? ' <span class="tm">' + esc(at) + '</span>' : ''); }
+function crTag(v){ return v ? ' <span class="tm">кредит ' + money(v) + ' — не в залишку</span>' : ''; }
 function minAt(accs){ var a = ''; accs.forEach(function(x){ if (x.at && (!a || x.at < a)) a = x.at; }); return a; }
 function balRender(){
   var b = $('balBody'); if (!b) return;
@@ -225,19 +226,20 @@ function balRender(){
   if (!BAL.ok){ b.innerHTML = '<div class="note">' + esc(BAL.error || 'Помилка') + '</div>'; return; }
   if (BAL.empty){ b.innerHTML = '<div class="note">Залишків ще немає — натисни «🔄 Оновити залишки».</div>'; return; }
   $('balAt').textContent = BAL.at ? 'станом на ' + BAL.at : '';
-  var h = '<div class="bal-tot">Усього по мережі: ' + money(BAL.total) + (BAL.errors ? ' <span class="w" style="font-size:14px">⚠️ ' + BAL.errors + ' рах. без даних</span>' : '') + '</div>';
+  var h = '<div class="bal-tot">Усього по мережі: ' + money(BAL.total) + (BAL.errors ? ' <span class="w" style="font-size:14px">⚠️ ' + BAL.errors + ' рах. без даних</span>' : '') + '</div>' +
+    (BAL.credit ? '<div class="note" style="margin:-4px 0 8px">Кредити (тіло й відсотки, у залишок не входять): <b>' + money(BAL.credit) + '</b></div>' : '');
   h += '<div class="scroll"><table class="tbl bal"><thead><tr><th>Юрособа / локація / рахунок</th><th>Залишок</th></tr></thead><tbody>';
   (BAL.entities || []).forEach(function(E, ei){
-    var all = []; E.locs.forEach(function(L){ all = all.concat(L.accounts); });
+    var all = []; E.locs.forEach(function(L){ all = all.concat(L.accounts.filter(function(a){ return !a.credit; })); });
     var eo = !!BOPEN['e' + ei];
-    h += '<tr class="e" data-o="e' + ei + '"><td>' + (eo ? '▾ ' : '▸ ') + esc(E.name) + '</td><td class="t">' + sumCell(E, minAt(all), all.length) + '</td></tr>';
+    h += '<tr class="e" data-o="e' + ei + '"><td>' + (eo ? '▾ ' : '▸ ') + esc(E.name) + '</td><td class="t">' + sumCell(E, minAt(all), all.length) + crTag(E.credit) + '</td></tr>';
     if (!eo) return;
     E.locs.forEach(function(L, li){
-      var many = L.accounts.length > 1, k = 'l' + ei + '_' + li, lo = !!BOPEN[k], one = L.accounts[0];
+      var cash = L.accounts.filter(function(a){ return !a.credit; }), many = L.accounts.length > 1, k = 'l' + ei + '_' + li, lo = !!BOPEN[k], one = L.accounts[0];
       h += '<tr class="l"' + (many ? ' data-o="' + k + '"' : '') + '><td>' + (many ? (lo ? '▾ ' : '▸ ') : '') + esc(L.loc) + (many ? ' <span class="tm">(' + L.accounts.length + ' рах.)</span>' : ' <span class="tm">…' + esc(one.iban.slice(-4)) + '</span>') + '</td><td class="t">' +
-        (many ? sumCell(L, minAt(L.accounts), L.accounts.length) : balCell(one.bal, one.err, one.at, one.cur)) + '</td></tr>';
+        (many ? sumCell(L, minAt(cash), cash.length) + crTag(L.credit) : one.credit && !one.err ? crTag(one.bal) : balCell(one.bal, one.err, one.at, one.cur)) + '</td></tr>';
       if (many && lo) L.accounts.forEach(function(a){
-        h += '<tr class="a"><td>' + esc(a.iban) + (a.name ? ' · ' + esc(a.name) : '') + '</td><td class="t">' + balCell(a.bal, a.err, a.at, a.cur) + '</td></tr>';
+        h += '<tr class="a"><td>' + esc(a.iban) + (a.name ? ' · ' + esc(a.name) : '') + '</td><td class="t">' + (a.credit && !a.err ? crTag(a.bal) + ' <span class="tm">' + esc(a.at) + '</span>' : balCell(a.bal, a.err, a.at, a.cur)) + '</td></tr>';
       });
     });
   });

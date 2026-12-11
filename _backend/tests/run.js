@@ -3156,7 +3156,7 @@ if (src.indexOf('function flushLog()') >= 0){
 
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
-  const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
+  const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
   const toks = {a:{label:'ТОВ Соломенка', accounts:{UA1:'СОЛОМЕНКА', UA2:'СОЛОМЕНКА', UA9:'Офіс'}}, b:{label:'ФОП Корнієнко', accounts:{UA3:'ФОП'}}};
   const resp = {a:{ok:true, balances:[{acc:'UA1', balanceOut:'1000.50', currency:'UAH', nameACC:'СОЛОМЕНКА'}, {acc:'UA2', balanceOut:'200', currency:'UAH'}, {acc:'UA5', balanceOut:'10', currency:'USD'}]},
                 b:{ok:false, error:'HTTP 401'}};
@@ -3174,6 +3174,10 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   check('Залишки v7.712: доступ і маршрути', 'лише CFO (засновнику — ні); GET getBankBalances, POST bankBalancesRefresh; нічне оновлення в bankNightly',
     {cfo:/!a\.founder && _bankCfo\(a\.id\)/.test(fn('_bankBalOk')), get:/action === 'getBankBalances'/.test(src), post:/body\.action === 'bankBalancesRefresh'/.test(src), night:/_bankBalRefresh\(\)/.test(fn('_bankNightly__impl'))},
     {cfo:true, get:true, post:true, night:true});
+  const cr = B._bankBalTree([['UA723052990000026000046205925', '', 34000, 'UAH', '', 'a', 'T', ''], ['UA163052990000020634016232077', '', -3590000, 'UAH', '', 'a', 'T', ''],
+    ['UA603052990000020689030134753', '', -7267.96, 'UAH', '', 'a', 'T', ''], ['UA553052990000026077000146655', '', -2927.58, 'UAH', '', 'a', 'T', ''], ['UA093052990000026009020150031', '', -543571.47, 'UAH', '', 'a', 'T', '']], {});
+  check('Залишки v7.713: кредитні рахунки окремо', '2063/2068/2607 — не в залишку, окремо «кредити»; від\'ємний 2600 (овердрафт) — у залишку',
+    {total:cr.total, credit:cr.credit, ent:cr.entities[0].credit}, {total:-509571.47, credit:-3600195.54, ent:-3600195.54});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
