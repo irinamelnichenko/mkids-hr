@@ -3101,7 +3101,8 @@ if (src.indexOf('\nfunction _bankOnGroupMessage(') >= 0 && /v7\.680/.test(src)){
 }
 
 // ── v7.711: OPEX — запис без журналу заборонено; повтор за референсом не дописує суму (Оранж AI3 ×3, 10.12.2026) ──
-if (src.indexOf('\nfunction _opxTermCount(') >= 0){
+if (src.indexOf('function flushLog()') >= 0){
+  const termCount = (f, amt) => String(f || '').replace(/^=/, '').split('+').filter((x) => Number(x.replace(',', '.')) === amt).length;
   const mk = () => {
     const A = ['', 'ВИТРАТИ', 'ОРЕНДА', 'КОМУНАЛЬНІ ПОСЛУГИ'];
     const cells = {}, key = (r, c) => r + ':' + c;
@@ -3122,8 +3123,8 @@ if (src.indexOf('\nfunction _opxTermCount(') >= 0){
       _opexLogExtra: () => ['', ''], _catLearnFromAlloc: () => {}, _cacheBump: () => {}, _nameFold: (x) => x, _tgErr: () => {}, saveOpexContractor: () => ({ok: true}),
       _catHistIndex: () => ({}), _catHistRows: () => [], _catLocMix: () => ({mixed: false}), _salRowsByNameLoc: () => [], _salSplitByAccrual: () => null};
     const O = new Function(...Object.keys(envO), ['var OPEX_EXP_LOG_HEADER = ' + JSON.stringify(OPEX_HDR) + ';', varLine('OPEX_EXP_LOG_SHEET'), varLine('OPEX_SKIP_CAT'), varLine('PAY_BASE_YEAR'),
-      fn('_opexIsSkippedCategory'), fn('_opexNormalizeCategoryName'), fn('_opexNum'), fn('_opexDedupKey'), fn('_colLetter'), fn('opexAddExpenses'), fn('_fxParseArith'), fn('_opxTermCount'),
-      'return {opexAddExpenses, _opxTermCount};'].join('\n'))(...Object.values(envO));
+      fn('_opexIsSkippedCategory'), fn('_opexNormalizeCategoryName'), fn('_opexNum'), fn('_opexDedupKey'), fn('_colLetter'), fn('opexAddExpenses'),
+      'return {opexAddExpenses};'].join('\n'))(...Object.values(envO));
     return {O, cells, log, setThrow: (v) => { closedThrow = v; }};
   };
   const OPEX_HDR = JSON.parse(/var OPEX_EXP_LOG_HEADER\s*=\s*(\[[^\]]*\])/.exec(src)[1].replace(/'/g, '"'));
@@ -3146,14 +3147,33 @@ if (src.indexOf('\nfunction _opxTermCount(') >= 0){
   b.setThrow(false);
   const e2 = b.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [rent, comm]});
   check('OPEX v7.711: падіння посеред запису', 'перша витрата записана й у журналі навіть при помилці; повтор: оренда пропущена (вже в журналі), комунальні записані раз — оренда в клітинці 1 раз',
-    {ok1: e1.ok, logged1: e1.logged, rentAfter1: b.cells['3:35'].f, w2: e2.written, rentAfter2: b.O._opxTermCount(b.cells['3:35'].f, 0, 216271.5), comm: b.cells['4:35'].f, log: b.log.length - 1},
+    {ok1: e1.ok, logged1: e1.logged, rentAfter1: b.cells['3:35'].f, w2: e2.written, rentAfter2: termCount(b.cells['3:35'].f, 216271.5), comm: b.cells['4:35'].f, log: b.log.length - 1},
     {ok1: false, logged1: 1, rentAfter1: '=0+216271.5', w2: 1, rentAfter2: 1, comm: '=0+599', log: 2});
-  check('OPEX v7.711: скільки разів сума у формулі', '_opxTermCount: =216271,5+216271,5+216271,5 → 3; =2695+599+599 → 2 для 599; число → 1; посилання → −1',
-    [b.O._opxTermCount('=216271,5+216271,5+216271,5', 0, 216271.5), b.O._opxTermCount('=2695+599+599', 0, 599), b.O._opxTermCount('=2695+599', 0, 599), b.O._opxTermCount('', 599, 599), b.O._opxTermCount('=SUM(A1:A3)', 0, 599)],
-    [3, 2, 1, 1, -1]);
   check('OPEX v7.711: «+ salRow» прибрано', 'у opexAddExpenses немає змінної salRow; журнал — до запису клітинки й у catch',
-    {salRow: /\+ salRow;/.test(fn('opexAddExpenses')), flushInCatch: /catch\(e\)\{[\s\S]{0,200}flushLog\(\)/.test(fn('opexAddExpenses')), backfillFirst: /_opxBackfillOnce\(\);[^\n]*\n\s*if \(!_opxAutoOn\(\)/.test(fn('_opxAutoPiggy'))},
-    {salRow: false, flushInCatch: true, backfillFirst: true});
+    {salRow: /\+ salRow;/.test(fn('opexAddExpenses')), flushInCatch: /catch\(e\)\{[\s\S]{0,200}flushLog\(\)/.test(fn('opexAddExpenses')), noBackfill: src.indexOf('opexLogBackfill(') < 0 && src.indexOf('_opxBackfillOnce') < 0},
+    {salRow: false, flushInCatch: true, noBackfill: true});
+}
+
+// ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
+if (src.indexOf('\nfunction _bankBalTree(') >= 0){
+  const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
+  const toks = {a:{label:'ТОВ Соломенка', accounts:{UA1:'СОЛОМЕНКА', UA2:'СОЛОМЕНКА', UA9:'Офіс'}}, b:{label:'ФОП Корнієнко', accounts:{UA3:'ФОП'}}};
+  const resp = {a:{ok:true, balances:[{acc:'UA1', balanceOut:'1000.50', currency:'UAH', nameACC:'СОЛОМЕНКА'}, {acc:'UA2', balanceOut:'200', currency:'UAH'}, {acc:'UA5', balanceOut:'10', currency:'USD'}]},
+                b:{ok:false, error:'HTTP 401'}};
+  const rows = B._bankBalRows(toks, resp, '11.12.2026', '11.12.2026 10:00');
+  check('Залишки v7.712: рядки з відповіді банку', 'з відповіддю — сума; рахунок токена без відповіді і токен з помилкою — порожньо + помилка (не 0)',
+    rows.map((r) => [r[0], r[2], r[3], !!r[7]]),
+    [['UA1', 1000.5, 'UAH', false], ['UA2', 200, 'UAH', false], ['UA5', 10, 'USD', false], ['UA9', '', 'UAH', true], ['UA3', '', 'UAH', true]]);
+  const accs = {UA1:{loc:'Голосієво', org:'ТОВ «Мандаринка»'}, UA2:{loc:'Позняки', org:'ТОВ «Мандаринка»'}, UA3:{loc:'Пуща', org:'ФОП Корнієнко'}};
+  const t = B._bankBalTree(rows, accs);
+  const E = {}; t.entities.slice().sort((x, y) => x.name.localeCompare(y.name, 'uk')).forEach((e) => { E[e.name] = {total:e.total, err:e.err, locs:e.locs.map((l) => l.loc + ':' + l.total + (l.err ? '⚠️' : ''))}; });
+  check('Залишки v7.712: мережа → юрособа → локація', 'сума лише UAH з даними; помилка рахується окремо (не нуль); рахунок без реквізитів — юрособа з токена, «Без локації» в кінці',
+    {total:t.total, errors:t.errors, at:t.at, E},
+    {total:1200.5, errors:2, at:'11.12.2026 10:00', E:{'ТОВ «Мандаринка»':{total:1200.5, err:0, locs:['Голосієво:1000.5', 'Позняки:200']},
+      'ТОВ Соломенка':{total:0, err:1, locs:['🏢 Без локації (офіс / службовий):0⚠️']}, 'ФОП Корнієнко':{total:0, err:1, locs:['Пуща:0⚠️']}}});
+  check('Залишки v7.712: доступ і маршрути', 'лише CFO (засновнику — ні); GET getBankBalances, POST bankBalancesRefresh; нічне оновлення в bankNightly',
+    {cfo:/!a\.founder && _bankCfo\(a\.id\)/.test(fn('_bankBalOk')), get:/action === 'getBankBalances'/.test(src), post:/body\.action === 'bankBalancesRefresh'/.test(src), night:/_bankBalRefresh\(\)/.test(fn('_bankNightly__impl'))},
+    {cfo:true, get:true, post:true, night:true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

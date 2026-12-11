@@ -7,16 +7,15 @@ var API = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1
 var SK = 'mkids_session';   // вхід — сесія системи
 var MON = ['Січ','Лют','Бер','Кві','Тра','Чер','Лип','Сер','Вер','Жов','Лис','Гру'];
 var MONF = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
-// показники: індекси в масивах знімка pl [rev,exp,fund,opex,ebitda,kids], cf [cfIn,cash]
+// показники: індекси в масивах знімка pl [rev,exp,fund,opex,ebitda,kids], cf [cfIn,cash] (cash на дашборді не показується з v7.712)
 var MET = [
   {k:'rev',    n:'Виручка',        src:'pl', i:0, money:1, sum:1},
   {k:'fund',   n:'Фонд ЗП',        src:'pl', i:2, money:1, sum:1, inv:1},
   {k:'opex',   n:'OPEX',           src:'pl', i:3, money:1, sum:1, inv:1},
   {k:'ebitda', n:'EBITDA',         src:'pl', i:4, money:1, sum:1},
   {k:'margin', n:'Маржа EBITDA',   pct:1},
-  {k:'kids',   n:'Дітей',          src:'pl', i:5, avg:1},
-  {k:'cash',   n:'Залишок коштів', src:'cf', i:1, money:1, last:1}
-];
+  {k:'kids',   n:'Дітей',          src:'pl', i:5, avg:1}
+];   // v7.712: «Залишок коштів» з CF прибрано — реальні залишки ПриватБанку в окремому блоці (лише CFO)
 var MK = {}; MET.forEach(function(m){ MK[m.k] = m; });
 // роки: одна послідовна гама (старші світліші), поточний — найтемніший
 var YC = {2021:'#b9cde8', 2022:'#8fb0dc', 2023:'#6492cc', 2024:'#3f74b8', 2025:'#e08a2e', 2026:'#0b2f6b'};
@@ -47,7 +46,7 @@ async function load(){
     var j = await r.json();
     if (!j.ok){ msg(j.code === 'AUTH' ? 'Немає доступу або сесія завершилась — увійдіть у систему знову.' : (j.error || 'Помилка')); return; }
     D = prep(j);
-    if (j.who === 'cfo'){ $('adm').classList.remove('hidden'); audit(); }
+    if (j.who === 'cfo'){ $('adm').classList.remove('hidden'); audit(); balLoad(); }
     if (!D.years.length){ D = null; msg(j.who === 'cfo' ? 'Знімок ще не зібрано — натисни «Зібрати знімок 2021–2026» нижче' : 'Знімок ще не зібрано'); return; }
     $('empty').classList.add('hidden'); $('body').classList.remove('hidden');
     init();
@@ -95,7 +94,6 @@ function cell(loc, y, m, met){
   var v = a[met.i];
   if (v == null) return null;
   if (met.src === 'pl'){ var rev = L.pl[m][0]; if (!rev) return null; }   // місяць без виручки — немає даних
-  if (met.k === 'cash' && !(L.cf[m][0])) return null;                  // без надходжень — CF не заповнений
   return v;
 }
 // значення по локації або мережі за місяць / з початку року
@@ -182,21 +180,21 @@ var COLS = [
   {k:'rev', n:'Виручка'}, {k:'revd', n:'Δ до мин. року', opt:1},
   {k:'fund', n:'Фонд ЗП', opt:1}, {k:'opex', n:'OPEX', opt:1},
   {k:'ebitda', n:'EBITDA'}, {k:'margin', n:'Маржа'},
-  {k:'kids', n:'Дітей'}, {k:'cash', n:'Залишок', opt:1}
+  {k:'kids', n:'Дітей'}
 ];
 function table(){
   $('tbTitle').textContent = 'Локації — ' + (S.per === 'ytd' ? 'січень–' + MONF[S.m] : MONF[S.m]) + ' ' + S.y;
   var rows = D.names.map(function(l){
     var r = {name:l};
-    ['rev','fund','opex','ebitda','margin','kids','cash'].forEach(function(k){ r[k] = val(l, S.y, S.m, MK[k], S.per); });
+    ['rev','fund','opex','ebitda','margin','kids'].forEach(function(k){ r[k] = val(l, S.y, S.m, MK[k], S.per); });
     var p = val(l, S.y - 1, S.m, MK.rev, S.per); r.revd = (r.rev != null && p) ? (r.rev - p) / Math.abs(p) * 100 : null;
     return r;
-  }).filter(function(r){ return r.rev != null || r.cash != null; });
+  }).filter(function(r){ return r.rev != null; });
   rows.sort(function(a, b){
     if (S.sort === 'name') return S.dir * a.name.localeCompare(b.name, 'uk');
     var x = a[S.sort], y = b[S.sort]; if (x == null) return 1; if (y == null) return -1; return S.dir * (x - y);
   });
-  var tot = {name:'Уся мережа'}; ['rev','fund','opex','ebitda','margin','kids','cash'].forEach(function(k){ tot[k] = val('', S.y, S.m, MK[k], S.per); });
+  var tot = {name:'Уся мережа'}; ['rev','fund','opex','ebitda','margin','kids'].forEach(function(k){ tot[k] = val('', S.y, S.m, MK[k], S.per); });
   var pt = val('', S.y - 1, S.m, MK.rev, S.per); tot.revd = (tot.rev != null && pt) ? (tot.rev - pt) / Math.abs(pt) * 100 : null;
   function td(r, c){
     var v = r[c.k], cls = c.opt ? ' class="opt"' : '';
@@ -209,10 +207,61 @@ function table(){
   $('tb').innerHTML = '<thead><tr>' + COLS.map(function(c){ return '<th data-k="' + c.k + '"' + (c.opt ? ' class="opt"' : '') + '>' + c.n + (S.sort === c.k ? (S.dir < 0 ? ' ↓' : ' ↑') : '') + '</th>'; }).join('') + '</tr></thead>' +
     '<tbody>' + rows.map(function(r){ return '<tr data-l="' + esc(r.name) + '"' + (r.name === S.loc ? ' class="sel"' : '') + '>' + COLS.map(function(c){ return td(r, c); }).join('') + '</tr>'; }).join('') + '</tbody>' +
     '<tfoot><tr data-l="">' + COLS.map(function(c){ return td(tot, c); }).join('') + '</tr></tfoot>';
-  $('foot').textContent = 'Дані — вкладки PL і CF фінфайлів локацій (лише читання). Фонд ЗП = Labour + Taxes Labour; OPEX = усі витрати PL − фонд ЗП; залишок коштів — CF на кінець місяця. Поточний рік — лише завершені місяці. Польща й Управління не включені.';
+  $('foot').textContent = 'Дані — вкладки PL і CF фінфайлів локацій (лише читання). Фонд ЗП = Labour + Taxes Labour; OPEX = усі витрати PL − фонд ЗП. Залишки на рахунках — ПриватБанк API (блок угорі, лише CFO). Поточний рік — лише завершені місяці. Польща й Управління не включені.';
+}
+
+// ═══ v7.712: залишки на рахунках (ПриватБанк API) — мережа → юрособа → локація → рахунок; лише CFO ═══
+var BAL = null, BOPEN = {};
+function money(v){ return v == null ? '' : (Math.round(v * 100) / 100).toLocaleString('uk-UA', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' ₴'; }
+function balCell(v, err, at, cur){
+  if (err) return '<span class="w">⚠️ немає даних</span>' + (at ? ' <span class="tm">' + esc(at) + '</span>' : '');
+  return '<b>' + (cur && cur !== 'UAH' ? (Math.round(v * 100) / 100).toLocaleString('uk-UA') + ' ' + esc(cur) : money(v)) + '</b>' + (at ? ' <span class="tm">' + esc(at) + '</span>' : '');
+}
+function sumCell(o, at, n){ if (n && o.err >= n) return balCell(null, 1, at); return '<b>' + money(o.total) + '</b>' + (o.err ? ' <span class="w">⚠️ ' + o.err + ' без даних</span>' : '') + (at ? ' <span class="tm">' + esc(at) + '</span>' : ''); }
+function minAt(accs){ var a = ''; accs.forEach(function(x){ if (x.at && (!a || x.at < a)) a = x.at; }); return a; }
+function balRender(){
+  var b = $('balBody'); if (!b) return;
+  if (!BAL){ b.innerHTML = '<div class="note">Завантаження…</div>'; return; }
+  if (!BAL.ok){ b.innerHTML = '<div class="note">' + esc(BAL.error || 'Помилка') + '</div>'; return; }
+  if (BAL.empty){ b.innerHTML = '<div class="note">Залишків ще немає — натисни «🔄 Оновити залишки».</div>'; return; }
+  $('balAt').textContent = BAL.at ? 'станом на ' + BAL.at : '';
+  var h = '<div class="bal-tot">Усього по мережі: ' + money(BAL.total) + (BAL.errors ? ' <span class="w" style="font-size:14px">⚠️ ' + BAL.errors + ' рах. без даних</span>' : '') + '</div>';
+  h += '<div class="scroll"><table class="tbl bal"><thead><tr><th>Юрособа / локація / рахунок</th><th>Залишок</th></tr></thead><tbody>';
+  (BAL.entities || []).forEach(function(E, ei){
+    var all = []; E.locs.forEach(function(L){ all = all.concat(L.accounts); });
+    var eo = !!BOPEN['e' + ei];
+    h += '<tr class="e" data-o="e' + ei + '"><td>' + (eo ? '▾ ' : '▸ ') + esc(E.name) + '</td><td class="t">' + sumCell(E, minAt(all), all.length) + '</td></tr>';
+    if (!eo) return;
+    E.locs.forEach(function(L, li){
+      var many = L.accounts.length > 1, k = 'l' + ei + '_' + li, lo = !!BOPEN[k], one = L.accounts[0];
+      h += '<tr class="l"' + (many ? ' data-o="' + k + '"' : '') + '><td>' + (many ? (lo ? '▾ ' : '▸ ') : '') + esc(L.loc) + (many ? ' <span class="tm">(' + L.accounts.length + ' рах.)</span>' : ' <span class="tm">…' + esc(one.iban.slice(-4)) + '</span>') + '</td><td class="t">' +
+        (many ? sumCell(L, minAt(L.accounts), L.accounts.length) : balCell(one.bal, one.err, one.at, one.cur)) + '</td></tr>';
+      if (many && lo) L.accounts.forEach(function(a){
+        h += '<tr class="a"><td>' + esc(a.iban) + (a.name ? ' · ' + esc(a.name) : '') + '</td><td class="t">' + balCell(a.bal, a.err, a.at, a.cur) + '</td></tr>';
+      });
+    });
+  });
+  b.innerHTML = h + '</tbody></table></div>';
+}
+async function balLoad(){
+  $('bal').classList.remove('hidden'); BAL = null; balRender();
+  try { var r = await fetch(API + '?action=getBankBalances&token=' + encodeURIComponent(tok()), {redirect:'follow'}); BAL = await r.json(); }
+  catch(e){ BAL = {ok:false, error:'Помилка зʼєднання'}; }
+  balRender();
+}
+async function balRefresh(){
+  var btn = $('balRef'); btn.disabled = true; btn.textContent = '⏳ Запит до банку…';
+  try {
+    var r = await fetch(API, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action:'bankBalancesRefresh', token:tok()})});
+    var j = null; try { j = await r.json(); } catch(_p){}
+    if (j && j.ok) BAL = j; else await balLoad();   // відповідь HTML (Apps Script POST) — перечитуємо
+  } catch(e){ await balLoad(); }
+  finally { btn.disabled = false; btn.textContent = '🔄 Оновити залишки'; balRender(); }
 }
 
 function bind(){
+$('balRef').onclick = balRefresh;
+$('balBody').onclick = function(e){ var tr = e.target.closest('tr[data-o]'); if (!tr) return; var k = tr.dataset.o; BOPEN[k] = !BOPEN[k]; balRender(); };
 $('reb').onclick = rebuild;
 $('loc').onchange = function(){ S.loc = this.value; render(); };
 $('yr').onchange = function(){ S.y = Number(this.value); render(); };
@@ -226,8 +275,8 @@ $('tb').onclick = function(e){
 };
 
 }
-var CSS = "#finDash{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--ink2:#5b6475;--mute:#8a93a3;--line:#e4e7ec;--acc:#1f5fbf;--good:#1a7f45;--bad:#c0392b}\n#finDash *{box-sizing:border-box}\n#finDash .hidden{display:none!important}\n#finDash .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}\n#finDash .bar select,#finDash .bar button{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px}\n#finDash .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n#finDash .seg button{border:0;border-radius:0;background:#fff;padding:7px 10px;cursor:pointer}\n#finDash .seg button.on{background:var(--acc);color:#fff}\n#finDash .sp{flex:1}\n#finDash .meta{color:var(--mute);font-size:12px}\n#finDash .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}\n#finDash .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer}\n#finDash .tile.on{outline:2px solid var(--acc)}\n#finDash .tile .l{color:var(--ink2);font-size:12px}\n#finDash .tile .v{font-size:21px;font-weight:600;margin:4px 0 2px;white-space:nowrap}\n#finDash .tile .d{font-size:12px;color:var(--ink2)}\n#finDash .up{color:var(--good)}#finDash .dn{color:var(--bad)}\n#finDash .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}\n#finDash .card h2{font-size:15px;margin:0 0 8px}\n#finDash .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink2);margin:4px 0 6px}\n#finDash .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}\n#finDash .legend span{cursor:pointer}#finDash .legend span.off{opacity:.35}\n#finDash .chart{position:relative}\n#finDash .chart svg{display:block;width:100%;height:auto}\n#finDash .tip{position:absolute;pointer-events:none;background:#1d2330;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-100%);margin-top:-8px}\n#finDash .tbl{width:100%;border-collapse:collapse;font-size:13px}\n#finDash .tbl th,#finDash .tbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}\n#finDash .tbl th:first-child,#finDash .tbl td:first-child{text-align:left}\n#finDash .tbl th{color:var(--ink2);font-weight:500;cursor:pointer;user-select:none;position:sticky;top:0;background:#fff}\n#finDash .tbl tbody tr{cursor:pointer}#finDash .tbl tbody tr:hover{background:#f2f5fb}\n#finDash .tbl tr.sel{background:#e8f0fc}\n#finDash .tbl tfoot td{font-weight:600}\n#finDash .scroll{overflow-x:auto}\n#finDash #fd-aud td,#finDash #fd-aud th{text-align:left;white-space:normal}\n#finDash .note{font-size:12px;color:var(--mute);margin-top:6px}\n#finDash .chip{display:inline-block;background:#eef2f8;border-radius:10px;padding:1px 8px;font-size:12px;color:var(--ink2)}\n@media (max-width:600px){#finDash .tile .v{font-size:18px}#finDash .tbl .opt{display:none}}\n#finDash{color:var(--ink);font-size:14px}\n#finDash h3.fd-h{font-size:18px;margin:0}\n#finDash .fd-empty{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--ink2);margin-bottom:14px}";
-var TPL = "<div id=\"finDash\">\n    <div class=\"bar\">\n      <h3 class=\"fd-h\">Фінанси мережі</h3>\n      <span class=\"sp\"></span>\n      <span class=\"meta\" id=\"fd-built\"></span>\n    </div>\n    <div class=\"fd-empty hidden\" id=\"fd-empty\"></div>\n    <div id=\"fd-body\">\n    <div class=\"bar\">\n      <select id=\"fd-loc\"></select>\n      <select id=\"fd-yr\"></select>\n      <select id=\"fd-mo\"></select>\n      <div class=\"seg\" id=\"fd-per\"><button data-p=\"m\" class=\"on\">Місяць</button><button data-p=\"ytd\">З початку року</button></div>\n    </div>\n    <div class=\"tiles\" id=\"fd-tiles\"></div>\n    <div class=\"card\">\n      <h2 id=\"fd-chTitle\">Виручка по місяцях</h2>\n      <div class=\"legend\" id=\"fd-leg\"></div>\n      <div class=\"chart\" id=\"fd-chart\"></div>\n      <div class=\"note\">Клік на плитку — показник на графіку. Клік на рік у легенді — сховати / показати.</div>\n    </div>\n    <div class=\"card\">\n      <h2 id=\"fd-tbTitle\">Локації</h2>\n      <div class=\"scroll\"><table class=\"tbl\" id=\"fd-tb\"></table></div>\n      <div class=\"note\" id=\"fd-tbNote\">Клік на рядок — показники локації. Клік на заголовок — сортування.</div>\n    </div>\n    <div class=\"note\" id=\"fd-foot\"></div>\n    </div>\n    <div class=\"card hidden\" id=\"fd-adm\" style=\"margin-top:14px\">\n      <h2>Знімок (лише CFO)</h2>\n      <div class=\"bar\"><button id=\"fd-reb\">Зібрати знімок 2021–2026</button><span class=\"meta\" id=\"fd-rebSt\"></span></div>\n      <div class=\"scroll\"><table class=\"tbl\" id=\"fd-aud\"></table></div>\n    </div>\n  </div>";
+var CSS = "#finDash{--bg:#f6f7f9;--card:#fff;--ink:#1d2330;--ink2:#5b6475;--mute:#8a93a3;--line:#e4e7ec;--acc:#1f5fbf;--good:#1a7f45;--bad:#c0392b}\n#finDash *{box-sizing:border-box}\n#finDash .hidden{display:none!important}\n#finDash .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}\n#finDash .bar select,#finDash .bar button{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px}\n#finDash .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n#finDash .seg button{border:0;border-radius:0;background:#fff;padding:7px 10px;cursor:pointer}\n#finDash .seg button.on{background:var(--acc);color:#fff}\n#finDash .sp{flex:1}\n#finDash .meta{color:var(--mute);font-size:12px}\n#finDash .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}\n#finDash .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;cursor:pointer}\n#finDash .tile.on{outline:2px solid var(--acc)}\n#finDash .tile .l{color:var(--ink2);font-size:12px}\n#finDash .tile .v{font-size:21px;font-weight:600;margin:4px 0 2px;white-space:nowrap}\n#finDash .tile .d{font-size:12px;color:var(--ink2)}\n#finDash .up{color:var(--good)}#finDash .dn{color:var(--bad)}\n#finDash .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}\n#finDash .card h2{font-size:15px;margin:0 0 8px}\n#finDash .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink2);margin:4px 0 6px}\n#finDash .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}\n#finDash .legend span{cursor:pointer}#finDash .legend span.off{opacity:.35}\n#finDash .chart{position:relative}\n#finDash .chart svg{display:block;width:100%;height:auto}\n#finDash .tip{position:absolute;pointer-events:none;background:#1d2330;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-100%);margin-top:-8px}\n#finDash .tbl{width:100%;border-collapse:collapse;font-size:13px}\n#finDash .tbl th,#finDash .tbl td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}\n#finDash .tbl th:first-child,#finDash .tbl td:first-child{text-align:left}\n#finDash .tbl th{color:var(--ink2);font-weight:500;cursor:pointer;user-select:none;position:sticky;top:0;background:#fff}\n#finDash .tbl tbody tr{cursor:pointer}#finDash .tbl tbody tr:hover{background:#f2f5fb}\n#finDash .tbl tr.sel{background:#e8f0fc}\n#finDash .tbl tfoot td{font-weight:600}\n#finDash .scroll{overflow-x:auto}\n#finDash #fd-aud td,#finDash #fd-aud th{text-align:left;white-space:normal}\n#finDash .note{font-size:12px;color:var(--mute);margin-top:6px}\n#finDash .chip{display:inline-block;background:#eef2f8;border-radius:10px;padding:1px 8px;font-size:12px;color:var(--ink2)}\n@media (max-width:600px){#finDash .tile .v{font-size:18px}#finDash .tbl .opt{display:none}}\n#finDash{color:var(--ink);font-size:14px}\n#finDash h3.fd-h{font-size:18px;margin:0}\n#finDash .bal-tot{font-size:26px;font-weight:600;margin:2px 0 8px}\n#finDash .bal .t{white-space:nowrap}\n#finDash .bal tr.e td{font-weight:600}\n#finDash .bal tr.l td:first-child{padding-left:22px}\n#finDash .bal tr.a td{color:var(--ink2);font-size:12px}\n#finDash .bal tr.a td:first-child{padding-left:40px}\n#finDash .bal .w{color:#b26a00}\n#finDash .bal .tm{color:var(--mute);font-size:12px;font-weight:400}\n#finDash .fd-empty{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--ink2);margin-bottom:14px}";
+var TPL = "<div id=\"finDash\">\n    <div class=\"bar\">\n      <h3 class=\"fd-h\">Фінанси мережі</h3>\n      <span class=\"sp\"></span>\n      <span class=\"meta\" id=\"fd-built\"></span>\n    </div>\n    <div class=\"card hidden\" id=\"fd-bal\">\n      <div class=\"bar\" style=\"margin-bottom:6px\"><h2 style=\"margin:0\">Залишок коштів на рахунках</h2><span class=\"sp\"></span><span class=\"meta\" id=\"fd-balAt\"></span><button id=\"fd-balRef\">🔄 Оновити залишки</button></div>\n      <div id=\"fd-balBody\"></div>\n      <div class=\"note\">ПриватБанк API (balance), оновлюється разом із нічною випискою. Клік на юрособу — локації, клік на локацію з кількома рахунками — рахунки.</div>\n    </div>\n    <div class=\"fd-empty hidden\" id=\"fd-empty\"></div>\n    <div id=\"fd-body\">\n    <div class=\"bar\">\n      <select id=\"fd-loc\"></select>\n      <select id=\"fd-yr\"></select>\n      <select id=\"fd-mo\"></select>\n      <div class=\"seg\" id=\"fd-per\"><button data-p=\"m\" class=\"on\">Місяць</button><button data-p=\"ytd\">З початку року</button></div>\n    </div>\n    <div class=\"tiles\" id=\"fd-tiles\"></div>\n    <div class=\"card\">\n      <h2 id=\"fd-chTitle\">Виручка по місяцях</h2>\n      <div class=\"legend\" id=\"fd-leg\"></div>\n      <div class=\"chart\" id=\"fd-chart\"></div>\n      <div class=\"note\">Клік на плитку — показник на графіку. Клік на рік у легенді — сховати / показати.</div>\n    </div>\n    <div class=\"card\">\n      <h2 id=\"fd-tbTitle\">Локації</h2>\n      <div class=\"scroll\"><table class=\"tbl\" id=\"fd-tb\"></table></div>\n      <div class=\"note\" id=\"fd-tbNote\">Клік на рядок — показники локації. Клік на заголовок — сортування.</div>\n    </div>\n    <div class=\"note\" id=\"fd-foot\"></div>\n    </div>\n    <div class=\"card hidden\" id=\"fd-adm\" style=\"margin-top:14px\">\n      <h2>Знімок (лише CFO)</h2>\n      <div class=\"bar\"><button id=\"fd-reb\">Зібрати знімок 2021–2026</button><span class=\"meta\" id=\"fd-rebSt\"></span></div>\n      <div class=\"scroll\"><table class=\"tbl\" id=\"fd-aud\"></table></div>\n    </div>\n  </div>";
 var _rz; window.addEventListener('resize', function(){ clearTimeout(_rz); _rz = setTimeout(function(){ if (D && $('chart')) chart(); }, 200); });
 window.finDashAllowed = allowed;
 window.renderFinance = function(el){ D = null; el.innerHTML = '<style>' + CSS + '</style>' + TPL; bind(); load(); };

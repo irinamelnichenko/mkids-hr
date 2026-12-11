@@ -1,6 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
-// v7.711: OPEX — запис без журналу заборонено: рядок журналу готується ДО запису клітинки й дописується навіть після помилки; референс уже в журналі → сума вдруге не пишеться; виправлено «+ salRow» (v7.699: падіння після запису — автовнесення 10.12 дописало оренду ×3 в Оранж/Позняки/Голосієво/Кар'єрна і 599 ×2 у Тичини); opexLogBackfill — журнал для цих 5 платежів (один раз на тіку, клітинку не чіпає)
+// v7.712: «💰 ФІНАНСИ» — плитка «Залишок коштів» = реальні залишки ПриватБанку (API balance) по рахунках: мережа → юрособа (Реквізити_Локацій, кол. C) → локація → рахунок; аркуш «Банк_Залишки»; оновлення в bankNightly + POST bankBalancesRefresh; GET getBankBalances (лише CFO, не засновник); банк не відповів — «⚠️ немає даних», не нуль. До деплою — виправлення v7.711 «+ salRow» без opexLogBackfill
+// v7.711: OPEX — запис без журналу заборонено: рядок журналу готується ДО запису клітинки й дописується навіть після помилки; референс уже в журналі → сума вдруге не пишеться; виправлено «+ salRow» (v7.699: падіння після запису — автовнесення 10.12 дописало оренду ×3 в Оранж/Позняки/Голосієво/Кар'єрна і 599 ×2 у Тичини); (v7.712: opexLogBackfill прибрано — витрати 10.12 скасовано 11.12)
 // v7.710: «❓ СТАТТЯ ВИТРАТИ» — контрагент з різними статтями на локації (Епіцентр: ремонт / канцтовари / методчастина) статтю автоматично не отримує ніколи: авто лише коли ВСІ внесення контрагента на локації в одній статті (≥ 2); вибір у блоці / відповідь директора / рознесення правило для такого контрагента не створюють; кнопки — статті з історії цього контрагента; «✂️ Розділити» (catPaySplit): одна витрата → кілька статей, сума частин = платежу, ЗП-частина — позначка «внести у Звірці ЗП», розділені правил не створюють; catRulesAudit — правила й мапа контрагентів, що суперечать історії (прибрати)
 // v7.709: «❓ СТАТТЯ ВИТРАТИ» = витрати з виписки за період вгорі (за замовч. попередній робочий день; пн — пт…нд) без статті + рахунок із групи (ЄДРПОУ / № / отримувач); неоплачені рахунки не показуємо; вікно 60 днів (v7.708) скасовано
 // v7.708: ЄДРПОУ+сума і № рахунку в призначенні — вікно від дати рахунку до +60 днів (раніше дати рахунку — не збіг)
@@ -11728,7 +11729,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.711', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.712', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11744,7 +11745,6 @@ function doGet(e) {
     else if (action === 'getRcAutoStatus')           result = getRcAutoStatus(e.parameter || {});     // v7.661 стан автовнесення (CFO id 1)
     else if (action === 'getRcRoster')               result = getRcRoster(e.parameter || {});         // v7.660 діти локації для «Залишилось рознести»
     else if (action === 'getOpexPending')            result = getOpexPending(e.parameter || {});      // v7.671 «Залишилось рознести — витрати» (CFO)
-    else if (action === 'opexLogBackfill')           result = opexLogBackfill(e.parameter || {});     // v7.711 журнал для витрат, записаних 10.12 без журналу (CFO; apply=1)
     else if (action === 'getOpexAutoStatus')         result = getOpexAutoStatus(e.parameter || {});   // v7.671 перемикач автовнесення витрат (CFO id 1)
     else if (action === 'getRcPendingCount')         result = getRcPendingCount(e.parameter || {});   // v7.656 лічильник у меню   // v7.644 автовнесення надходжень (CFO)
     else if (action === 'getReconcileLog')           result = getReconcileLog({child:e.parameter.child||'', loc:e.parameter.loc||'', from:e.parameter.from||'', to:e.parameter.to||''}); // v7.94
@@ -11756,6 +11756,7 @@ function doGet(e) {
     else if (action === 'cashOptions')        result = cashOptions(e.parameter || {});     // v7.373 готівка: статті/рядки
     else if (action === 'cashList')           result = cashList(e.parameter || {});        // v7.373 готівка: журнал місяця
     else if (action === 'bankStatus')         result = bankStatus(e.parameter || {});      // v7.375 банк: токени (маска) + рахунки
+    else if (action === 'getBankBalances')    result = getBankBalances(e.parameter || {});   // v7.712 залишки на рахунках (CFO, з аркуша)
     else if (action === 'bankFetch')          result = bankFetch(e.parameter || {});       // v7.375 банк: транзакції за період (формат виписки)
     else if (action === 'invoiceRecDay')      result = invoiceRecDay(e.parameter || {});      // v7.542 звірка надходжень за день (CFO, читання)
     else if (action === 'getCatPending')      result = getCatPending(e.parameter || {});   // v7.701 «❓ Стаття витрати»
@@ -12018,6 +12019,7 @@ function doPost(e) {
     else if (body.action === 'cashAdd')                   result = cashAdd(body);               // v7.373 готівка (CFO, dryRun)
     else if (body.action === 'cashCancel')                result = cashCancel(body);            // v7.373 скасування готівки
     else if (body.action === 'bankTokenSet')              result = bankTokenSet(body);          // v7.375 банк: токен (CFO; перевірка з Google)
+    else if (body.action === 'bankBalancesRefresh')       result = bankBalancesRefresh(body);   // v7.712 «🔄 Оновити залишки» (CFO)
     else if (body.action === 'bankAccountMark')           result = bankAccountMark(body);       // v7.378 офісний рахунок
     else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 03:00 (v7.662)
     else if (body.action === 'invoiceAutoMatchRange')     result = invoiceAutoMatchRange(body); // v7.411 автозвірка заявок за період (CFO, dryRun за замовч.)
@@ -23523,6 +23525,98 @@ function _pbGet(token, path){
   return {ok:true, code:code, json:j};
 }
 function _pbDmy(iso){ var p = String(iso).split('-'); return p[2] + '-' + p[1] + '-' + p[0]; }   // 2026-10-01 → 01-10-2026
+// ═══ v7.712: ЗАЛИШКИ НА РАХУНКАХ (ПриватБанк API «balance») — дашборд «💰 Фінанси», лише CFO ═══
+// Нічне завантаження виписки (bankNightly) і кнопка «🔄 Оновити залишки» (POST bankBalancesRefresh) → аркуш «Банк_Залишки»
+//   (один рядок на рахунок, останній стан). Банк не відповів / рахунку немає у відповіді → залишок порожній + «Помилка»
+//   (на дашборді «⚠️ немає даних», не нуль). Юрособа й локація — з «Реквізити_Локацій» (A локація, C юрособа, E IBAN);
+//   рахунок без реквізитів — юрособа = назва токена, локація «🏢 Без локації (офіс / службовий)». CF, бюджети, Payment не чіпаються.
+var BANK_BAL_SHEET = 'Банк_Залишки';
+var BANK_BAL_HEADER = ['Рахунок', 'Назва в банку', 'Залишок', 'Валюта', 'Дата залишку', 'Отримано', 'Токен', 'Помилка'];
+var BANK_BAL_NOLOC = '🏢 Без локації (офіс / службовий)';
+// Чиста (тест): відповіді банку по токенах → рядки аркуша. tokens: {key:{label, accounts:{iban:name}}}; resp: {key:{ok, error, balances:[…]}}
+function _bankBalRows(tokens, resp, dateDmy, atStr){
+  var rows = [], seen = {};
+  Object.keys(tokens || {}).forEach(function(k){
+    var t = tokens[k] || {}, r = (resp || {})[k] || {ok:false, error:'не запитано'}, got = {};
+    if (r.ok) (r.balances || []).forEach(function(b){
+      var acc = String(b.acc || '').replace(/\s+/g, '').toUpperCase(); if (!acc || seen[acc]) return;
+      var n = parseFloat(String(b.balanceOut == null ? '' : b.balanceOut).replace(',', '.'));
+      seen[acc] = got[acc] = 1;
+      rows.push([acc, String(b.nameACC || (t.accounts || {})[acc] || '').trim(), isFinite(n) ? Math.round(n * 100) / 100 : '',
+                 String(b.currency || 'UAH'), dateDmy, atStr, t.label || k, isFinite(n) ? '' : 'банк не дав залишку']);
+    });
+    Object.keys(t.accounts || {}).forEach(function(acc){
+      acc = String(acc).replace(/\s+/g, '').toUpperCase(); if (seen[acc]) return; seen[acc] = 1;
+      rows.push([acc, String((t.accounts || {})[acc] || '').trim(), '', 'UAH', dateDmy, atStr, t.label || k,
+                 r.ok ? 'рахунку немає у відповіді банку' : ('банк не відповів: ' + String(r.error || '').slice(0, 150))]);
+    });
+  });
+  return rows;
+}
+// Усі сторінки «balance» одного токена за сьогодні
+function _pbBalances(token, dmy){
+  var out = [], follow = '', guard = 0;
+  do {
+    var r = _pbGet(token, 'balance?startDate=' + dmy + '&endDate=' + dmy + '&limit=100' + (follow ? '&followId=' + encodeURIComponent(follow) : ''));
+    if (!r.ok) return {ok:false, error:r.error};
+    out = out.concat(r.json.balances || []);
+    follow = r.json.exist_next_page ? String(r.json.next_page_id || '') : '';
+  } while (follow && ++guard < 20);
+  return {ok:true, balances:out};
+}
+function _bankBalRefresh(){
+  var all = _pbTokens(), now = new Date(), dmy = Utilities.formatDate(now, 'Europe/Kiev', 'dd-MM-yyyy'), resp = {}, toks = {};
+  Object.keys(all).forEach(function(k){ toks[k] = {label:all[k].label, accounts:all[k].accounts || {}}; resp[k] = _pbBalances(all[k].token, dmy); });
+  var rows = _bankBalRows(toks, resp, dmy.replace(/-/g, '.'), Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'));
+  var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, true);
+  var lr = sh.getLastRow(); if (lr > 1) sh.getRange(2, 1, lr - 1, BANK_BAL_HEADER.length).clearContent();
+  if (rows.length){ sh.getRange(2, 1, rows.length, 1).setNumberFormat('@'); sh.getRange(2, 1, rows.length, BANK_BAL_HEADER.length).setValues(rows); }
+  try { CacheService.getScriptCache().remove('bank_bal'); } catch(_c){}
+  var errs = rows.filter(function(r){ return r[7]; }).length;
+  return {ok:true, accounts:rows.length, errors:errs, tokenErrors:Object.keys(resp).filter(function(k){ return !resp[k].ok; }).map(function(k){ return all[k].label + ': ' + resp[k].error; })};
+}
+// Чиста (тест): рядки аркуша + реквізити (IBAN → {loc, org}) → юрособа → локація → рахунок. Сума — лише UAH з відповіддю банку.
+function _bankBalTree(rows, accs){
+  var ents = {}, total = 0, errN = 0, at = '';
+  var add = function(o, v){ if (v === '' || v == null) o.err++; else o.total = Math.round((o.total + v) * 100) / 100; };
+  (rows || []).forEach(function(r){
+    var iban = String(r[0] || '').replace(/\s+/g, '').toUpperCase(); if (!iban) return;
+    var a = (accs || {})[iban] || {}, en = a.org || String(r[6] || '').trim() || 'Інше', loc = a.loc || BANK_BAL_NOLOC;
+    var cur = String(r[3] || 'UAH'), num = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? '' : Number(r[2]);
+    var err = String(r[7] || '') || (num === '' ? 'немає даних' : '');
+    var acc = {iban:iban, name:String(r[1] || ''), bal:err ? null : num, cur:cur, date:String(r[4] || ''), at:String(r[5] || ''), err:err};
+    var E = ents[en] || (ents[en] = {name:en, total:0, err:0, locs:{}}), L = E.locs[loc] || (E.locs[loc] = {loc:loc, total:0, err:0, accounts:[]});
+    L.accounts.push(acc);
+    var v = (!err && cur === 'UAH') ? num : (err ? '' : null);
+    if (v !== null){ add(L, v); add(E, v); if (v === '') errN++; else total = Math.round((total + v) * 100) / 100; }
+    if (acc.at && (!at || acc.at > at)) at = acc.at;
+  });
+  var list = Object.keys(ents).map(function(k){ var E = ents[k];
+    E.locs = Object.keys(E.locs).map(function(l){ return E.locs[l]; }).sort(function(x, y){ return x.loc === BANK_BAL_NOLOC ? 1 : y.loc === BANK_BAL_NOLOC ? -1 : x.loc.localeCompare(y.loc, 'uk'); });
+    return E; }).sort(function(x, y){ return y.total - x.total; });
+  return {total:total, errors:errN, at:at, entities:list};
+}
+// Лише CFO (не засновник): дійсний токен сесії, або actorId CFO, коли сесії немає (як інші дії банку)
+function _bankBalOk(p){
+  var a = _CURRENT_AUTH; if (a) return !a.founder && _bankCfo(a.id);
+  return _bankCfo((p || {}).actorId);
+}
+// GET ?action=getBankBalances — залишки для дашборду (з аркуша, без запиту до банку)
+function getBankBalances(p){
+  if (!_bankBalOk(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, false);
+  var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
+  rows = rows.map(function(r){ return r.map(function(x){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', 'dd.MM.yyyy') : x; }); });
+  var t = _bankBalTree(rows, _rcLocAccounts(_rcReqValuesCached()));
+  t.ok = true; t.empty = !rows.length; return t;
+}
+// POST {action:'bankBalancesRefresh'} — запитати банк зараз (CFO) і віддати свіже дерево
+function bankBalancesRefresh(body){
+  if (!_bankBalOk(body)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'Система зайнята — спробуйте ще раз'};
+  var r; try { r = _bankBalRefresh(); } finally { try { lock.releaseLock(); } catch(_r){} }
+  var t = getBankBalances(body); t.refresh = r; return t;
+}
 // POST {action:'bankTokenSet', actorId, label, token} — додати/оновити токен (перевіряє його запитом до банку З СЕРВЕРІВ GOOGLE).
 // {action:'bankTokenSet', key, remove:true} — прибрати.
 function bankTokenSet(body){
@@ -23676,6 +23770,7 @@ function _bankNightly__impl(){
   try { r.salPay = _bankSalPayIngest(r.groups); } catch(e){ _tgErr('bank:salpay', e); }   // v7.664 списання для «Фонд ЗП»
   try { r.rcAuto = _rcAutoQueue(r); } catch(e){ _tgErr('rc:auto', e); }   // v7.644 автовнесення надходжень — у тіках invoiceQueueTick
   try { r.warm = _reconcileWarm(); } catch(e){ _tgErr('rc:warm', e); }   // v7.704 прогрів «❓ Стаття витрати» і «Залишилось рознести»
+  try { r.balances = _bankBalRefresh(); } catch(e){ _tgErr('bank:bal', e); }   // v7.712 залишки на рахунках для дашборду «💰 Фінанси»
   return r;
 }
 // ═══ v7.644: АВТОВНЕСЕННЯ НАДХОДЖЕНЬ ═══════════════════════════════════════════════════════════════════
@@ -24571,69 +24666,6 @@ function _opxApplyOne(row, parts, by, dry){
   if (!dry && res.written && row.plan && row.plan.invId) out.invClosed = _opxInvClose(row.plan.invId, String(p.ref || ''), p.date, row.iban, by);
   return out;
 }
-// ═══ v7.711: ВІДНОВЛЕННЯ ЖУРНАЛУ — витрати, записані в OPEX 10.12.2026 без рядка в OPEX_Витрати_Лог (помилка «salRow is not defined») ═══
-// Автовнесення тричі дописало суму (Оранж AI3, Позняки AI3, Голосієво AI3, Кар'єрна AI3, Тичини AI4); зайві доданки прибрано вручну 11.12, у клітинці — рівно 1 раз.
-// Тут: для кожного референсу, якщо платіж ще в «Залишилось рознести» і сума стоїть у клітинці статті плану РІВНО 1 раз — дописуємо рядок журналу «внесено»
-// (клітинку НЕ чіпаємо). Інакше — лише звіт. Один раз сам на першому тіку автовнесення (до запису), або GET opexLogBackfill[&apply=1] (CFO).
-var OPX_BF711_KEY = 'OPX_BACKFILL_711';
-var OPX_BF711 = [{loc:'Оранж', ref:'JBKLQCAOFDE77R.1'}, {loc:'Позняки', ref:'JBKLQCAOFDAX8I.1'}, {loc:'Голосієво', ref:'JBKLQCAOFDAWJL.1'},
-                 {loc:"Кар'єрна", ref:'JBKLQCAOFDAD1M.1'}, {loc:'Тичини', ref:'JBKLQCAOFDC7JD.1'}];
-// Чиста (тест): скільки разів сума amount стоїть окремим доданком (+) у формулі / значенні клітинки
-function _opxTermCount(formula, value, amount){
-  var a = Math.round(Number(amount) * 100), f = String(formula || '');
-  if (!f){ return Math.round((Number(value) || 0) * 100) === a ? 1 : 0; }
-  var t = _fxParseArith(f); if (!t || t === 'ref') return -1;
-  return t.filter(function(x){ return Math.round(x.val * 100) === a; }).length;
-}
-function _opxLogBackfill(apply){
-  var l = _opxPendList(), byKey = {}, out = [], rows = [], now = new Date();
-  l.pending.forEach(function(x){ byKey[x.key] = x; });
-  OPX_BF711.forEach(function(t){
-    var r = {loc:t.loc, ref:t.ref}, row = byKey['R|' + t.ref];
-    if (!row){ r.status = 'немає в «Залишилось рознести» (вже в журналі / пропущено)'; return out.push(r); }
-    var parts = row.plan && row.plan.parts || [];
-    if (row.loc !== t.loc || parts.length !== 1 || !parts[0].cat){ r.status = 'план не одна стаття — вручну'; return out.push(r); }
-    var p = row.p, mon = Number(String(p.date).slice(3, 5)), yr = Number(String(p.date).slice(6, 10)), cat = _opexNormalizeCategoryName(parts[0].cat);
-    var ls = _opexLocSheet(t.loc, yr); if (!ls){ r.status = 'OPEX-файл не знайдено'; return out.push(r); }
-    var A = ls.sheet.getRange(1, 1, 30, 1).getValues(), rn = 0;
-    for (var i = 2; i < 30 && !rn; i++) if (_opexNormalizeCategoryName(String(A[i][0] || '')).trim().toLowerCase() === cat.toLowerCase()) rn = i + 1;
-    if (!rn){ r.status = 'статтю «' + cat + '» не знайдено'; return out.push(r); }
-    var cell = ls.sheet.getRange(rn, (mon - 1) * 3 + 2), n = _opxTermCount(cell.getFormula(), cell.getValue(), p.amount);
-    r.cell = _colLetter((mon - 1) * 3 + 1) + rn; r.amount = Number(p.amount); r.inCell = n; r.cat = cat;
-    if (n !== 1){ r.status = n > 1 ? '⚠️ у клітинці ' + n + ' рази — журнал не пишу, прибрати зайве' : '⚠️ суми в клітинці немає — журнал не пишу'; return out.push(r); }
-    r.status = apply ? 'журнал дописано' : 'буде дописано';
-    rows.push([t.loc, row.iban, p.date, p.ref, p.edrpou, Number(p.amount), cat, mon, now, 'відновлено (v7.711)', 'внесено', 'запис 10.12 без журналу (salRow) — журнал відновлено, клітинку не змінено', p.counterparty || '', String(p.purpose || '').slice(0, 500), yr]);
-    out.push(r);
-  });
-  if (apply && rows.length){
-    var sh = _opexEnsureCfgSheet(OPEX_EXP_LOG_SHEET, OPEX_EXP_LOG_HEADER, true);
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, OPEX_EXP_LOG_HEADER.length).setValues(rows);
-  }
-  return {ok:true, applied:!!apply, logged:apply ? rows.length : 0, items:out};
-}
-// GET ?action=opexLogBackfill&actorId=[&apply=1] — CFO; без apply лише показує
-function opexLogBackfill(p){
-  p = p || {};
-  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  var apply = String(p.apply || '') === '1' || p.apply === true;
-  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return {ok:false, error:'LOCK_TIMEOUT'};
-  try {
-    var P = PropertiesService.getScriptProperties();
-    if (apply && P.getProperty(OPX_BF711_KEY)) return {ok:true, already:JSON.parse(P.getProperty(OPX_BF711_KEY))};
-    var res = _opxLogBackfill(apply);
-    if (apply) P.setProperty(OPX_BF711_KEY, JSON.stringify({at:formatDate(new Date()), logged:res.logged, items:res.items}));
-    return res;
-  } finally { lock.releaseLock(); }
-}
-function _opxBackfillOnce(){
-  var P = PropertiesService.getScriptProperties(); if (P.getProperty(OPX_BF711_KEY)) return;
-  var lock = LockService.getScriptLock(); if (!lock.tryLock(0)) return;
-  try {
-    if (P.getProperty(OPX_BF711_KEY)) return;
-    var res = _opxLogBackfill(true);
-    P.setProperty(OPX_BF711_KEY, JSON.stringify({at:formatDate(new Date()), logged:res.logged, items:res.items}));
-  } catch(e){ _tgErr('opx:backfill711', e); } finally { lock.releaseLock(); }
-}
 // POST {action:'opexPendApply', key, parts?, dryRun?} — «Внести» з рядка (parts нема → план 🟢); {keys, auto:true} — усі 🟢 (CFO)
 function opexPendApply(body){
   body = body || {};
@@ -24653,7 +24685,6 @@ function opexPendApply(body){
 // Нічне автовнесення: тік invoiceQueueTick після 03:00 — лише коли OPX_AUTO_APPLY=on, лише 🟢 і лише списання від дня ввімкнення
 function _opxAutoPiggy(){
   var P = PropertiesService.getScriptProperties();
-  _opxBackfillOnce();   // v7.711: спершу журнал для записаних 10.12 без журналу — інакше автовнесення допише їх ще раз
   if (!_opxAutoOn() || P.getProperty('OPX_AUTO_DIRTY') !== '1' || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
   if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'H')) < RC_NIGHT_HOUR) return;
   var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
