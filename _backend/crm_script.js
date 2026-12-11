@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // m.kids CRM — Google Apps Script v7.625
+// v7.711: OPEX — запис без журналу заборонено: рядок журналу готується ДО запису клітинки й дописується навіть після помилки; референс уже в журналі → сума вдруге не пишеться; виправлено «+ salRow» (v7.699: падіння після запису — автовнесення 10.12 дописало оренду ×3 в Оранж/Позняки/Голосієво/Кар'єрна і 599 ×2 у Тичини); opexLogBackfill — журнал для цих 5 платежів (один раз на тіку, клітинку не чіпає)
 // v7.710: «❓ СТАТТЯ ВИТРАТИ» — контрагент з різними статтями на локації (Епіцентр: ремонт / канцтовари / методчастина) статтю автоматично не отримує ніколи: авто лише коли ВСІ внесення контрагента на локації в одній статті (≥ 2); вибір у блоці / відповідь директора / рознесення правило для такого контрагента не створюють; кнопки — статті з історії цього контрагента; «✂️ Розділити» (catPaySplit): одна витрата → кілька статей, сума частин = платежу, ЗП-частина — позначка «внести у Звірці ЗП», розділені правил не створюють; catRulesAudit — правила й мапа контрагентів, що суперечать історії (прибрати)
 // v7.709: «❓ СТАТТЯ ВИТРАТИ» = витрати з виписки за період вгорі (за замовч. попередній робочий день; пн — пт…нд) без статті + рахунок із групи (ЄДРПОУ / № / отримувач); неоплачені рахунки не показуємо; вікно 60 днів (v7.708) скасовано
 // v7.708: ЄДРПОУ+сума і № рахунку в призначенні — вікно від дати рахунку до +60 днів (раніше дати рахунку — не збіг)
@@ -11727,7 +11728,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.710', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.711', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11743,6 +11744,7 @@ function doGet(e) {
     else if (action === 'getRcAutoStatus')           result = getRcAutoStatus(e.parameter || {});     // v7.661 стан автовнесення (CFO id 1)
     else if (action === 'getRcRoster')               result = getRcRoster(e.parameter || {});         // v7.660 діти локації для «Залишилось рознести»
     else if (action === 'getOpexPending')            result = getOpexPending(e.parameter || {});      // v7.671 «Залишилось рознести — витрати» (CFO)
+    else if (action === 'opexLogBackfill')           result = opexLogBackfill(e.parameter || {});     // v7.711 журнал для витрат, записаних 10.12 без журналу (CFO; apply=1)
     else if (action === 'getOpexAutoStatus')         result = getOpexAutoStatus(e.parameter || {});   // v7.671 перемикач автовнесення витрат (CFO id 1)
     else if (action === 'getRcPendingCount')         result = getRcPendingCount(e.parameter || {});   // v7.656 лічильник у меню   // v7.644 автовнесення надходжень (CFO)
     else if (action === 'getReconcileLog')           result = getReconcileLog({child:e.parameter.child||'', loc:e.parameter.loc||'', from:e.parameter.from||'', to:e.parameter.to||''}); // v7.94
@@ -24569,6 +24571,69 @@ function _opxApplyOne(row, parts, by, dry){
   if (!dry && res.written && row.plan && row.plan.invId) out.invClosed = _opxInvClose(row.plan.invId, String(p.ref || ''), p.date, row.iban, by);
   return out;
 }
+// ═══ v7.711: ВІДНОВЛЕННЯ ЖУРНАЛУ — витрати, записані в OPEX 10.12.2026 без рядка в OPEX_Витрати_Лог (помилка «salRow is not defined») ═══
+// Автовнесення тричі дописало суму (Оранж AI3, Позняки AI3, Голосієво AI3, Кар'єрна AI3, Тичини AI4); зайві доданки прибрано вручну 11.12, у клітинці — рівно 1 раз.
+// Тут: для кожного референсу, якщо платіж ще в «Залишилось рознести» і сума стоїть у клітинці статті плану РІВНО 1 раз — дописуємо рядок журналу «внесено»
+// (клітинку НЕ чіпаємо). Інакше — лише звіт. Один раз сам на першому тіку автовнесення (до запису), або GET opexLogBackfill[&apply=1] (CFO).
+var OPX_BF711_KEY = 'OPX_BACKFILL_711';
+var OPX_BF711 = [{loc:'Оранж', ref:'JBKLQCAOFDE77R.1'}, {loc:'Позняки', ref:'JBKLQCAOFDAX8I.1'}, {loc:'Голосієво', ref:'JBKLQCAOFDAWJL.1'},
+                 {loc:"Кар'єрна", ref:'JBKLQCAOFDAD1M.1'}, {loc:'Тичини', ref:'JBKLQCAOFDC7JD.1'}];
+// Чиста (тест): скільки разів сума amount стоїть окремим доданком (+) у формулі / значенні клітинки
+function _opxTermCount(formula, value, amount){
+  var a = Math.round(Number(amount) * 100), f = String(formula || '');
+  if (!f){ return Math.round((Number(value) || 0) * 100) === a ? 1 : 0; }
+  var t = _fxParseArith(f); if (!t || t === 'ref') return -1;
+  return t.filter(function(x){ return Math.round(x.val * 100) === a; }).length;
+}
+function _opxLogBackfill(apply){
+  var l = _opxPendList(), byKey = {}, out = [], rows = [], now = new Date();
+  l.pending.forEach(function(x){ byKey[x.key] = x; });
+  OPX_BF711.forEach(function(t){
+    var r = {loc:t.loc, ref:t.ref}, row = byKey['R|' + t.ref];
+    if (!row){ r.status = 'немає в «Залишилось рознести» (вже в журналі / пропущено)'; return out.push(r); }
+    var parts = row.plan && row.plan.parts || [];
+    if (row.loc !== t.loc || parts.length !== 1 || !parts[0].cat){ r.status = 'план не одна стаття — вручну'; return out.push(r); }
+    var p = row.p, mon = Number(String(p.date).slice(3, 5)), yr = Number(String(p.date).slice(6, 10)), cat = _opexNormalizeCategoryName(parts[0].cat);
+    var ls = _opexLocSheet(t.loc, yr); if (!ls){ r.status = 'OPEX-файл не знайдено'; return out.push(r); }
+    var A = ls.sheet.getRange(1, 1, 30, 1).getValues(), rn = 0;
+    for (var i = 2; i < 30 && !rn; i++) if (_opexNormalizeCategoryName(String(A[i][0] || '')).trim().toLowerCase() === cat.toLowerCase()) rn = i + 1;
+    if (!rn){ r.status = 'статтю «' + cat + '» не знайдено'; return out.push(r); }
+    var cell = ls.sheet.getRange(rn, (mon - 1) * 3 + 2), n = _opxTermCount(cell.getFormula(), cell.getValue(), p.amount);
+    r.cell = _colLetter((mon - 1) * 3 + 1) + rn; r.amount = Number(p.amount); r.inCell = n; r.cat = cat;
+    if (n !== 1){ r.status = n > 1 ? '⚠️ у клітинці ' + n + ' рази — журнал не пишу, прибрати зайве' : '⚠️ суми в клітинці немає — журнал не пишу'; return out.push(r); }
+    r.status = apply ? 'журнал дописано' : 'буде дописано';
+    rows.push([t.loc, row.iban, p.date, p.ref, p.edrpou, Number(p.amount), cat, mon, now, 'відновлено (v7.711)', 'внесено', 'запис 10.12 без журналу (salRow) — журнал відновлено, клітинку не змінено', p.counterparty || '', String(p.purpose || '').slice(0, 500), yr]);
+    out.push(r);
+  });
+  if (apply && rows.length){
+    var sh = _opexEnsureCfgSheet(OPEX_EXP_LOG_SHEET, OPEX_EXP_LOG_HEADER, true);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, OPEX_EXP_LOG_HEADER.length).setValues(rows);
+  }
+  return {ok:true, applied:!!apply, logged:apply ? rows.length : 0, items:out};
+}
+// GET ?action=opexLogBackfill&actorId=[&apply=1] — CFO; без apply лише показує
+function opexLogBackfill(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var apply = String(p.apply || '') === '1' || p.apply === true;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return {ok:false, error:'LOCK_TIMEOUT'};
+  try {
+    var P = PropertiesService.getScriptProperties();
+    if (apply && P.getProperty(OPX_BF711_KEY)) return {ok:true, already:JSON.parse(P.getProperty(OPX_BF711_KEY))};
+    var res = _opxLogBackfill(apply);
+    if (apply) P.setProperty(OPX_BF711_KEY, JSON.stringify({at:formatDate(new Date()), logged:res.logged, items:res.items}));
+    return res;
+  } finally { lock.releaseLock(); }
+}
+function _opxBackfillOnce(){
+  var P = PropertiesService.getScriptProperties(); if (P.getProperty(OPX_BF711_KEY)) return;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(0)) return;
+  try {
+    if (P.getProperty(OPX_BF711_KEY)) return;
+    var res = _opxLogBackfill(true);
+    P.setProperty(OPX_BF711_KEY, JSON.stringify({at:formatDate(new Date()), logged:res.logged, items:res.items}));
+  } catch(e){ _tgErr('opx:backfill711', e); } finally { lock.releaseLock(); }
+}
 // POST {action:'opexPendApply', key, parts?, dryRun?} — «Внести» з рядка (parts нема → план 🟢); {keys, auto:true} — усі 🟢 (CFO)
 function opexPendApply(body){
   body = body || {};
@@ -24588,6 +24653,7 @@ function opexPendApply(body){
 // Нічне автовнесення: тік invoiceQueueTick після 03:00 — лише коли OPX_AUTO_APPLY=on, лише 🟢 і лише списання від дня ввімкнення
 function _opxAutoPiggy(){
   var P = PropertiesService.getScriptProperties();
+  _opxBackfillOnce();   // v7.711: спершу журнал для записаних 10.12 без журналу — інакше автовнесення допише їх ще раз
   if (!_opxAutoOn() || P.getProperty('OPX_AUTO_DIRTY') !== '1' || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
   if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'H')) < RC_NIGHT_HOUR) return;
   var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
@@ -24968,7 +25034,13 @@ function _opexDedupKey(ref, date, edrpou, amount, month){
 //   • it.skip:true — рішення «не вносити»: в OPEX не пишемо, але в лог кладемо статус «пропущено» з причиною.
 // Анти-дубль (v7.85): референс+сума+місяць; порожній ref → date+edrpou+сума+місяць — пер-локаційно.
 function opexAddExpenses(body){
-  var lock = null;
+  var lock = null, logRows = [], logSh = null, dryRun = true, written = 0, logFlushed = false;
+  function flushLog(){   // v7.711: журнал — рівно один раз (і в нормальному шляху, і після помилки посеред запису)
+    if (logFlushed || dryRun || !logRows.length || !logSh) return 0;
+    logFlushed = true;
+    logSh.getRange(logSh.getLastRow() + 1, 1, logRows.length, OPEX_EXP_LOG_HEADER.length).setValues(logRows);
+    return logRows.length;
+  }
   try {
     body = body || {};
     var loc    = String(body.loc || '').trim();   // глобальна (за замовч.) локація виписки
@@ -25010,6 +25082,7 @@ function opexAddExpenses(body){
     // і пропуски (щоб не спамити журнал дублями рішень «не вносити»).
     var logSh = _opexEnsureCfgSheet(OPEX_EXP_LOG_SHEET, OPEX_EXP_LOG_HEADER, !dryRun);
     var seenWrite = {}, seenSkip = {};   // loc → {dedupKey:true}
+    var seenRef = {};   // v7.711: референс платежу, уже внесений (будь-яка сума / місяць / локація) → другий раз не пишемо
     if (logSh){
       var ld = logSh.getDataRange().getValues();
       for (var li = 1; li < ld.length; li++){
@@ -25018,7 +25091,7 @@ function opexAddExpenses(body){
         // лог 0-based: 2=Дата, 3=Референс, 4=ЄДРПОУ, 5=Сума, 7=Місяць, 10=Статус
         var k = _opexDedupKey(ld[li][3], ld[li][2], ld[li][4], ld[li][5], ld[li][7]);
         if (String(ld[li][10] || '').trim() === 'пропущено'){ (seenSkip[lloc] = seenSkip[lloc] || {})[k] = true; }
-        else { (seenWrite[lloc] = seenWrite[lloc] || {})[k] = true; }
+        else { (seenWrite[lloc] = seenWrite[lloc] || {})[k] = true; var lref = String(ld[li][3] || '').trim(); if (lref) seenRef[lref] = true; }
       }
     }
 
@@ -25088,6 +25161,8 @@ function opexAddExpenses(body){
       // v7.85: анти-дубль референс+сума+місяць; порожній ref → date+edrpou+сума+місяць (пер-локаційно)
       var dedupKey = _opexDedupKey(ref, date, edrpou, amount, mon);
       if (seenWrite[iloc] && seenWrite[iloc][dedupKey]){ out.skipped = true; out.reason = 'уже застосовано (дубль)'; out.row = row; skipped++; return results.push(out); }
+      // v7.711: той самий референс платежу вже у журналі («внесено») — сума вдруге не дописується (повтор після помилки / таймауту)
+      if (ref && seenRef[ref]){ out.skipped = true; out.reason = 'уже застосовано (референс ' + ref + ' у журналі)'; out.row = row; skipped++; return results.push(out); }
 
       // 0-based факт місяця = (mon-1)*3+1 → 1-based для getRange: +1
       var factCol1 = (mon - 1) * 3 + 1 + 1;
@@ -25099,21 +25174,25 @@ function opexAddExpenses(body){
       var before = _opexNum(cell.getValue());
       var after  = before + amount;
       out.row = row; out.before = before; out.after = after; out.wasFormula = wasFormula;
+      out.cell = _colLetter(factCol1 - 1) + row;   // v7.711: було «+ salRow» (змінної немає) — падіння ПІСЛЯ запису в клітинку, журнал не писався (Оранж AI3 ×3, 10.12)
 
       if (!dryRun){
-        if (!_fxAddCell(cell, amount)) cell.setValue(after);   // v7.578 =…+сума
+        // v7.711: рядок журналу — ДО запису в клітинку; журнал дописується і при помилці далі (catch нижче). Клітинку не записано → рядок журналу знімається.
+        var logRow = [iloc, iban, date, ref, edrpou, amount, cat, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]);
+        logRows.push(logRow);
+        (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;   // дубль у ЦЬОМУ ж батчі теж відсіється
+        if (ref) seenRef[ref] = true;
+        try { if (!_fxAddCell(cell, amount)) cell.setValue(after); }   // v7.578 =…+сума
+        catch(we){ logRows.splice(logRows.indexOf(logRow), 1); delete seenWrite[iloc][dedupKey]; if (ref) delete seenRef[ref]; throw we; }
         _opexTouched[iloc] = true;   // v7.341: кеш цієї локації скинемо після запису
         if (wasFormula) formulaConverted++;
-        logRows.push([iloc, iban, date, ref, edrpou, amount, cat, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]));
-        (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;   // дубль у ЦЬОМУ ж батчі теж відсіється
       }
       written++;
-      out.cell = _colLetter(factCol1 - 1) + salRow;
       results.push(out);
     });
 
     if (!dryRun && logRows.length && logSh){
-      logSh.getRange(logSh.getLastRow() + 1, 1, logRows.length, OPEX_EXP_LOG_HEADER.length).setValues(logRows);
+      flushLog();   // v7.711
       // v7.544: стаття рознесення ≠ статті заявки — CFO виправила, запам'ятовуємо правило
       try { _catLearnFromAlloc(logRows.filter(function(x){ return x[10] === 'внесено' && x[3]; }).map(function(x){ return {loc:x[0], ref:String(x[3]), edrpou:x[4], cat:x[6]}; }), by); } catch(_cla){}
     }
@@ -25140,7 +25219,10 @@ function opexAddExpenses(body){
             formulaConverted: formulaConverted, categories: gctx.catList,   // v7.85: реальні назви статей OPEX-файлу (глоб. локації)
             results: results};
   } catch(e){
-    return {ok: false, error: String(e && e.message || e)};
+    // v7.711: помилка після запису клітинок — журнал однаково дописується (інакше повтор допише суму вдруге)
+    var logged = 0; try { logged = flushLog(); } catch(_fl){ try { _tgErr('opex:log', _fl); } catch(_x){} }
+    try { _tgErr('opex:add', e); } catch(_x2){}
+    return {ok: false, error: String(e && e.message || e), written: written || 0, logged: logged};
   } finally {
     if (lock){ try { lock.releaseLock(); } catch(_){} }
   }

@@ -3100,6 +3100,62 @@ if (src.indexOf('\nfunction _bankOnGroupMessage(') >= 0 && /v7\.680/.test(src)){
     {other: true, debtFb: true, cmt: true, catQ: true, noIgnore: true});
 }
 
+// ── v7.711: OPEX — запис без журналу заборонено; повтор за референсом не дописує суму (Оранж AI3 ×3, 10.12.2026) ──
+if (src.indexOf('\nfunction _opxTermCount(') >= 0){
+  const mk = () => {
+    const A = ['', 'ВИТРАТИ', 'ОРЕНДА', 'КОМУНАЛЬНІ ПОСЛУГИ'];
+    const cells = {}, key = (r, c) => r + ':' + c;
+    const sheet = {getLastRow: () => 30, getLastColumn: () => 37,
+      getRange: (r, c, nr, nc) => {
+        if (nr){ const out = []; for (let i = 0; i < nr; i++){ const row = []; for (let j = 0; j < nc; j++) row.push(c + j === 1 ? (A[r + i - 1] || '') : ''); out.push(row); } return {getValues: () => out}; }
+        const k = key(r, c); cells[k] = cells[k] || {f: '', v: ''};
+        return {getFormula: () => cells[k].f, getValue: () => cells[k].v, setValue: (v) => { cells[k] = {f: '', v}; }, setFormula: (f) => { cells[k] = {f, v: cells[k].v}; }, _k: k};
+      }};
+    const log = [OPEX_HDR.slice()];
+    const logSh = {getLastColumn: () => OPEX_HDR.length, getLastRow: () => log.length, getDataRange: () => ({getValues: () => log.map((r) => r.slice())}),
+      getRange: (r, c, nr) => ({setValues: (rows) => { rows.forEach((x) => log.push(x.slice())); }})};
+    let closedThrow = false;
+    const envO = {trim: env.trim, Logger: {log(){}}, LockService: {getScriptLock: () => ({waitLock(){}, releaseLock(){}})},
+      _opexLocSheet: () => ({sheet}), _opexEnsureCfgSheet: () => logSh, _entryAuthor: (b) => b || 'тест', getSalaryFopMap: () => ({items: []}),
+      _opYear: (y, d, def) => def, _isMonthClosed: () => { if (closedThrow) throw new Error('salRow is not defined'); return false; }, _isFrozenMonth: () => false,
+      _fxAddCell: (cell, amt) => { const f = cell.getFormula(); cell.setFormula((f || '=0') + '+' + amt); return true; },
+      _opexLogExtra: () => ['', ''], _catLearnFromAlloc: () => {}, _cacheBump: () => {}, _nameFold: (x) => x, _tgErr: () => {}, saveOpexContractor: () => ({ok: true}),
+      _catHistIndex: () => ({}), _catHistRows: () => [], _catLocMix: () => ({mixed: false}), _salRowsByNameLoc: () => [], _salSplitByAccrual: () => null};
+    const O = new Function(...Object.keys(envO), ['var OPEX_EXP_LOG_HEADER = ' + JSON.stringify(OPEX_HDR) + ';', varLine('OPEX_EXP_LOG_SHEET'), varLine('OPEX_SKIP_CAT'), varLine('PAY_BASE_YEAR'),
+      fn('_opexIsSkippedCategory'), fn('_opexNormalizeCategoryName'), fn('_opexNum'), fn('_opexDedupKey'), fn('_colLetter'), fn('opexAddExpenses'), fn('_fxParseArith'), fn('_opxTermCount'),
+      'return {opexAddExpenses, _opxTermCount};'].join('\n'))(...Object.values(envO));
+    return {O, cells, log, setThrow: (v) => { closedThrow = v; }};
+  };
+  const OPEX_HDR = JSON.parse(/var OPEX_EXP_LOG_HEADER\s*=\s*(\[[^\]]*\])/.exec(src)[1].replace(/'/g, '"'));
+  const rent = {loc: 'Оранж', category: 'ОРЕНДА', amount: 216271.5, month: 12, edrpou: '2895704765', ref: 'JBKLQCAOFDE77R.1', date: '10.12.2026'};
+  const comm = {loc: 'Оранж', category: 'КОМУНАЛЬНІ ПОСЛУГИ', amount: 599, month: 12, edrpou: '1', ref: 'R2', date: '10.12.2026'};
+  // 1) нормальний запис — клітинка + журнал; повтор того ж — пропуск
+  const a = mk();
+  const r1 = a.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [rent]});
+  const r2 = a.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [rent]});
+  const r3 = a.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [Object.assign({}, rent, {amount: 216271.49})]});   // той самий ref, інша сума
+  check('OPEX v7.711: запис + журнал, повтор не дописує', 'клітинка AI3 =…+216271.5 рівно раз; журнал 1 рядок; повтор (і той самий референс з іншою сумою) — пропуск; out.cell без падіння',
+    {ok1: r1.ok, cell: r1.results[0].cell, w1: r1.written, ok2: r2.ok, w2: r2.written, w3: r3.written, why3: /референс/.test(r3.results[0].reason), f: a.cells['3:35'].f, log: a.log.length - 1},
+    {ok1: true, cell: 'AI3', w1: 1, ok2: true, w2: 0, w3: 0, why3: true, f: '=0+216271.5', log: 1});
+  // 2) помилка ПІСЛЯ запису першої витрати (як 10.12) — журнал однаково дописано; повтор не дописує суму
+  const b = mk();
+  let calls = 0; b.setThrow(false);
+  const items = [rent, comm];
+  const orig = items[1]; items[1] = new Proxy(orig, {get: (o, k) => { if (k === 'month'){ calls++; b.setThrow(true); } return o[k]; }});
+  const e1 = b.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items});
+  b.setThrow(false);
+  const e2 = b.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [rent, comm]});
+  check('OPEX v7.711: падіння посеред запису', 'перша витрата записана й у журналі навіть при помилці; повтор: оренда пропущена (вже в журналі), комунальні записані раз — оренда в клітинці 1 раз',
+    {ok1: e1.ok, logged1: e1.logged, rentAfter1: b.cells['3:35'].f, w2: e2.written, rentAfter2: b.O._opxTermCount(b.cells['3:35'].f, 0, 216271.5), comm: b.cells['4:35'].f, log: b.log.length - 1},
+    {ok1: false, logged1: 1, rentAfter1: '=0+216271.5', w2: 1, rentAfter2: 1, comm: '=0+599', log: 2});
+  check('OPEX v7.711: скільки разів сума у формулі', '_opxTermCount: =216271,5+216271,5+216271,5 → 3; =2695+599+599 → 2 для 599; число → 1; посилання → −1',
+    [b.O._opxTermCount('=216271,5+216271,5+216271,5', 0, 216271.5), b.O._opxTermCount('=2695+599+599', 0, 599), b.O._opxTermCount('=2695+599', 0, 599), b.O._opxTermCount('', 599, 599), b.O._opxTermCount('=SUM(A1:A3)', 0, 599)],
+    [3, 2, 1, 1, -1]);
+  check('OPEX v7.711: «+ salRow» прибрано', 'у opexAddExpenses немає змінної salRow; журнал — до запису клітинки й у catch',
+    {salRow: /\+ salRow;/.test(fn('opexAddExpenses')), flushInCatch: /catch\(e\)\{[\s\S]{0,200}flushLog\(\)/.test(fn('opexAddExpenses')), backfillFirst: /_opxBackfillOnce\(\);[^\n]*\n\s*if \(!_opxAutoOn\(\)/.test(fn('_opxAutoPiggy'))},
+    {salRow: false, flushInCatch: true, backfillFirst: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
