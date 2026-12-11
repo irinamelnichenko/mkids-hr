@@ -23579,9 +23579,13 @@ function _bankBalRefresh(){
 function _bankBalTree(rows, accs){
   var ents = {}, total = 0, errN = 0, at = '';
   var add = function(o, v){ if (v === '' || v == null) o.err++; else o.total = Math.round((o.total + v) * 100) / 100; };
+  // рахунок без реквізитів → юрособа інших рахунків того ж токена (якщо вона одна), інакше назва токена
+  var tokOrg = {};
+  (rows || []).forEach(function(r){ var a = (accs || {})[String(r[0] || '').replace(/\s+/g, '').toUpperCase()], k = String(r[6] || '');
+    if (a && a.org){ if (tokOrg[k] === undefined) tokOrg[k] = a.org; else if (tokOrg[k] !== a.org) tokOrg[k] = ''; } });
   (rows || []).forEach(function(r){
     var iban = String(r[0] || '').replace(/\s+/g, '').toUpperCase(); if (!iban) return;
-    var a = (accs || {})[iban] || {}, en = a.org || String(r[6] || '').trim() || 'Інше', loc = a.loc || BANK_BAL_NOLOC;
+    var a = (accs || {})[iban] || {}, en = a.org || tokOrg[String(r[6] || '')] || String(r[6] || '').trim() || 'Інше', loc = a.loc || BANK_BAL_NOLOC;
     var cur = String(r[3] || 'UAH'), num = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? '' : Number(r[2]);
     var err = String(r[7] || '') || (num === '' ? 'немає даних' : '');
     var acc = {iban:iban, name:String(r[1] || ''), bal:err ? null : num, cur:cur, date:String(r[4] || ''), at:String(r[5] || ''), err:err};

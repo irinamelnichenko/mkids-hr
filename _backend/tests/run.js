@@ -3167,10 +3167,10 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const accs = {UA1:{loc:'Голосієво', org:'ТОВ «Мандаринка»'}, UA2:{loc:'Позняки', org:'ТОВ «Мандаринка»'}, UA3:{loc:'Пуща', org:'ФОП Корнієнко'}};
   const t = B._bankBalTree(rows, accs);
   const E = {}; t.entities.slice().sort((x, y) => x.name.localeCompare(y.name, 'uk')).forEach((e) => { E[e.name] = {total:e.total, err:e.err, locs:e.locs.map((l) => l.loc + ':' + l.total + (l.err ? '⚠️' : ''))}; });
-  check('Залишки v7.712: мережа → юрособа → локація', 'сума лише UAH з даними; помилка рахується окремо (не нуль); рахунок без реквізитів — юрособа з токена, «Без локації» в кінці',
+  check('Залишки v7.712: мережа → юрособа → локація', 'сума лише UAH з даними; помилка рахується окремо (не нуль); рахунок без реквізитів — юрособа інших рахунків токена, «Без локації» в кінці',
     {total:t.total, errors:t.errors, at:t.at, E},
-    {total:1200.5, errors:2, at:'11.12.2026 10:00', E:{'ТОВ «Мандаринка»':{total:1200.5, err:0, locs:['Голосієво:1000.5', 'Позняки:200']},
-      'ТОВ Соломенка':{total:0, err:1, locs:['🏢 Без локації (офіс / службовий):0⚠️']}, 'ФОП Корнієнко':{total:0, err:1, locs:['Пуща:0⚠️']}}});
+    {total:1200.5, errors:2, at:'11.12.2026 10:00', E:{'ТОВ «Мандаринка»':{total:1200.5, err:1, locs:['Голосієво:1000.5', 'Позняки:200', '🏢 Без локації (офіс / службовий):0⚠️']},
+      'ФОП Корнієнко':{total:0, err:1, locs:['Пуща:0⚠️']}}});
   check('Залишки v7.712: доступ і маршрути', 'лише CFO (засновнику — ні); GET getBankBalances, POST bankBalancesRefresh; нічне оновлення в bankNightly',
     {cfo:/!a\.founder && _bankCfo\(a\.id\)/.test(fn('_bankBalOk')), get:/action === 'getBankBalances'/.test(src), post:/body\.action === 'bankBalancesRefresh'/.test(src), night:/_bankBalRefresh\(\)/.test(fn('_bankNightly__impl'))},
     {cfo:true, get:true, post:true, night:true});
