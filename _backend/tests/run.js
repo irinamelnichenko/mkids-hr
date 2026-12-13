@@ -2894,6 +2894,12 @@ if (src.indexOf('function _bankDebtDue(') >= 0){
   check('«Боржники» щодня v7.664', '13:00–19:59 з 6-го; не 1–5 числа, не зранку, не поки йде автовнесення',
     [F(13, 6, false), F(19, 31, false), F(12, 10, false), F(20, 10, false), F(14, 5, false), F(14, 7, true)], [true, true, false, false, false, false]);
 }
+if (src.indexOf('function _bankWeekendBlocked(') >= 0){
+  const F = new Function(varLine('BANK_WEEKEND_QUIET') + '\n' + fn('_bankWeekendBlocked') + '\n' + varLine('BANK_DEBT_HOUR') + '\n' + fn('_bankDebtDue') + '\nreturn {W:_bankWeekendBlocked, D:_bankDebtDue};')();
+  check('групи «Банк» мовчать у вихідні v7.715', 'сб/нд: боржники, Оплатили, OPEX, перевищення, Фонд ЗП — ні; прийняття рахунку, ⚠️ заявка понад бюджет, питання статті, ручні перевірки — так; будні — усе; боржники 13:00 у неділю — ні',
+    {we: ['paid','debt','opex','over','salary','invOk','invOver','catQ','debtCheck','hrCheck'].map(x => F.W(x, false)), wd: ['paid','debt','salary','invOk'].map(x => F.W(x, true)), debt: [F.D(13, 13, false, false), F.D(13, 14, false, true)]},
+    {we: [true,true,true,true,true,false,false,false,false,false], wd: [false,false,false,false], debt: [false, true]});
+}
 
 // ── v7.664: «Фонд ЗП» — виплати минулого місяця з виписок ──
 if (src.indexOf('function _bankSalPayCalc(') >= 0){

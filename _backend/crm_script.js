@@ -5570,7 +5570,13 @@ function _bankTestText(mode, type, text){
   if (mode !== 'test') return text;
   return BANK_TEST_TYPES.indexOf(type) >= 0 ? text : null;   // v7.679 (CFO 08.12): розсилки справжні — без шапки «🧪 Тестовий режим…»
 }
+// v7.715 (Іра 13.12): у суботу й неділю бот сам у групи «Банк» не пише — ні боржників, ні 16:00 (Оплатили, OPEX, перевищення, Фонд ЗП);
+//   пропущене не досилається (позначки «надіслано сьогодні» ставлять лише робочі дні). Відповіді на заявки директорів (invOk, invOver, catQ)
+//   і ручні дії CFO (debtCheck, hrCheck) — як і раніше.
+var BANK_WEEKEND_QUIET = ['paid', 'debt', 'opex', 'over', 'salary'];
+function _bankWeekendBlocked(type, bankDay){ return !bankDay && BANK_WEEKEND_QUIET.indexOf(String(type || '')) >= 0; }   // чиста (тест)
 function _bankSend(loc, text, type, children, key, extra){   // v7.695: extra — reply_markup (кнопки)
+  if (_bankWeekendBlocked(type, _invBankDayKyiv(new Date()))) return {ok:false, weekend:true, description:'вихідний — планові повідомлення в групи «Банк» не надсилаються'};   // v7.715
   if (!_bankLive(loc)) return {ok:false, description:'група «Банк — ' + loc + '» ще не ввімкнена (bankGroupsGo)'};
   text = _bankTestText(_bankMode(loc), type, text);
   if (text == null) return {ok:false, description:'тестовий режим: «' + type + '» не надсилаємо'};
@@ -6007,11 +6013,11 @@ function bankSalaryPreview(p){
 }
 
 // v7.663: «Боржники» щодня з 6-го о 08:00 — на invoiceQueueTick (новий тригер не потрібен): локації, яким сьогодні ще не пішло, по черзі, до 100 с за тік
-function _bankDebtDue(hour, day, autoBusy){ return hour >= BANK_DEBT_HOUR && hour < BANK_DEBT_UNTIL && day >= BANK_DEBT_FROM_DAY && !autoBusy; }
+function _bankDebtDue(hour, day, autoBusy, bankDay){ return bankDay !== false && hour >= BANK_DEBT_HOUR && hour < BANK_DEBT_UNTIL && day >= BANK_DEBT_FROM_DAY && !autoBusy; }   // v7.715: bankDay=false (сб/нд) — ні
 function _bankDebtPiggy(){
   var now = new Date(), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Number(Utilities.formatDate(now, 'Europe/Kiev', 'd'));
   var ast = _rcAutoOn() ? _rcAutoLoad() : null, autoBusy = !!(ast && ast.pos < (ast.queue || []).length && (Date.now() - (ast.at || 0)) < 36 * 3600000);
-  if (!_bankDebtDue(hour, day, autoBusy) || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
+  if (!_bankDebtDue(hour, day, autoBusy, _invBankDayKyiv(now)) || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
   var today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), g = _bankGroups();
   var left = Object.keys(g).filter(function(l){ return _bankLive(l) && String(_bankState(l).debtSent || '') < today; });
   if (!left.length) return;
@@ -6398,7 +6404,7 @@ function _bankFeedback__impl(opts){
   if (ok){ var stamp = formatDate(new Date()); rows.forEach(function(rn){ sh.getRange(rn, 7).setValue(stamp); }); }
   return {ok:ok, items:items.length, sent:ok};
 }
-function bankFeedbackDaily(e){ var _t = Date.now(); try { return _bankFeedback__impl({}); } finally { _trigAcc('bankFeedbackDaily', _t); } }
+function bankFeedbackDaily(e){ var _t = Date.now(); try { if (!_invBankDayKyiv(new Date())) return {ok:true, skipped:'вихідний'}; return _bankFeedback__impl({}); } finally { _trigAcc('bankFeedbackDaily', _t); } }   // v7.715: сб/нд — без зведення (відгуки підуть у понеділкове)
 // POST {action:'bankFeedbackSetup', actorId} — тригер 18:00 (зведення відгуків у особистий чат CFO; порожньо — не пише).
 function bankFeedbackSetup(body){
   if (!_bankCfo((body || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -11730,7 +11736,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.714', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.715', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
