@@ -11736,7 +11736,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.718', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.719', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -52753,7 +52753,7 @@ function _noteMerge(existing, ours){
 }
 // ═══ v7.718 (Інна 14.12): РЯДОК ПРИМІТКИ НА КОЖНЕ ВНЕСЕННЯ — OPEX і Salary (звірка, розбивка, готівка) ═══
 // Примітка клітинки: [ⓘ розшифровка черги] + «🧾 Внесення:» (по рядку на внесення, повністю) + «✎ ручна». Значення/формули не чіпаємо.
-// Рядок: • дата платежу · контрагент · ЄДРПОУ · сума · призначення (повністю) · стаття · вніс хто коли · реф|ключ|готівка <id> (останнім — за ним прибираємо).
+// Рядок (v7.719 без ЄДРПОУ): • дата платежу · контрагент · сума · призначення (повністю) · стаття · вніс хто коли · реф|ключ|готівка <id> (останнім — за ним прибираємо).
 var NOTE_ENTRY_HDR = '🧾 Внесення:';
 function _noteParts(existing){   // чиста (тест)
   var ex = String(existing || ''), out = {sys:'', entries:[], user:''};
@@ -52788,9 +52788,8 @@ function _noteFlat(s){ return String(s == null ? '' : s).replace(/[\r\n\t]+/g, '
 // Рядок з рядка OPEX_Витрати_Лог (A Локація … F Сума, G Категорія, H Місяць, I Коли, J Ким, M Контрагент, N Призначення). Чиста (тест).
 function _noteEntryLine(r){
   var ref = String(r[3] || '').trim(), cat = String(r[6] || '').trim().replace(/^→Salary:\s*/, 'Salary: ');
-  var key = ref ? 'реф ' + ref : 'ключ ' + _opexDedupKey('', _noteDT(r[2]), r[4], r[5], r[7]).replace(/\s+/g, '');
-  var edr = String(r[4] || '').trim();
-  return '• ' + _noteJoin([_noteDT(r[2]), _noteFlat(r[12]) || '—', edr ? 'ЄДРПОУ ' + edr : '', _noteMoney(_opexNum(r[5])) + ' ₴', _noteFlat(r[13]),
+  var key = ref ? 'реф ' + ref : 'ключ ' + (_noteDT(r[2]) + '|' + _opexNum(r[5]) + '|' + (Number(r[7]) || 0)).replace(/\s+/g, '');   // v7.719: без ЄДРПОУ
+  return '• ' + _noteJoin([_noteDT(r[2]), _noteFlat(r[12]) || '—', _noteMoney(_opexNum(r[5])) + ' ₴', _noteFlat(r[13]),
     'стаття ' + cat, _noteFlat('вніс ' + String(r[9] || '—') + ' ' + _noteDT(r[8], true)), key]);
 }
 // Рядок з рядка Готівка_Лог (0 коли, 1 хто, 2 вид, 3 лок, 4 рядок, 5 назва, 6 рік, 7 міс, 8 сума, 11 коментар, 12 ключ). Чиста (тест).
