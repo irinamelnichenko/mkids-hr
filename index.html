@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.656"></script>
+<script src="locswitch.js?v=7.724"></script>
 <script src="fin_dash.js?v=7.713"></script>   <!-- v7.654 розділ «💰 Фінанси» (CFO / засновник) -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System</title>
@@ -1026,23 +1026,43 @@ function _pqTokFresh(){ try{ var s=JSON.parse(localStorage.getItem('mkids_sessio
   var pl=JSON.parse(decodeURIComponent(escape(atob(p)))); return !!(pl&&pl.exp&&Date.now()<Number(pl.exp)); }catch(e){ return false; } }
 function _pqLoad(){ try{ return JSON.parse(localStorage.getItem(POSTQ_KEY)||'[]')||[]; }catch(e){ return []; } }
 function _pqSave(q){ try{ localStorage.setItem(POSTQ_KEY, JSON.stringify(q.slice(-200))); }catch(e){} }
-function _pqPush(body){ var q=_pqLoad(); if(body&&body.action==='save') q=q.filter(function(x){ return x.action!=='save'; }); q.push(body); _pqSave(q); }   // «save» — лише останній знімок
-// body — БЕЗ токена (додається в момент відправки). → Promise<{ok:true} | {queued:true, reason}>
-function _postSafe(url, body){
-  if(!url) return Promise.resolve({queued:false, reason:'nourl'});
-  if(!_pqTokFresh()){ _pqPush(body); return Promise.resolve({queued:true, reason:'token'}); }
+// v7.724: запис лишається в черзі, доки сервер не підтвердить (JSON ok:true). Відмова (ok:false), нечитабельна відповідь, HTTP-помилка,
+//   мережа — запис лишається, лічильник спроб +1, повтор щохвилини й при поверненні мережі. 30 невдалих спроб — у «mkids_post_failed» (не губиться).
+var POSTQ_FAIL_KEY='mkids_post_failed', POSTQ_MAX_TRIES=30, _pqBusy=false;
+function _pqId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+function _pqSame(a,b){ if(!a||!b||a.action!==b.action) return false; if(a.action==='save') return true;
+  if(a.action==='saveClient') return !!(a.data&&b.data&&a.data.id&&a.data.id===b.data.id); return false; }   // знімок картки / HR — лише останній
+function _pqPush(body){ var q=_pqLoad(); if(!body._qid) body._qid=_pqId(); q=q.filter(function(x){ return !_pqSame(x,body); }); q.push(body); _pqSave(q); }
+function _pqUpd(qid, fn){ var q=_pqLoad(), out=[]; q.forEach(function(x){ if(x._qid===qid){ var y=fn(x); if(y) out.push(y); } else out.push(x); }); _pqSave(out); }
+// body — БЕЗ токена (додається в момент відправки). → Promise<{ok:true} | {ok:false, queued:true, reason, error}>
+//   fromQueue — виклик із _pqFlush: у чергу не кладемо (черга вже містить запис)
+function _postSafe(url, body, fromQueue){
+  var _q=function(reason, err){ if(!fromQueue) _pqPush(body); return {ok:false, queued:true, reason:reason, error:err||reason}; };
+  if(!url) return Promise.resolve({ok:false, queued:false, reason:'nourl'});
+  if(!_pqTokFresh()) return Promise.resolve(_q('token'));
   var payload=JSON.stringify(_tokBody(Object.assign({},body)));   // копія: у черзі лишається запис без токена
   return fetch(url,{method:'POST', redirect:'follow', keepalive:payload.length<60000, headers:{'Content-Type':'text/plain;charset=utf-8'}, body:payload})
-    .then(function(r){ return r.text(); })
-    .then(function(t){ var j=null; try{ j=JSON.parse(t); }catch(_){}
-      if(j && (j.code==='AUTH' || j.authStale)){ _pqPush(body); return {queued:true, reason:'auth'}; }
-      return {ok:true}; })
-    .catch(function(){ _pqPush(body); return {queued:true, reason:'net'}; });
+    .then(function(r){ return r.text().then(function(t){ return {status:r.status, ok:r.ok, t:t}; }); })
+    .then(function(x){ var j=null; try{ j=JSON.parse(x.t); }catch(_){}
+      if(!x.ok || !j) return _q('unconfirmed', 'сервер не підтвердив (HTTP '+x.status+')');
+      if(j.code==='AUTH' || j.authStale) return _q('auth');
+      if(j.ok===false) return _q('refused', j.error||j.message||j.code||'відмова сервера');
+      return {ok:true, res:j}; })
+    .catch(function(){ return _q('net', 'немає зв\'язку'); });
 }
 function _pqFlush(url){
-  if(!_pqTokFresh()) return; var q=_pqLoad(); if(!q.length) return; _pqSave([]);
-  q.reduce(function(p,b){ return p.then(function(){ return _postSafe(url,b); }); }, Promise.resolve());
+  if(_pqBusy || !_pqTokFresh()) return; var q=_pqLoad(); if(!q.length) return;
+  _pqBusy=true;
+  q.reduce(function(p,b){ return p.then(function(){
+    if(!b._qid){ b._qid=_pqId(); }
+    return _postSafe(url,b,true).then(function(r){
+      if(r.ok){ _pqUpd(b._qid, function(){ return null; }); return; }      // підтверджено — лише тепер прибираємо
+      _pqUpd(b._qid, function(x){ x._tries=(x._tries||0)+1; x._err=r.error||r.reason;
+        if(x._tries>=POSTQ_MAX_TRIES){ try{ var f=JSON.parse(localStorage.getItem(POSTQ_FAIL_KEY)||'[]')||[]; f.push(x); localStorage.setItem(POSTQ_FAIL_KEY, JSON.stringify(f.slice(-100))); }catch(_){} return null; }
+        return x; });
+    }); }); }, Promise.resolve()).then(function(){ _pqBusy=false; }, function(){ _pqBusy=false; });
 }
+setInterval(function(){ try{ if(_pqLoad().length) _pqFlush(authScriptUrl()); }catch(e){} }, 60000);
 setTimeout(function(){ try{ _pqFlush(authScriptUrl()); }catch(e){} },4000);
 window.addEventListener('online', function(){ try{ _pqFlush(authScriptUrl()); }catch(e){} });
 async function _doSyncToSheets(){

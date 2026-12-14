@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.656"></script>
+<script src="locswitch.js?v=7.724"></script>
 <script src="dev_report.js?v=7.603"></script><script src="growth.js?v=7.603"></script>   <!-- v7.602 «📏 Вага і зріст» -->   <!-- v7.599 «📄 Звіт для батьків (PDF)» у вкладці «Розвиток» -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Клієнти</title>
@@ -1636,7 +1636,30 @@ async function apiPost(body){
     return data;
   }catch(e){
     console.warn('apiPost error:', e);
+    return {ok:false, net:true, error:'немає зв\'язку з сервером'};   // v7.724: не undefined — інакше виклики вважали це успіхом
   }
+}
+// v7.724: «збережено» — лише після підтвердження сервера (JSON ok:true). Інакше — червоне повідомлення, запис лишається в черзі
+//   (localStorage) і повторюється, поки сервер не підтвердить. Нічого не губиться: картка вже збережена локально.
+function _saveErrMsg(msg){
+  try{ var el=document.getElementById('saveErrMsg');
+    if(!el){ el=document.createElement('div'); el.id='saveErrMsg';
+      el.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:100000;background:#dc2626;color:#fff;padding:12px 18px;border-radius:10px;font-weight:700;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:92vw;cursor:pointer';
+      el.onclick=function(){ el.style.display='none'; }; document.body.appendChild(el); }
+    el.textContent=msg; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(function(){ el.style.display='none'; }, 12000);
+  }catch(_){ try{ alert(msg); }catch(__){} }
+}
+function _saveOkMsg(msg){ try{ var el=document.getElementById('saveErrMsg'); if(el) el.style.display='none'; showFloatMsg(msg,'ok'); }catch(_){} }
+async function saveClientSure(data, label){
+  var body={action:'saveClient', data:data};
+  var r=await apiPost(body);
+  if(r && r.ok===true && !r._assumed){ if(label) _saveOkMsg('✅ '+label+' — збережено'); return {ok:true, res:r}; }
+  if(r && r.error==='STALE_FE') return {ok:false, error:'Стара версія сторінки'};
+  var err=(r && (r._assumed ? 'сервер не підтвердив запис' : (r.message||r.error))) || 'немає зв\'язку з сервером';
+  _pqPush(body);
+  _saveErrMsg('❌ '+(label||'Зміни')+': НЕ збережено на сервері ('+err+'). Дані збережені на цьому пристрої — повторюю автоматично, не закривайте сторінку.');
+  setTimeout(function(){ try{ _pqFlush(getScriptUrl()); }catch(_){} }, 15000);
+  return {ok:false, queued:true, error:err};
 }
 
 // apiGetFull — GET з довільними параметрами (attendance, health)
@@ -5637,9 +5660,10 @@ async function saveAbsencePeriod(){
     S._absFormOpen=false; S._absEditMode=null;
     saveLocalCRM();
     // v6.40: await — щоб бекенд-експорт побачив свіжі дані (read-after-write).
-    await apiPost({action:'saveClient',data:Object.assign({id:id},getCRMCard(id))});
+    var _sv=await saveClientSure(Object.assign({id:id},getCRMCard(id)), 'Відсутність');   // v7.724
     localStorage.removeItem(CFG.CLI_CACHE);
     renderAbsences(); recalcDiscount();
+    if(!_sv.ok) return;   // знижку не рахуємо з незбереженого запису — нічна гарантія доведе після збереження
     // Авто-експорт знижки: оновлюємо таргет-місяці СТАРОГО і НОВОГО періодів
     // (якщо стара або нова відпустка — vacation; для standard-договору).
     if((em.oldType==='vacation'||type==='vacation') && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
@@ -5672,10 +5696,11 @@ async function saveAbsencePeriod(){
   S._absFormOpen=false;
   saveLocalCRM();
   // v6.40: await — щоб бекенд-експорт побачив свіжий запис (read-after-write).
-  await apiPost({action:'saveClient',data:Object.assign({id:id},getCRMCard(id))});
+  var _sv=await saveClientSure(Object.assign({id:id},getCRMCard(id)), 'Відсутність');   // v7.724
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences();
   recalcDiscount();
+  if(!_sv.ok) return;
   // Авто-експорт знижки в Платежі:
   //   • відпустка — лише standard/preschool (літо для preschool валідовано вище);
   //   • хвороба — будь-який тип (school вже відсіяно вище). Бекенд рахує % за тижнями.
@@ -5695,9 +5720,10 @@ async function deleteAbsencePeriod(idx){
   var tgts=wasVacation?_vacTargetMonthsForRange(del.from,del.to,del.createdAt,del.type):[];
   c.absences.splice(idx,1);
   saveLocalCRM();
-  await apiPost({action:'saveClient',data:Object.assign({id:id},c)});
+  var _sv=await saveClientSure(Object.assign({id:id},c), 'Видалення відсутності');   // v7.724
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
+  if(!_sv.ok) return;
   // v6.40: авто-відміна знижки видаленої відпустки (export порахує 0 → повернення).
   if(wasVacation && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
     await _refreshVacTargets(c.loc||'', tgts);
@@ -5727,9 +5753,10 @@ async function cancelAbsencePeriod(cid,aid){
   a.statusHistory=a.statusHistory||[];
   a.statusHistory.push({event:'cancelled',at:new Date().toISOString(),by:who,reason:reason.trim()});
   saveLocalCRM();
-  await apiPost({action:'saveClient',data:Object.assign({id:cid},c)});
+  var _sv=await saveClientSure(Object.assign({id:cid},c), 'Скасування відсутності');   // v7.724
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
+  if(!_sv.ok) return;
   // v6.40: авто-відміна знижки в Платежах (export порахує 0 → бюджет повернеться).
   if(wasVacation && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
     await _refreshVacTargets(c.loc||'', tgts);
@@ -5745,8 +5772,8 @@ function setAbsStatus(cid,absId,status,reason){
   a.statusHistory.push({status:status,at:new Date().toISOString(),by:who});
   if(reason) a.rejectReason=reason;
   saveLocalCRM();
-  apiPost({action:'saveClient',data:Object.assign({id:cid},c)});
   localStorage.removeItem(CFG.CLI_CACHE);
+  return saveClientSure(Object.assign({id:cid},c), 'Статус відсутності');   // v7.724
 }
 
 function markAbsDone(cid,absId,fromHR){
@@ -6031,24 +6058,43 @@ function _pqTokFresh(){ try{ var s=JSON.parse(localStorage.getItem('mkids_sessio
   var pl=JSON.parse(decodeURIComponent(escape(atob(p)))); return !!(pl&&pl.exp&&Date.now()<Number(pl.exp)); }catch(e){ return false; } }
 function _pqLoad(){ try{ return JSON.parse(localStorage.getItem(POSTQ_KEY)||'[]')||[]; }catch(e){ return []; } }
 function _pqSave(q){ try{ localStorage.setItem(POSTQ_KEY, JSON.stringify(q.slice(-200))); }catch(e){} }
-function _pqPush(body){ var q=_pqLoad(); if(body&&body.action==='save') q=q.filter(function(x){ return x.action!=='save'; }); q.push(body); _pqSave(q); }   // «save» — лише останній знімок
-// body — БЕЗ токена (додається в момент відправки). → Promise<{ok:true} | {queued:true, reason}>
-function _postSafe(url, body){
-  if(!url) return Promise.resolve({queued:false, reason:'nourl'});
-  if(!_pqTokFresh()){ _pqPush(body); return Promise.resolve({queued:true, reason:'token'}); }
+// v7.724: запис лишається в черзі, доки сервер не підтвердить (JSON ok:true). Відмова (ok:false), нечитабельна відповідь, HTTP-помилка,
+//   мережа — запис лишається, лічильник спроб +1, повтор щохвилини й при поверненні мережі. 30 невдалих спроб — у «mkids_post_failed» (не губиться).
+var POSTQ_FAIL_KEY='mkids_post_failed', POSTQ_MAX_TRIES=30, _pqBusy=false;
+function _pqId(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+function _pqSame(a,b){ if(!a||!b||a.action!==b.action) return false; if(a.action==='save') return true;
+  if(a.action==='saveClient') return !!(a.data&&b.data&&a.data.id&&a.data.id===b.data.id); return false; }   // знімок картки / HR — лише останній
+function _pqPush(body){ var q=_pqLoad(); if(!body._qid) body._qid=_pqId(); q=q.filter(function(x){ return !_pqSame(x,body); }); q.push(body); _pqSave(q); }
+function _pqUpd(qid, fn){ var q=_pqLoad(), out=[]; q.forEach(function(x){ if(x._qid===qid){ var y=fn(x); if(y) out.push(y); } else out.push(x); }); _pqSave(out); }
+// body — БЕЗ токена (додається в момент відправки). → Promise<{ok:true} | {ok:false, queued:true, reason, error}>
+//   fromQueue — виклик із _pqFlush: у чергу не кладемо (черга вже містить запис)
+function _postSafe(url, body, fromQueue){
+  var _q=function(reason, err){ if(!fromQueue) _pqPush(body); return {ok:false, queued:true, reason:reason, error:err||reason}; };
+  if(!url) return Promise.resolve({ok:false, queued:false, reason:'nourl'});
+  if(!_pqTokFresh()) return Promise.resolve(_q('token'));
   var payload=JSON.stringify(_tokBody(Object.assign({},body)));   // копія: у черзі лишається запис без токена
   return fetch(url,{method:'POST', redirect:'follow', keepalive:payload.length<60000, headers:{'Content-Type':'text/plain;charset=utf-8'}, body:payload})
-    .then(function(r){ return r.text(); })
-    .then(function(t){ var j=null; try{ j=JSON.parse(t); }catch(_){}
-      if(j && (j.code==='AUTH' || j.authStale)){ _pqPush(body); return {queued:true, reason:'auth'}; }
-      if(j && j.ok===false && j.code) return {ok:false, refused:true, error:j.error||j.code};   // v7.516: відмова бекенду (напр. FORBIDDEN_LOC) — не «збережено»
-      return {ok:true}; })
-    .catch(function(){ _pqPush(body); return {queued:true, reason:'net'}; });
+    .then(function(r){ return r.text().then(function(t){ return {status:r.status, ok:r.ok, t:t}; }); })
+    .then(function(x){ var j=null; try{ j=JSON.parse(x.t); }catch(_){}
+      if(!x.ok || !j) return _q('unconfirmed', 'сервер не підтвердив (HTTP '+x.status+')');
+      if(j.code==='AUTH' || j.authStale) return _q('auth');
+      if(j.ok===false) return _q('refused', j.error||j.message||j.code||'відмова сервера');
+      return {ok:true, res:j}; })
+    .catch(function(){ return _q('net', 'немає зв\'язку'); });
 }
 function _pqFlush(url){
-  if(!_pqTokFresh()) return; var q=_pqLoad(); if(!q.length) return; _pqSave([]);
-  q.reduce(function(p,b){ return p.then(function(){ return _postSafe(url,b); }); }, Promise.resolve());
+  if(_pqBusy || !_pqTokFresh()) return; var q=_pqLoad(); if(!q.length) return;
+  _pqBusy=true;
+  q.reduce(function(p,b){ return p.then(function(){
+    if(!b._qid){ b._qid=_pqId(); }
+    return _postSafe(url,b,true).then(function(r){
+      if(r.ok){ _pqUpd(b._qid, function(){ return null; }); return; }      // підтверджено — лише тепер прибираємо
+      _pqUpd(b._qid, function(x){ x._tries=(x._tries||0)+1; x._err=r.error||r.reason;
+        if(x._tries>=POSTQ_MAX_TRIES){ try{ var f=JSON.parse(localStorage.getItem(POSTQ_FAIL_KEY)||'[]')||[]; f.push(x); localStorage.setItem(POSTQ_FAIL_KEY, JSON.stringify(f.slice(-100))); }catch(_){} return null; }
+        return x; });
+    }); }); }, Promise.resolve()).then(function(){ _pqBusy=false; }, function(){ _pqBusy=false; });
 }
+setInterval(function(){ try{ if(_pqLoad().length) _pqFlush(getScriptUrl()); }catch(e){} }, 60000);
 setTimeout(function(){ try{ _pqFlush(getScriptUrl()); }catch(e){} },4000);
 window.addEventListener('online', function(){ try{ _pqFlush(getScriptUrl()); }catch(e){} });
 // Відправляє накопичені зміни в хмару
@@ -6079,7 +6125,7 @@ function flushAttCloudSave(){
     .then(function(res){
       if(res.ok){ setSyncStatus('ok'); showFloatMsg('☁️ Збережено в хмарі'); return; }
       setSyncStatus('err');
-      if(res.refused){ showFloatMsg('⛔ Не збережено: '+res.error,'err'); return; }   // v7.516
+      if(res.reason==='refused' || res.reason==='unconfirmed'){ _saveErrMsg('❌ Відмітки НЕ збережено на сервері ('+res.error+'). Вони на цьому пристрої — повторюю автоматично.'); return; }   // v7.724: у черзі, повтор
       showFloatMsg(res.reason==='net'?'☁️ Хмара недоступна — збережено локально, надішлю пізніше':'☁️ Сесія недійсна — відмітки збережено локально, надішлю після входу','err');
     });
 }
@@ -7698,13 +7744,13 @@ function confirmTerminate(){
   c.updatedAt=today();
   if(!c.createdAt) c.createdAt=today();
   saveLocalCRM();
-  apiPost({action:'saveClient', data: buildClientPayload(c, id)});
   localStorage.removeItem(CFG.CLI_CACHE);
   closeModal('mTerminate');
   closeModal('mChild');
   // ПЛАТЕЖІ НЕ ЧІПАЄМО — рядок лишається (борги треба ще зібрати).
-  if(typeof showToast==='function') showToast('🚪 Договір розірвано. Клієнт у розділі «Розірвані договори».','ok');
   renderView();
+  showFloatMsg('⏳ Зберігаю розірвання…','info');
+  saveClientSure(buildClientPayload(c, id), '🚪 Договір розірвано');   // v7.724: «збережено» — після підтвердження сервера
 }
 
 // graduated: підтримуємо й legacy-значення 'graduate'.
@@ -7733,12 +7779,12 @@ function confirmGraduate(){
   c.updatedAt=today();
   if(!c.createdAt) c.createdAt=today();
   saveLocalCRM();
-  apiPost({action:'saveClient', data: buildClientPayload(c, id)});
   localStorage.removeItem(CFG.CLI_CACHE);
   closeModal('mGraduate');
   closeModal('mChild');
-  if(typeof showToast==='function') showToast('🎓 Дитину випущено. Клієнт у розділі «Випускники».','ok');
   renderView();
+  showFloatMsg('⏳ Зберігаю випуск…','info');
+  saveClientSure(buildClientPayload(c, id), '🎓 Дитину випущено');   // v7.724
 }
 
 // Універсальне повернення в активні (для розірваних і випускників).
@@ -7753,11 +7799,11 @@ function restoreContract(){
   c.terminationReason='';
   c.updatedAt=today();
   saveLocalCRM();
-  apiPost({action:'saveClient', data: buildClientPayload(c, id)});
   localStorage.removeItem(CFG.CLI_CACHE);
   closeModal('mChild');
-  if(typeof showToast==='function') showToast('↶ Повернуто в активні.','ok');
   renderView();
+  showFloatMsg('⏳ Зберігаю…','info');
+  saveClientSure(buildClientPayload(c, id), '↶ Повернуто в активні');   // v7.724
 }
 
 // Поле статусу. «❌ Розірвано» — read-only lock (лише кнопкою). «🎓 Випускник»
@@ -8626,11 +8672,12 @@ function saveChild(){
     c.referrerId=_pf.referrerId; c.siblingIds=_pf.siblingIds; c.promoId=_pf.promoId; PROMO_UI.idxAt=0; }
 
   saveLocalCRM();
-  apiPost({action:'saveClient', data: payload});
   localStorage.removeItem(CFG.CLI_CACHE);
   closeModal('mChild');
   S.isNew=false;
   renderView();
+  showFloatMsg('⏳ Зберігаю картку…','info');
+  saveClientSure(payload, 'Картка «'+(c.name||'')+'»');   // v7.724: «збережено» — після підтвердження сервера
 }
 
 // ═══ v7.414 АКЦІЇ В КАРТЦІ ═══════════════════════════════════════════════════

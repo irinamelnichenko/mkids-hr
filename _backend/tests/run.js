@@ -1740,8 +1740,8 @@ if (src.indexOf('\nfunction _auditEvalLoc(') >= 0){
   check('звірка експортів: лише вночі', '01:00–06:00 — прогін; 09:00 і далі — лише звіт (раз на день); удень і ввечері прогонів немає; не в tgSlaCheck',
     {h: [0, 1, 3, 5, 6, 8, 9, 14, 23].map((h) => h + ':' + PH(h)), sla: !/_auditExp/.test(fn('tgSlaCheck'))},
     {h: ['0:idle', '1:run', '3:run', '5:run', '6:idle', '8:idle', '9:report', '14:report', '23:report'], sla: true});
-  check('знижки відсутності: не в чужий рік', 'експорт не пише січень 2027 у файл 2026; колонка — за розкладкою локації (7 колонок)',
-    {year: /year !== PAY_BASE_YEAR\) return \{ok:true, skippedYear:true/.test(fn('exportVacationDiscountToPayments')), cpm: /_paymentLayout\(_vCpm\)/.test(fn('exportVacationDiscountToPayments'))}, {year: true, cpm: true});
+  check('знижки відсутності: не в чужий рік', 'v7.724: січень 2027 — у файл 2027 (не у 2026); колонка — за розкладкою локації (7 колонок)',
+    {year: /_y27 \? _payRegFor\(loc, year\)/.test(fn('exportVacationDiscountToPayments')) && /_y27 && \(!_yearFileId\(loc, year\)/.test(fn('exportVacationDiscountToPayments')), cpm: /_paymentLayout\(_vCpm\)/.test(fn('exportVacationDiscountToPayments'))}, {year: true, cpm: true});
 }
 
 // ── v7.610: картки для рядків Payment без картки (Нац.Гвардії) ──
@@ -3290,6 +3290,33 @@ if (src.indexOf('function flushLog()') >= 0){
      S._opxOfficeType({purpose:'Комiсiя за виконання платежiв', counterparty:'ЗА ДЕБЕТУВАННЯ РАХУНКУ(UAH)'}) + '/' + S._opxOfficeType({purpose:'Погашення кредиту'}), S._opxOfficeType({purpose:'Плата за обслуговування поточного рахунку'})],
     ['split:СНІДАНКИ:false', '→Salary: Іваненко Марія Петрівна', '→Salary: Петренко Ірина', '0:ЗП: ПІБ не знайдено в Salary', 'com:Обслуговування', ':0', 'комісія банку/кредит / відсотки', 'РКО / обслуговування рахунку']);
   check('Підказки v7.723', 'мапа ФОП і податок — 🟢 завжди (рішення CFO)', /OPX_SUG_GREEN_FIXED = \{tax:1, fop:1\}/.test(src), true);
+}
+
+// ── v7.724: знижка відсутності у файл 2027 (формула CFO не замінюється числом), гарантії без тригерів, бюджети по локаціях, хто в журналі помилок ──
+{
+  const S = new Function(['_vacCellPlan27','_guardDue','_bankSweepSig','_strHash','_bankSweepChangedPure','_errWho'].map(fn).join('\n') + "\nvar _invDateMs = (x) => Number(x) || 0;\nreturn {_vacCellPlan27,_guardDue,_bankSweepChangedPure,_errWho};")();
+  const a = S._vacCellPlan27('=AO86', 21250, 0, 6375, '=F86', 'F86');
+  const b = S._vacCellPlan27('', 21000, 0, 1050, '', 'F40');
+  const c = S._vacCellPlan27('=AO86-6375', 14875, -6375, 6375, '=F86+6375', 'F86');
+  const d = S._vacCellPlan27('=AO86-6375', 14875, -6375, 3000, '=F86+6375', 'F86');
+  const e = S._vacCellPlan27('=AO86', 14875, -6375, 3000, '', 'F86');
+  const f = S._vacCellPlan27('=21000-1050', 19950, -1050, 0, '', 'F40');
+  const g = S._vacCellPlan27('=AO86', 21250, 0, 500, '=AO86', 'F86');
+  check('Знижки 2027 v7.724', 'формула − D; число → =V−D; N+1 «=F86» → «+D»; повтор — нічого; інша сума — хвіст замінюється; чужа формула — конфлікт; скасування; N+1 не на цю клітинку — не чіпаємо',
+    [a.formula + '|' + a.nextFormula, b.formula + '|' + b.nextFormula, String(c.write), d.formula + '|' + d.nextFormula, String(e.conflict), String(f.formula), g.nextFormula],
+    ['=AO86-6375|=F86+6375', '=21000-1050|', 'false', '=AO86-3000|=F86+3000', 'true', '=21000', '']);
+  check('Гарантії v7.724', 'наступна пачка — коли настав час', [S._guardDue('', 10), S._guardDue('5', 10), S._guardDue('15', 10)], [false, true, false]);
+  const H = ['invoice_id','статус','стаття (з підпису)','сума','локація','created_at'];
+  const v = [H, ['1','розпізнано','КАНЦ','100','Пуща','5'], ['2','розпізнано','ХОЗ','50','Оранж','5']];
+  const sigs = {}, s1 = S._bankSweepChangedPure(v, H, {'Пуща':1,'Оранж':1}, 0, {}, sigs, 1000);
+  const prev = {'Пуща':{sig:sigs['Пуща'], at:900}, 'Оранж':{sig:sigs['Оранж'], at:900}};
+  v[2][3] = '70';
+  const s2 = S._bankSweepChangedPure(v, H, {'Пуща':1,'Оранж':1}, 0, prev, {}, 1000), s3 = S._bankSweepChangedPure(v, H, {'Пуща':1}, 0, prev, {}, 900 + 6 * 3600000);
+  check('Бюджети v7.724', 'перший прохід — усі; далі лише локація зі зміною; через 6 год — повна перевірка локації', [Object.keys(s1).sort().join(','), Object.keys(s2).join(','), Object.keys(s3).join(',')], ['Оранж,Пуща', 'Оранж', 'Пуща']);
+  check('Журнал помилок v7.724', 'хто й локація', [S._errWho({id:5, role:'director', loc:'Пуща', name:'Олена'}, {req:1, loc:'Пуща'}).who, S._errWho(null, null).who, S._errWho(null, {req:1, actorId:'7', loc:'Оранж'}).loc, S._errWho({id:1, role:'cfo', cli:true}, {req:1}).who],
+    ['Олена (director)', 'система (тригер)', 'Оранж', 'id 1 (cfo) · термінал']);
+  check('Кеш звірки v7.724', 'getCatPending/getOpexPending/getRcPending/bankStatus — 5 хв, скидає будь-який запис', [/getCatPending:\s*\{ttl: 300,\s*ver: \['anyw'\]\}/.test(src), /bankStatus:\s*\{ttl: 300/.test(src), /\['anyw',\s*\/\.\/\]/.test(src)], [true, true, true]);
+  check('addGrowth v7.724', '11 колонок', /item\.by, item\.at, '\[\]', ''\]\]/.test(src), true);
 }
 
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──

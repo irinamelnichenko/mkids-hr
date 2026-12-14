@@ -78,3 +78,34 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
 })();
+
+// v7.724: getLocations — кеш у браузері (30 хв, як на сервері) + одне спільне очікування для паралельних викликів
+//   (сторінки викликали його до 29 разів → сплески «Забагато одночасних викликів»). ?nocache=1 — повз кеш;
+//   POST із дією про локації (реєстрація / картка / реквізити) кеш скидає.
+(function(){
+  if (!window.fetch || window.__mkLocCache) return; window.__mkLocCache = 1;
+  var KEY = 'mkids_getloc_cache', TTL = 30 * 60 * 1000, _of = window.fetch.bind(window), inflight = {};
+  function uid(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return (s && s.user && s.user.id) || ''; } catch(e){ return ''; } }
+  function norm(u){ return String(u).replace(/([?&])(token|_|t|ts|cb)=[^&]*/g, '$1').replace(/[?&]+$/, ''); }
+  function rd(){ try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e){ return {}; } }
+  function mk(txt){ return new Response(txt, {status:200, headers:{'Content-Type':'application/json'}}); }
+  window.mkidsLocCacheClear = function(){ try { localStorage.removeItem(KEY); } catch(e){} };
+  window.fetch = function(input, init){
+    try {
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      var m = String((init && init.method) || 'GET').toUpperCase();
+      if (m === 'POST' && init && typeof init.body === 'string' && /"action"\s*:\s*"[^"]*(loc|Loc|requisit|Requisit)/.test(init.body)) window.mkidsLocCacheClear();
+      if (m === 'GET' && /[?&]action=getLocations(&|$)/.test(url) && !/[?&]nocache=1/.test(url)){
+        var k = uid() + '|' + norm(url), c = rd()[k];
+        if (c && Date.now() - c.at < TTL) return Promise.resolve(mk(c.t));
+        if (inflight[k]) return inflight[k].then(mk);
+        inflight[k] = _of(input, init).then(function(r){ return r.text().then(function(t){
+          try { var j = JSON.parse(t); if (j && j.ok){ var all = rd(); all[k] = {at:Date.now(), t:t}; localStorage.setItem(KEY, JSON.stringify(all)); } } catch(e){}
+          return t; }); });
+        var p = inflight[k]; p.then(function(){ delete inflight[k]; }, function(){ delete inflight[k]; });
+        return p.then(mk);
+      }
+    } catch(e){}
+    return _of(input, init);
+  };
+})();
