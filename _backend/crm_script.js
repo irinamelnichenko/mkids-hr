@@ -53480,8 +53480,16 @@ function fxRewriteAudit(p){
       var prev = null;
       for (var q = 0; q < seq.length; q++){
         if (Date.now() - t0 > 320000){ out.partial = true; out.nextFrom = seq[q].modifiedTime; break; }
-        var ex = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx&revision=' + encodeURIComponent(seq[q].id), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+        var ex = null;
+        for (var tr = 0; tr < 5; tr++){   // v7.721: ліміт експорту Google (429) — пауза й повтор, версію не пропускаємо
+          ex = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx&revision=' + encodeURIComponent(seq[q].id), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+          if (ex.getResponseCode() !== 429) break;
+          if (Date.now() - t0 > 300000) break;
+          Utilities.sleep(4000 * (tr + 1));
+        }
+        if (ex.getResponseCode() === 429){ out.partial = true; out.nextFrom = q > 0 ? seq[q - 1].modifiedTime : seq[q].modifiedTime; break; }   // продовжимо з цієї версії
         if (ex.getResponseCode() !== 200){ (out.errors = out.errors || []).push(seq[q].id + ': HTTP ' + ex.getResponseCode()); continue; }
+        Utilities.sleep(1500);   // не частіше ~1 експорту на 2 с
         var cur = _fxaParseXlsx(ex.getBlob(), names, [fc, bc]); out.revisions++;
         if (prev){
           [['opex', tg.opex, [fc]], ['salary', tg.salary, [fc, bc]]].forEach(function(z){
