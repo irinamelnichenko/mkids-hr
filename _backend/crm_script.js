@@ -11736,7 +11736,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.715', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.716', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -25525,6 +25525,7 @@ function salaryAddExtrasPayments(body){
     }
 
     var results = [], written = 0, skipped = 0, formulaConverted = 0, now = new Date(), logRows = [];
+    var fopMap = null; try { fopMap = getSalaryFopMap({}).items || []; } catch(_fm){ fopMap = []; }   // v7.716: «fopMap is not defined» — з v7.699 падало кожне внесення в Salary з вкладки «Витрати» (до запису клітинки)
     items.forEach(function(it){
       var iloc   = String(it.loc || '').trim() || loc;
       var amount = _opexNum(it.amount);

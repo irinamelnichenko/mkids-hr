@@ -3171,6 +3171,13 @@ if (src.indexOf('function flushLog()') >= 0){
     {salRow: false, flushInCatch: true, noBackfill: true});
 }
 
+// ── v7.716: внесення в Salary з «Витрат» — «fopMap is not defined» (з v7.699) ──
+{
+  const fnSrc = fn('salaryAddExtrasPayments');
+  check('Salary з «Витрат» v7.716', 'fopMap оголошено в salaryAddExtrasPayments до використання (було ReferenceError — кожне внесення падало до запису)',
+    /var fopMap\b/.test(fnSrc) && fnSrc.indexOf('var fopMap') < fnSrc.indexOf('_salItemRowName(it, iloc, fopMap)'), true);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);

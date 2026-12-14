@@ -1869,6 +1869,7 @@ function rcRenderInvoices(){
 }
 
 function rcResetOpexState(){
+  RC.opex._gen=(RC.opex._gen||0)+1;   // v7.716: незавершений rcExpLoad від попередньої виписки — не перезаписує
   RCINV.res=null; RCINV.applied=false; RCINV.err=''; RCINV.hints={}; RCINV.byRef={};   // v7.320: нова виписка — нова звірка
   RC.opex.catsByLoc={};   // v7.398: статті OPEX по локаціях (рядок заявки може бути іншої локації, ніж рахунок)
   RC.opex.loaded=false; RC.opex.busy=false;
@@ -2127,6 +2128,7 @@ function _rcLeaveAuto(){
 function rcSetMode(m){
   if(RC.mode==='auto' && m!=='auto' && location.hash==='#auto'){ try { history.replaceState(null,'',location.pathname+location.search); } catch(_h){} }
   RC.mode=m;
+  if(m==='expenses' && RC.busy){ $('rcWrap').innerHTML=rcModeSwitchHtml()+'<div class="inv-empty">⏳ Виписка ще завантажується — «Витрати» відкриються самі…</div>'; return; }   // v7.716: rcFromBank / файл самі викличуть rcExpLoad
   if(m==='expenses' && !RC.opex.loaded && !RC.opex.busy){ rcExpLoad(); return; }
   if(m==='log' && !RC.log.loaded && !RC.log.busy){ rcLogLoad(); return; }
   if(m==='auto'){ rcAutoLoad(); return; }   // v7.644
@@ -2298,6 +2300,12 @@ function rcExpenseGroups(){
 
 // v7.84: підвантажити локацію (за IBAN виписки) + мапу контрагентів, тоді рендер.
 async function rcExpLoad(){
+  // v7.716: при першому відкритті рахунки були порожні/«не ті»: (1) «Витрати» відкривались, поки виписка з банку ще вантажилась —
+  //   локації рахунків визначались за порожньою випискою, а цей запуск, закінчившись пізніше, перезаписував правильний;
+  //   (2) статті/рядки Salary/мапа ФОП/контрагенти віддавались із кешу браузера (до доби). Тепер: поки виписка вантажиться —
+  //   лише чекаємо (rcFromBank сам відкриє «Витрати»), застарілий запуск нічого не перезаписує, дані — завжди свіжі (nocache=1).
+  if(!(RC.parsed||[]).length){ RC.opex.loaded=false; $('rcWrap').innerHTML=rcModeSwitchHtml()+'<div class="inv-empty">⏳ Спершу завантажується виписка — «Витрати» відкриються самі…</div>'; return; }
+  var _gen=RC.opex._gen=(RC.opex._gen||0)+1;
   RC.opex.busy=true;
   $('rcWrap').innerHTML=rcModeSwitchHtml()+'<div class="inv-empty">Завантаження статей та контрагентів…</div>';
   // 1) локація за IBAN (усі distinct ibans виписок)
@@ -2305,23 +2313,26 @@ async function rcExpLoad(){
   // v7.401: локації всіх рахунків ОДНИМ запитом + контрагенти, локації OPEX і мапа ФОП — паралельно.
   //   Було: окремий запит на кожен рахунок і ще 4 запити — усе по черзі (з банку 35+ рахунків → хвилини).
   var _ibList=Object.keys(ibans);
+  var _lbi={};   // v7.716: локації рахунків цього запуску (не спільний об'єкт — застарілий запуск не змішується)
   var _par=await Promise.all([
     (async function(){
       try{
         var r=await fetch(CFG.SCRIPT_URL+'?action=resolveIbanLocs&ibans='+encodeURIComponent(_ibList.join(',')),{redirect:'follow'});
         var j=await r.json();
-        if(j&&j.ok&&j.map){ _ibList.forEach(function(ib){ var l=j.map[String(ib).replace(/\s+/g,'').toUpperCase()]; if(l) RC.opex.locByIban[ib]=l; }); return; }
+        if(j&&j.ok&&j.map){ _ibList.forEach(function(ib){ var l=j.map[String(ib).replace(/\s+/g,'').toUpperCase()]; if(l) _lbi[ib]=l; }); return; }
       }catch(e){}
       // фолбек (бекенд ще без resolveIbanLocs): по одному, але паралельно
       await Promise.all(_ibList.map(async function(ib){
         try{ var r2=await fetch(CFG.SCRIPT_URL+'?action=resolveIbanLoc&iban='+encodeURIComponent(ib),{redirect:'follow'});
-          var j2=await r2.json(); if(j2&&j2.ok&&j2.loc) RC.opex.locByIban[ib]=j2.loc; }catch(e){}
+          var j2=await r2.json(); if(j2&&j2.ok&&j2.loc) _lbi[ib]=j2.loc; }catch(e){}
       }));
     })(),
-    fetch(CFG.SCRIPT_URL+'?action=getOpexContractors',{redirect:'follow'}).then(function(r){ return r.json(); }).catch(function(){ return null; }),
+    fetch(CFG.SCRIPT_URL+'?action=getOpexContractors&nocache=1',{redirect:'follow'}).then(function(r){ return r.json(); }).catch(function(){ return null; }),
     rcFetchOpexLocations(),
-    fetch(CFG.SCRIPT_URL+'?action=getSalaryFopMap',{redirect:'follow'}).then(function(r){ return r.json(); }).catch(function(){ return null; })
+    fetch(CFG.SCRIPT_URL+'?action=getSalaryFopMap&nocache=1',{redirect:'follow'}).then(function(r){ return r.json(); }).catch(function(){ return null; })
   ]);
+  if(_gen!==RC.opex._gen) return;   // v7.716: поки чекали — почався новіший запуск (нова виписка) — цей нічого не перезаписує
+  RC.opex.locByIban=_lbi;
   RC.opex.contractors=(_par[1]&&_par[1].map)||{};
   RC.opex.locList=_par[2]||[];
   RC.opex.fopMap=(_par[3]&&_par[3].map)||{};
@@ -2335,6 +2346,7 @@ async function rcExpLoad(){
   RC.opex.applied = !!RC.opex.appliedAcc[RC.opex.acc];
   // 3.5) статті OPEX-файлу локації + 3.6) рядки Salary extras — паралельно (обидва залежать від локації рахунку)
   var _p2=await Promise.all([rcFetchCats(RC.opex.loc), RC.opex.loc ? rcFetchSalRows(RC.opex.loc) : null]);
+  if(_gen!==RC.opex._gen) return;   // v7.716
   RC.opex.cats=_p2[0];
   // 4) місяць за замовч. — з дат виписки або поточний
   RC.opex.month = rcExpGuessMonth() || (new Date().getMonth()+1);
@@ -2357,7 +2369,7 @@ async function rcFetchSalRows(loc){
   if(!loc) return [];
   if(RC.opex.salRowsByLoc[loc]) return RC.opex.salRowsByLoc[loc];
   try{
-    var r=await fetch(CFG.SCRIPT_URL+'?action=getSalaryExtrasRows&loc='+encodeURIComponent(loc),{redirect:'follow'});
+    var r=await fetch(CFG.SCRIPT_URL+'?action=getSalaryExtrasRows&nocache=1&loc='+encodeURIComponent(loc),{redirect:'follow'});
     var j=await r.json();
     RC.opex.salRowsByLoc[loc]=(j&&j.ok&&Array.isArray(j.rows))?j.rows:[];
   }catch(e){ RC.opex.salRowsByLoc[loc]=[]; }
@@ -2367,7 +2379,7 @@ async function rcFetchSalRows(loc){
 async function rcFetchCats(loc){
   if(!loc) return null;
   try{
-    var r=await fetch(CFG.SCRIPT_URL+'?action=getOpexData&loc='+encodeURIComponent(loc),{redirect:'follow'});
+    var r=await fetch(CFG.SCRIPT_URL+'?action=getOpexData&nocache=1&loc='+encodeURIComponent(loc),{redirect:'follow'});
     var j=await r.json();
     if(j&&j.ok&&Array.isArray(j.categories)&&j.categories.length) return j.categories.map(function(c){return c.name;});
   }catch(e){}
@@ -2378,7 +2390,7 @@ async function rcFetchCats(loc){
 // яких немає в Payment-реєстрі). Фолбек — [] (порожній список).
 async function rcFetchOpexLocations(){
   try{
-    var r=await fetch(CFG.SCRIPT_URL+'?action=getOpexOverview&year='+encodeURIComponent(new Date().getFullYear()),{redirect:'follow'});
+    var r=await fetch(CFG.SCRIPT_URL+'?action=getOpexOverview&nocache=1&year='+encodeURIComponent(new Date().getFullYear()),{redirect:'follow'});
     var j=await r.json();
     if(j&&j.ok&&Array.isArray(j.locations)) return j.locations.map(function(x){return x.loc;}).filter(Boolean);
   }catch(e){}
