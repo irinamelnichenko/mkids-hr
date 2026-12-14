@@ -34703,7 +34703,7 @@ function exportVacationDiscountToPayments(params){
     var _ymT = year + '-' + ('0' + month).slice(-2), _regNk = {};
     if (_ymT >= PROMO_START_YM){
       try { _promoCards().list.forEach(function(c){ if (c.regFrom && c.regFrom <= _ymT && _nameFold(c.loc) === _nameFold(loc)) _regNk[_normNameVac(c.name)] = true; }); } catch(_rg){}
-      if (!dryRun && Object.keys(_regNk).length) recalcDiscounts({ym:_ymT, loc:loc, dryRun:false, sync:true, _internal:true, _who:_entryAuthor('експорт відпустки')});
+      if (!dryRun && !_y27 && Object.keys(_regNk).length) recalcDiscounts({ym:_ymT, loc:loc, dryRun:false, sync:true, _internal:true, _who:_entryAuthor('експорт відпустки')});   // v7.724: у файлі 2027 — ні (не переписувати формули CFO реєстром)
     }
     // v7.81: спільний СКРИПТОВИЙ лок навколо реального запису (клітинка + журнал), щоб
     // фронтовий і нічний тригерний виклики не перетнулись (гонка read→write журналу).
