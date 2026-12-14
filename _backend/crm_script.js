@@ -11736,7 +11736,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.716', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.717', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11837,7 +11837,7 @@ function doGet(e) {
     else if (action === 'resolveIbanLocs')           result = resolveIbanLocs(e.parameter.ibans || '');          // v7.401 пакетом (кома)
     else if (action === 'getOpexExpensesLog')        result = getOpexExpensesLog({loc:e.parameter.loc||'', year:e.parameter.year||'', month:e.parameter.month||'', category:e.parameter.category||''}); // v7.85 читання логу витрат
     else if (action === 'getSalaryFopMap')           result = getSalaryFopMap({loc:e.parameter.loc||''});         // v7.85+ мапа ФОП→Salary-рядки
-    else if (action === 'getSalaryExtrasRows')       result = getSalaryExtrasRows({loc:e.parameter.loc||''});     // v7.85+ рядки Salary extras для випадайки
+    else if (action === 'getSalaryExtrasRows')       result = getSalaryExtrasRows({loc:e.parameter.loc||'', all:e.parameter.all||'', year:e.parameter.year||''});     // v7.85+ рядки Salary extras для випадайки
     else if (action === 'getCategoryAnalytics')      result = getCategoryAnalytics(e.parameter.year || '', e.parameter.month || '');
     else if (action === 'getSalaryData')             result = getSalaryData(e.parameter.loc || '', e.parameter.year || '');
     else if (action === 'salaryReconcileRows')       result = salaryReconcileRows(e.parameter.loc || '', e.parameter.year || '');
@@ -25404,7 +25404,9 @@ function getSalaryExtrasRows(body){
   try {
     var loc = String((body && body.loc) || (typeof body === 'string' ? body : '')).trim();
     if (!loc) return {ok: false, error: 'loc обовʼязковий'};
-    var op = _salaryOpenSheet(loc); if (!op.ok) return op;
+    var all = !!(body && (body.all === true || body.all === '1' || body.all === 1));   // v7.717: звірка «Витрати» — УСІ рядки Salary з назвою розділу
+    var yr = Number(body && body.year) || 0;
+    var op = (all && yr) ? _salaryOpenSheetY(loc, yr) : _salaryOpenSheet(loc); if (!op.ok) return op;
     var sheet = op.sheet;
     var lastRow = Math.max(sheet.getLastRow(), 80);
     var lastCol = Math.max(sheet.getLastColumn(), 37);
@@ -25424,6 +25426,7 @@ function getSalaryExtrasRows(body){
     }
     var classified = _classifyAllSalaryRows(rawRows);
     var rows = [];
+    if (all) return {ok: true, loc: loc, year: yr || null, all: true, rows: _salAllRowsList(classified, data, lastCol)};
     classified.forEach(function(cr){
       if (cr._section !== 'extras') return;
       if (cr._category === 'section_header' || cr._category === 'group_header') return;
@@ -25437,6 +25440,30 @@ function getSalaryExtrasRows(body){
     });
     return {ok: true, loc: loc, rows: rows};
   } catch(e){ return {ok: false, error: String(e && e.message || e)}; }
+}
+
+// v7.717: усі рядки Salary для випадайки звірки «Витрати» (персонал/групи/предметники/додаткові/ДН/МК…), кожен з назвою розділу.
+//   Раніше — лише розділ «Додаткові заняття» (Оранж: 11 з 39). Без заголовків і підсумків («Разом/Всього»); повторювана назва —
+//   dup:true (запис іде за назвою — такий рядок не вибрати, доки не перейменують). Чиста (тест).
+var SAL_TOTAL_RE = /^(разом|всього|усього|итого|підсумок|сума|total)(?=$|[\s:.,(])/i;   // \b не працює з кирилицею
+function _salAllRowsList(classified, data, lastCol){
+  var SEC = {main: 'Персонал', subjects: 'Предметники', extras: 'Додаткові заняття'};
+  var grp = '', out = [], cnt = {};
+  (classified || []).forEach(function(cr){
+    var nm = String(cr.name || '').trim();
+    if (cr._category === 'section_header'){ grp = ''; return; }
+    if (cr._category === 'group_header'){ grp = nm; return; }
+    if (!nm || SAL_TOTAL_RE.test(nm)) return;
+    var sec = SEC[cr._section] || 'Інше';
+    if (cr._section === 'main' && grp && (cr._category === 'teacher' || cr._category === 'assistant' || cr._category === null || cr._inSchoolGroup || cr._category === 'school_subject')) sec = 'Персонал · ' + grp;
+    if (cr._section !== 'main') grp = '';
+    var rowArr = (data || [])[cr.row - 1] || [], months = [];
+    for (var mm = 1; mm <= 12; mm++){ var f = (mm - 1) * 3 + 1; months.push({month: mm, fact: (f < lastCol ? _opexNum(rowArr[f]) : 0), budget: (f + 1 < lastCol ? _opexNum(rowArr[f + 1]) : 0)}); }
+    var k = _journalNormName(nm); cnt[k] = (cnt[k] || 0) + 1;
+    out.push({row: cr.row, name: nm, section: sec, months: months, _k: k});
+  });
+  out.forEach(function(r){ if (cnt[r._k] > 1) r.dup = true; delete r._k; });
+  return out;
 }
 
 // WRITE: платіж ФОПу-викладачу → ФАКТ обраного місяця Salary-рядка extras (накопичувально).

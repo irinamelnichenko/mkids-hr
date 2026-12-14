@@ -2364,12 +2364,17 @@ async function _rcEnsureCats(loc){
   if(RC.opex.catsByLoc.hasOwnProperty(loc)) return;
   RC.opex.catsByLoc[loc] = await rcFetchCats(loc);
 }
-// v7.86: рядки Salary-секції extras локації (getSalaryExtrasRows), з кешем. → [{row,name,months}].
+// v7.717: рік файлу Salary = рік платежів виписки (найпізніша дата); без дат — поточний.
+function _rcSalYear(){
+  var y=0; (RC.parsed||[]).forEach(function(g){ (g.expenses||[]).concat(g.payments||[]).forEach(function(e){ var m=/(20\d\d)/.exec(String(e&&e.date||'')); if(m&&+m[1]>y) y=+m[1]; }); });
+  return y||new Date().getFullYear();
+}
+// v7.86: рядки Salary-секції extras локації (getSalaryExtrasRows), з кешем. → [{row,name,months}]. v7.717: усі рядки + section/dup.
 async function rcFetchSalRows(loc){
   if(!loc) return [];
   if(RC.opex.salRowsByLoc[loc]) return RC.opex.salRowsByLoc[loc];
   try{
-    var r=await fetch(CFG.SCRIPT_URL+'?action=getSalaryExtrasRows&nocache=1&loc='+encodeURIComponent(loc),{redirect:'follow'});
+    var r=await fetch(CFG.SCRIPT_URL+'?action=getSalaryExtrasRows&nocache=1&all=1&year='+_rcSalYear()+'&loc='+encodeURIComponent(loc),{redirect:'follow'});   // v7.717: усі рядки файлу року платежу
     var j=await r.json();
     RC.opex.salRowsByLoc[loc]=(j&&j.ok&&Array.isArray(j.rows))?j.rows:[];
   }catch(e){ RC.opex.salRowsByLoc[loc]=[]; }
@@ -2543,11 +2548,25 @@ function _rcCatOptions(selected, includeSkip, loc){
 // ── v7.86: Salary-призначення (рядки extras локації, мапа ФОП→рядки, префіл) ──
 function _rcSalRows(loc){ return RC.opex.salRowsByLoc[loc]||[]; }
 function _rcSalRowName(loc,row){ var r=_rcSalRows(loc).filter(function(x){return x.row===Number(row);})[0]; return r?r.name:''; }
-function _rcSalRowOptions(loc, selRow){
-  var rows=_rcSalRows(loc);
-  return '<option value="">— оберіть рядок Salary —</option>'+rows.map(function(r){
-    return '<option value="'+r.row+'"'+(Number(selRow)===r.row?' selected':'')+'>'+escapeHtml(r.name)+' (р.'+r.row+')</option>';
-  }).join('');
+// v7.717: УСІ рядки Salary локації, згруповані за розділами (optgroup), q — пошук за назвою/розділом. Рядок з назвою,
+//   що повторюється у файлі, — неактивний (запис іде за назвою: перейменуйте у Salary, напр. «Вихователь Findi-Ki»).
+function _rcSalRowOptions(loc, selRow, q){
+  var rows=_rcSalRows(loc), qq=String(q||'').trim().toLowerCase(), html='<option value="">— оберіть рядок Salary —</option>', cur=null, n=0;
+  rows.forEach(function(r){
+    var sel=Number(selRow)===r.row, sec=r.section||'Додаткові заняття';
+    if(qq && !sel && (r.name+' '+sec).toLowerCase().indexOf(qq)<0) return;
+    if(sec!==cur){ if(cur!==null) html+='</optgroup>'; html+='<optgroup label="'+escapeHtml(sec)+'">'; cur=sec; }
+    html+='<option value="'+r.row+'"'+(sel?' selected':'')+(r.dup&&!sel?' disabled':'')+'>'+escapeHtml(r.name)+' (р.'+r.row+')'+(r.dup?' — назва повторюється':'')+'</option>'; n++;
+  });
+  if(cur!==null) html+='</optgroup>';
+  if(qq && !n) html+='<option value="" disabled>нічого не знайдено за «'+escapeHtml(q)+'»</option>';
+  return html;
+}
+// v7.717: пошук над випадайкою рядків Salary
+function _rcSalSearchHtml(loc){ return '<input type="search" placeholder="🔍 пошук рядка Salary" data-loc="'+escapeHtml(loc)+'" oninput="_rcSalFilter(this)" style="font-size:11px;width:100%;box-sizing:border-box;margin-bottom:3px;padding:3px 6px">'; }
+function _rcSalFilter(inp){
+  var sel=inp.nextElementSibling; if(!sel||sel.tagName!=='SELECT') return;
+  sel.innerHTML=_rcSalRowOptions(inp.getAttribute('data-loc')||'', sel.value, inp.value);
 }
 // Прив'язки ФОПа з мапи для конкретної локації.
 function rcSalBindings(g, loc){
@@ -2673,7 +2692,7 @@ function rcRenderExpenses(){
           +'<label style="display:block;font-size:11px;margin-top:3px"><input type="checkbox" onchange="rcExpOnRemember('+escAttr(g.key)+',this.checked)"'+(remS?' checked':'')+'> запам\'ятати рядки ФОПа</label>';
         splitBtn='';
       } else {
-        targetCell=destSel+'<select onchange="rcSalOnRow('+escAttr(g.key)+',this.value)">'+_rcSalRowOptions(iloc, sel.salRow)+'</select>'
+        targetCell=destSel+_rcSalSearchHtml(iloc)+'<select onchange="rcSalOnRow('+escAttr(g.key)+',this.value)">'+_rcSalRowOptions(iloc, sel.salRow)+'</select>'
           +'<label style="display:block;font-size:11px;margin-top:3px"><input type="checkbox" onchange="rcExpOnRemember('+escAttr(g.key)+',this.checked)"'+(remS?' checked':'')+'> запам\'ятати рядок ФОПа</label>';
         splitBtn='<button class="btn btn-secondary btn-xs" onclick="rcSalSplit('+escAttr(g.key)+')">✂ розбити</button>';
       }
@@ -2716,7 +2735,7 @@ function rcRenderExpenses(){
       var sok=Math.abs(sst-g.sum)<0.005;
       main+=sel.salSplits.map(function(sp,si){
         return '<tr style="background:#f2fbf7"><td colspan="6" style="text-align:right;font-size:12px;color:var(--gray)">↳ частина '+(si+1)+'</td>'
-          +'<td><select onchange="rcSalSplitRow('+escAttr(g.key)+','+si+',this.value)">'+_rcSalRowOptions(iloc, sp.row)+'</select></td>'
+          +'<td>'+_rcSalSearchHtml(iloc)+'<select onchange="rcSalSplitRow('+escAttr(g.key)+','+si+',this.value)">'+_rcSalRowOptions(iloc, sp.row)+'</select></td>'
           +'<td><input type="number" step="0.01" value="'+(sp.amount||'')+'" style="width:90px" onchange="rcSalSplitAmt('+escAttr(g.key)+','+si+',this.value)">'
           +' <button class="btn btn-secondary btn-xs" onclick="rcSalSplitDel('+escAttr(g.key)+','+si+')">✕</button></td></tr>';
       }).join('')

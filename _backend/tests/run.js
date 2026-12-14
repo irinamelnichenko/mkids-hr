@@ -3178,6 +3178,22 @@ if (src.indexOf('function flushLog()') >= 0){
     /var fopMap\b/.test(fnSrc) && fnSrc.indexOf('var fopMap') < fnSrc.indexOf('_salItemRowName(it, iloc, fopMap)'), true);
 }
 
+// ── v7.717: випадайка Salary у «Витратах» — УСІ рядки з розділами (Оранж, 14.12: було лише 11 «Додаткових») ──
+{
+  const N = (x) => String(x == null ? '' : x).replace(/[\s ]+/g, '').replace(/[’ʼ`']/g, "'").toLowerCase();
+  const S = new Function('_journalNormName', '_opexNum', [varLine('SAL_TOTAL_RE')].concat(['_salaryIsSkippedRow','_classifyAllSalaryRows','_salAllRowsList'].map(fn)).join('\n') +
+    '\nreturn {_salaryIsSkippedRow, _classifyAllSalaryRows, _salAllRowsList};')(N, (v) => Number(v) || 0);
+  const A = [' ї','',' персонал','Директор Марія Цуркан','',' Preschool','Вихователь Анна Масловська','Помічник Наталя Литвинко','','','',' Study-ki',' Вихователь Вікторія Сафонова','Помічник Тетяна Мала',' Findi-Ki','Вихователь ','Помічник ',' Baby-ki',' Вихователь ','Помічник ','','','','','','','Прибиральниця','','Медсестра Можарова Марія','Охорона  ','','Англійська мова 280','Логопед 400','Муз.керівник 340','Хореограф 260','','Чергування','',' Додаткові заняття',' Англійська',' Арт',' Карате','Акробатика',' Гончарство',' робототехніка',' логопед',' Шоу/Театр',' Фотосесія','','',' ДЕНЬ НАРОДЖЕННЯ',' m.Dance','Разом'];
+  const raw = []; A.forEach((nm, i) => { const r = i + 1; if (r >= 4 && !S._salaryIsSkippedRow(String(nm).trim())) raw.push({row: r, name: String(nm).trim(), fact: 0, budget: 0}); });
+  const L = S._salAllRowsList(S._classifyAllSalaryRows(raw), [], 37);
+  const ext = S._classifyAllSalaryRows(raw).filter((c) => c._section === 'extras' && c._category !== 'section_header').length;
+  const by = (n) => L.filter((r) => r.name === n)[0] || {};
+  check('Salary-випадайка v7.717', 'Оранж: усі рядки (28) замість «Додаткових» (11 + синтетичний «Разом»)', [L.length, ext], [28, 12]);
+  check('Salary-випадайка v7.717', 'розділи: директор/вихователь групи/предметник/ДН', [by('Директор Марія Цуркан').section, by('Вихователь Анна Масловська').section, by('Логопед 400').section, by('ДЕНЬ НАРОДЖЕННЯ').section],
+    ['Персонал', 'Персонал · Preschool', 'Предметники', 'Додаткові заняття']);
+  check('Salary-випадайка v7.717', 'без заголовків і «Разом»; повторювана назва — dup', [L.some((r) => /Preschool|Додаткові заняття|Разом/.test(r.name)), L.filter((r) => r.dup).length], [false, 4]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
