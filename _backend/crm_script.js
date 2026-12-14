@@ -11837,6 +11837,7 @@ function doGet(e) {
     else if (action === 'resolveIbanLocs')           result = resolveIbanLocs(e.parameter.ibans || '');          // v7.401 пакетом (кома)
     else if (action === 'getOpexExpensesLog')        result = getOpexExpensesLog({loc:e.parameter.loc||'', year:e.parameter.year||'', month:e.parameter.month||'', category:e.parameter.category||''}); // v7.85 читання логу витрат
     else if (action === 'getSalaryFopMap')           result = getSalaryFopMap({loc:e.parameter.loc||''});         // v7.85+ мапа ФОП→Salary-рядки
+    else if (action === 'fxRewriteAudit')            result = fxRewriteAudit({loc:e.parameter.loc||'', from:e.parameter.from||'', actorId:e.parameter.actorId||''});   // v7.719 аудит переписаних формул (лише читання)
     else if (action === 'getSalaryExtrasRows')       result = getSalaryExtrasRows({loc:e.parameter.loc||'', all:e.parameter.all||'', year:e.parameter.year||''});     // v7.85+ рядки Salary extras для випадайки
     else if (action === 'getCategoryAnalytics')      result = getCategoryAnalytics(e.parameter.year || '', e.parameter.month || '');
     else if (action === 'getSalaryData')             result = getSalaryData(e.parameter.loc || '', e.parameter.year || '');
@@ -53378,6 +53379,110 @@ function _fxRevSheet(ss, sheetName, beforeIso){
     }
   }
   return out;
+}
+// ═══ v7.719: АУДИТ ПЕРЕПИСАНИХ ФОРМУЛ (лише читання) — версії файлу з from, клітинки грудня; зміна ≠ дописування «+сума» → запис ═══
+// Чисті (тест): доданки формули/числа → [числа]; чи b — це a з дописаними доданками; які доданки a зникли в b.
+function _fxaAddends(t){
+  var s = String(t == null ? '' : t).trim(); if (!s) return [];
+  if (s.charAt(0) === '=') s = s.slice(1);
+  if (/[A-Za-z(]/.test(s)) return null;   // посилання/функції — не арифметика
+  var out = [], re = /([+-]?)\s*(\d+(?:[.,]\d+)?)/g, m;
+  while ((m = re.exec(s))) out.push(Math.round((m[1] === '-' ? -1 : 1) * parseFloat(m[2].replace(',', '.')) * 100) / 100);
+  return out;
+}
+function _fxaIsAppend(a, b){
+  var x = String(a || '').trim(), y = String(b || '').trim(); if (!x || x === y) return true;
+  if (x.charAt(0) !== '=') x = '=' + x;
+  return y.indexOf(x) === 0 && /^[+-]/.test(y.slice(x.length));
+}
+function _fxaLost(a, b){
+  var A = _fxaAddends(a), B = _fxaAddends(b); if (!A || !B) return null;
+  var left = B.slice(), lost = [];
+  A.forEach(function(v){ var i = left.indexOf(v); if (i >= 0) left.splice(i, 1); else lost.push(v); });
+  return lost;
+}
+// xlsx-експорт версії → {аркуш: {'AI5': '=1+2' | '123', A:{5:'назва'}}} лише для потрібних аркушів і колонок
+function _fxaParseXlsx(blob, sheetNames, cols){
+  var files = {}; Utilities.unzip(blob.setContentType('application/zip')).forEach(function(b){ files[b.getName()] = b; });
+  var wb = files['xl/workbook.xml'].getDataAsString(), rels = files['xl/_rels/workbook.xml.rels'].getDataAsString(), m, rid = {};
+  var reS = /<sheet\b([^>]*)\/>/g;
+  while ((m = reS.exec(wb))){ var nm = /\bname="([^"]*)"/.exec(m[1]), ri = /\br:id="([^"]*)"/.exec(m[1]); if (nm && ri) rid[_fxXmlText(nm[1])] = ri[1]; }
+  var sst = null, out = {}, want = {}; cols.concat(['A']).forEach(function(c){ want[c] = 1; });
+  sheetNames.forEach(function(sn){
+    if (!rid[sn]) return;
+    var tg = new RegExp('<Relationship\\b[^>]*Id="' + rid[sn] + '"[^>]*>').exec(rels), tgt = tg && /Target="([^"]*)"/.exec(tg[0]); if (!tgt) return;
+    var xml = files[tgt[1].replace(/^\/?(xl\/)?/, 'xl/')].getDataAsString(), o = out[sn] = {A:{}}, reC = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, mc;
+    while ((mc = reC.exec(xml))){
+      var at = mc[1], ref = /\br="([A-Z]+)(\d+)"/.exec(at); if (!ref || !mc[2] || !want[ref[1]]) continue;
+      var body = mc[2], ff = /<f[^>]*>([\s\S]*?)<\/f>/.exec(body), v = /<v>([\s\S]*?)<\/v>/.exec(body), t = /\bt="([^"]*)"/.exec(at);
+      if (ref[1] === 'A'){
+        if (t && t[1] === 's' && v){ if (!sst){ sst = []; if (files['xl/sharedStrings.xml']){ var sx = files['xl/sharedStrings.xml'].getDataAsString(), r2 = /<si>([\s\S]*?)<\/si>/g, m2; while ((m2 = r2.exec(sx))) sst.push(_fxXmlText(m2[1])); } } o.A[ref[2]] = sst[Number(v[1])] || ''; }
+        else { var is = /<is>([\s\S]*?)<\/is>/.exec(body); o.A[ref[2]] = is ? _fxXmlText(is[1]) : v ? _fxXmlText(v[1]) : ''; }
+        continue;
+      }
+      if (ff && ff[1]) o[ref[1] + ref[2]] = '=' + _fxXmlText(ff[1]);
+      else if (v && !(t && (t[1] === 's' || t[1] === 'str' || t[1] === 'inlineStr'))) o[ref[1] + ref[2]] = _fxXmlText(v[1]);
+    }
+  });
+  return out;
+}
+// GET ?action=fxRewriteAudit&loc=&from=ISO&actorId= — CFO, ЛИШЕ читання. Грудень: OPEX AI, Salary AI/AJ.
+function fxRewriteAudit(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var loc = String(p.loc || '').trim(); if (!loc || /Житомир|Благо/.test(loc)) return {ok:false, error:'loc (крім Управління)'};
+  var from = String(p.from || '2026-11-30T22:00:00Z'), t0 = Date.now(), year = 2026, mon = 12;
+  try {
+    var ls = _opexLocSheet(loc, year), so = _salaryOpenSheetY(loc, year), targets = {};
+    if (ls) (targets[ls.sheet.getParent().getId()] = targets[ls.sheet.getParent().getId()] || {}).opex = ls.sheet.getName();
+    if (so.ok) (targets[so.sheet.getParent().getId()] = targets[so.sheet.getParent().getId()] || {}).salary = so.sheet.getName();
+    var fc = _colLetter((mon - 1) * 3 + 1), bc = _colLetter((mon - 1) * 3 + 2);   // AI, AJ
+    // журнал: суми по рядку (назва в A, нижній регістр) — щоб сказати, чи зниклий доданок є в журналі
+    var jv = {opex:{}, salary:{}};
+    _noteCfgRows(OPEX_EXP_LOG_SHEET).forEach(function(r){
+      if (String(r[0] || '').trim() !== loc || Number(r[7]) !== mon || _logYearOf(r[2], r[14]) !== year) return;
+      var cat = String(r[6] || ''), k = cat.indexOf('→Salary: ') === 0 ? 'salary' : 'opex', nm = (k === 'salary' ? cat.replace(/^→Salary:\s*/, '') : _opexNormalizeCategoryName(cat)).trim().toLowerCase();
+      (jv[k][nm] = jv[k][nm] || []).push({v:Math.round(_opexNum(r[5]) * 100) / 100, st:String(r[10] || 'внесено')});
+    });
+    var tok = ScriptApp.getOAuthToken(), out = {ok:true, loc:loc, from:from, revisions:0, changes:[], partial:false};
+    Object.keys(targets).forEach(function(id){
+      var tg = targets[id], names = [], revs = [], pt = '';
+      if (tg.opex) names.push(tg.opex); if (tg.salary && names.indexOf(tg.salary) < 0) names.push(tg.salary);
+      do { var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/revisions?pageSize=200&fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(displayName))' + (pt ? '&pageToken=' + encodeURIComponent(pt) : ''), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+           if (r.getResponseCode() !== 200) throw new Error('Drive revisions HTTP ' + r.getResponseCode());
+           var j = JSON.parse(r.getContentText()); pt = j.nextPageToken || ''; revs = revs.concat(j.revisions || []); } while (pt);
+      revs.sort(function(a, b){ return String(a.modifiedTime).localeCompare(String(b.modifiedTime)); });
+      var base = -1; for (var i = 0; i < revs.length; i++) if (String(revs[i].modifiedTime) < from) base = i;
+      var seq = revs.slice(Math.max(0, base));
+      var prev = null;
+      for (var q = 0; q < seq.length; q++){
+        if (Date.now() - t0 > 320000){ out.partial = true; out.nextFrom = seq[q].modifiedTime; break; }
+        var ex = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + id + '/export?format=xlsx&revision=' + encodeURIComponent(seq[q].id), {headers:{Authorization:'Bearer ' + tok}, muteHttpExceptions:true});
+        if (ex.getResponseCode() !== 200){ (out.errors = out.errors || []).push(seq[q].id + ': HTTP ' + ex.getResponseCode()); continue; }
+        var cur = _fxaParseXlsx(ex.getBlob(), names, [fc, bc]); out.revisions++;
+        if (prev){
+          [['opex', tg.opex, [fc]], ['salary', tg.salary, [fc, bc]]].forEach(function(z){
+            if (!z[1] || !prev[z[1]] || !cur[z[1]]) return;
+            var P = prev[z[1]], C = cur[z[1]];
+            Object.keys(C).concat(Object.keys(P)).forEach(function(key){
+              var mm = /^([A-Z]+)(\d+)$/.exec(key); if (!mm || z[2].indexOf(mm[1]) < 0) return;
+              if (out.changes.some(function(c){ return c._k === z[1] + key + seq[q].id; })) return;
+              var a = P[key] || '', b = C[key] || '';
+              if (a === b || !a || _fxaIsAppend(a, b)) return;
+              var rn = String(C.A[mm[2]] || P.A[mm[2]] || '').trim(), lost = _fxaLost(a, b) || [];
+              var jl = (jv[z[0]][(z[0] === 'opex' ? _opexNormalizeCategoryName(rn) : rn).trim().toLowerCase()] || []);
+              out.changes.push({_k:z[1] + key + seq[q].id, kind:z[0], sheet:z[1], cell:key, row:rn, when:seq[q].modifiedTime, by:(seq[q].lastModifyingUser || {}).displayName || '',
+                was:a, now:b, lost:lost.map(function(v){ var hit = jl.filter(function(x){ return Math.abs(x.v - v) < 0.005; })[0]; return {v:v, journal:hit ? hit.st : 'немає'}; })});
+            });
+          });
+        }
+        prev = cur;
+      }
+    });
+    out.changes.forEach(function(c){ delete c._k; });
+    out.ms = Date.now() - t0;
+    return out;
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 function _fxOldF(rs){   // (col1, row, назва в A зараз) → формула з версії, якщо рядок той самий
   return function(col1, row, name){

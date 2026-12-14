@@ -3221,6 +3221,14 @@ if (src.indexOf('function flushLog()') >= 0){
     ['opex|Пуща,salary|Пуща', 1, 1, 1, 'реф C1']);
 }
 
+// ── v7.719: аудит переписаних формул — чисті частини ──
+{
+  const A = new Function(['_fxaAddends','_fxaIsAppend','_fxaLost'].map(fn).join('\n') + '\nreturn {_fxaAddends,_fxaIsAppend,_fxaLost};')();
+  check('Аудит формул v7.719', 'дописування не рахується; перескладання — так; зниклі доданки', [
+    A._fxaIsAppend('=1142+250', '=1142+250+170'), A._fxaIsAppend('2548.24', '=2548.24+170'), A._fxaIsAppend('=2548.24+170+1900', '=1142+1263.24+250+170+1900-2548.24'),
+    A._fxaLost('=4000+14.5', '=4014.5+14.5-14.5'), A._fxaLost('=SUM(A1:A3)', '=1')], [true, true, false, [4000], null]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
