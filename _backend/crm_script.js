@@ -24607,7 +24607,7 @@ function _opxSugGreen(){ var g = {}; try { g = JSON.parse(PropertiesService.getS
 // v7.723: ЗП (переказ працівнику) — рядок Salary за ПІБ; «Офіс» — зняття готівки, кредити/відсотки, РКО/обслуговування, комісії, перекази між своїми.
 //   Обидва — лише 🟡. Чисті (тест).
 function _opxOfficeType(x){
-  var t = (String(x.purpose || '') + ' ' + String(x.counterparty || '')).toLowerCase();
+  var t = (String(x.purpose || '') + ' ' + String(x.counterparty || '')).toLowerCase().replace(/i/g, 'і');   // банк пише «Комiсiя» з латинською i
   if (/зняття\s+готівк|видача\s+готівк|готівк\S*\s+з\s+карт/.test(t)) return 'зняття готівки';
   if (/кредит|позик|відсотк|\bвідс\.|погашенн|депозит/.test(t)) return 'кредит / відсотки';
   if (/коміс/.test(t)) return 'комісія банку';
@@ -24648,7 +24648,7 @@ function _opxComCatFn(H){
   var by = {};
   Object.keys(H.byKey).forEach(function(k){ (H.byKey[k] || []).forEach(function(p){
     if (p.status !== 'in' || p.parts.length !== 1 || /^→Salary/.test(p.parts[0].cat)) return;
-    if (!/коміс/i.test(String(p.purpose || '') + ' ' + String(p.cp || ''))) return;
+    if (!/ком[iі]с|дебетуван/i.test(String(p.purpose || '') + ' ' + String(p.cp || '')) && p.edrpou !== '14360570') return;   // старі внесення — лише ЄДРПОУ ПриватБанку
     (by[p.loc0] = by[p.loc0] || []).push(p);
   }); });
   return function(loc, before){ var a = (by[loc] || []).filter(function(p){ return !before || !(p.at || p.ms) || (p.at || p.ms) < before; });

@@ -3287,8 +3287,8 @@ if (src.indexOf('function flushLog()') >= 0){
   const o1 = S._opxSuggestSpecial({loc:'Оранж', amount:9000, purpose:'Зняття готівки'}, {status:'net'}, ctx);
   check('Підказки v7.723', 'контрагента ділили — 🟡 «як останнє»; ЗП за ПІБ (контрагент / призначення, тезки — за ім\'ям); нема в Salary — без підказки; комісія — куди вносили; готівка — без підказки',
     [a.src + ':' + a.parts[0].cat + ':' + a.green, z1.parts[0].cat, z2.parts[0].cat, z3.parts.length + ':' + z3.why, c1.src + ':' + c1.parts[0].cat, o1.src + ':' + o1.parts.length,
-     S._opxOfficeType({purpose:'Погашення кредиту'}), S._opxOfficeType({purpose:'Плата за обслуговування поточного рахунку'})],
-    ['split:СНІДАНКИ:false', '→Salary: Іваненко Марія Петрівна', '→Salary: Петренко Ірина', '0:ЗП: ПІБ не знайдено в Salary', 'com:Обслуговування', ':0', 'кредит / відсотки', 'РКО / обслуговування рахунку']);
+     S._opxOfficeType({purpose:'Комiсiя за виконання платежiв', counterparty:'ЗА ДЕБЕТУВАННЯ РАХУНКУ(UAH)'}) + '/' + S._opxOfficeType({purpose:'Погашення кредиту'}), S._opxOfficeType({purpose:'Плата за обслуговування поточного рахунку'})],
+    ['split:СНІДАНКИ:false', '→Salary: Іваненко Марія Петрівна', '→Salary: Петренко Ірина', '0:ЗП: ПІБ не знайдено в Salary', 'com:Обслуговування', ':0', 'комісія банку/кредит / відсотки', 'РКО / обслуговування рахунку']);
   check('Підказки v7.723', 'мапа ФОП і податок — 🟢 завжди (рішення CFO)', /OPX_SUG_GREEN_FIXED = \{tax:1, fop:1\}/.test(src), true);
 }
 
