@@ -5181,7 +5181,7 @@ var ENTRY_NOTE_MONTH = 12;
 var _UA_MON_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
 function _entryNoteText(note){
   var t = String(note || '').replace(/ /g, ' ');
-  if (t.charAt(0) === 'ⓘ'){ var i = t.indexOf('✎'); return i < 0 ? '' : t.slice(i + 1).trim(); }
+  if (t.charAt(0) === 'ⓘ' || t.indexOf('🧾 Внесення:') === 0){ var i = t.indexOf('✎'); return i < 0 ? '' : t.slice(i + 1).trim(); }   // v7.718
   return t.trim();
 }
 // → null (порожньо) | {ok:false, reason} | {ok:true, amount, due:'YYYY-MM[-DD]', dueText:'20.02' | 'лютого'}
@@ -11736,7 +11736,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.717', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.718', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12091,6 +12091,7 @@ function doPost(e) {
     else if (body.action === 'plJournalSeed')             result = plJournalSeed(body);                      // v7.591 Польща: стартове заповнення журналів позик                          // v7.590 Польща: звірка виписки з ручними записами (без запису)                             // v7.589 Польща: «Готівка Федора»                      // v7.588 точкові виправлення формул CF (dryRun за замовч.)                       // v7.587 запис доданками (dryRun за замовч.)                     // v7.586 PERSPICIO у формулу BALANCE (dryRun за замовч.)                             // v7.581 Польща: структура файлів (читання)
     else if (body.action === 'fxMigrate')                 result = fxMigrate(body);                          // v7.578 формули з доданків
     else if (body.action === 'notesBuild')                result = notesBuild(body);                         // v7.567 примітки-розшифровки (CFO; dryRun)
+    else if (body.action === 'notesEntriesSync')          result = notesEntriesSync(body);                   // v7.718 рядки внесень у примітках OPEX/Salary — лише примітки (CFO; dryRun)
     else if (body.action === 'notesSetup')                result = notesSetup(body);                         // v7.567 тригер notesTick
     else if (body.action === 'renumberAttendanceIds')     result = renumberAttendanceIds(body);              // v7.565 унікальні № відміток (CFO; dryRun)
     else if (body.action === 'restoreDopMarks')           result = restoreDopMarks(body);                    // v7.524 відмітки допів з версії (CFO; dryRun)
@@ -24888,7 +24889,9 @@ function cashAdd(body){
       return {ok:false, error:'Перевірка не зійшлась (було ' + before + ', стало ' + after + ') — запис відкочено'};
     }
     var by = _entryAuthor(body.by);
-    lsh.appendRow([new Date(), by, kind, loc, row, name, year, month, amount, before, after, comment, key || Utilities.getUuid(), 'внесено', '']);
+    var _cRow = [new Date(), by, kind, loc, row, name, year, month, amount, before, after, comment, key || Utilities.getUuid(), 'внесено', ''];
+    lsh.appendRow(_cRow);
+    _noteEntryCell(cell, [_noteEntryLineCash(_cRow)]);   // v7.718
     if (kind === 'salary') _salaryBump(loc); else _cacheBump('opex_' + _nameFold(loc));
     res.after = after; res.by = by; res.written = true;
     return res;
@@ -24924,6 +24927,7 @@ function cashCancel(body){
     var after = _opexNum(cell.getValue()), by = _entryAuthor(body.by), now = new Date();
     lsh.getRange(ri + 1, 14, 1, 2).setValues([['скасовано', Utilities.formatDate(now, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') + ' · ' + by]]);
     lsh.appendRow([now, by, kind, loc, row, name, year, month, -amount, before, after, 'Скасування: ' + String(r[11] || ''), 'CANCEL:' + key, 'скасування', '']);
+    _noteEntryCell(cell, [], [_noteEntryKey(_noteEntryLineCash(r))]);   // v7.718: рядок цього внесення — з примітки
     if (kind === 'salary') _salaryBump(loc); else _cacheBump('opex_' + _nameFold(loc));
     return {ok:true, key:key, before:before, after:after};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
@@ -25253,6 +25257,7 @@ function opexAddExpenses(body){
         if (ref) seenRef[ref] = true;
         try { if (!_fxAddCell(cell, amount)) cell.setValue(after); }   // v7.578 =…+сума
         catch(we){ logRows.splice(logRows.indexOf(logRow), 1); delete seenWrite[iloc][dedupKey]; if (ref) delete seenRef[ref]; throw we; }
+        _noteEntryCell(cell, [_noteEntryLine(logRow)]);   // v7.718: рядок у примітку клітинки
         _opexTouched[iloc] = true;   // v7.341: кеш цієї локації скинемо після запису
         if (wasFormula) formulaConverted++;
       }
@@ -25609,7 +25614,9 @@ function salaryAddExtrasPayments(body){
       if (!dryRun){
         if (!_fxAddCell(cell, amount)) cell.setValue(after);   // v7.578
         if (wasFormula) formulaConverted++;
-        logRows.push([iloc, iban, date, ref, edrpou, amount, '→Salary: ' + rowName, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]));
+        var _sLog = [iloc, iban, date, ref, edrpou, amount, '→Salary: ' + rowName, mon, now, by, 'внесено', ''].concat(_opexLogExtra(it), [iy]);
+        logRows.push(_sLog);
+        _noteEntryCell(cell, [_noteEntryLine(_sLog)]);   // v7.718: рядок у примітку клітинки
         (seenWrite[iloc] = seenWrite[iloc] || {})[dedupKey] = true;
       }
       written++;
@@ -52741,11 +52748,144 @@ function _noteCompose(head, lines, cellValue){
 }
 // Наша частина + чужа ручна примітка (після «✎»). ours='' — прибираємо лише нашу частину.
 function _noteMerge(existing, ours){
-  var ex = String(existing || ''), user;
-  if (ex.indexOf(NOTE_TAG) === 0){ var i = ex.indexOf(NOTE_USER_SEP); user = i >= 0 ? ex.slice(i + NOTE_USER_SEP.length) : ''; }
-  else user = ex;
-  if (!ours) return user;
-  return user ? ours + NOTE_USER_SEP + user : ours;
+  var p = _noteParts(existing); p.sys = String(ours || '');   // v7.718: блок «🧾 Внесення» лишається (раніше перебудова черги прибирала все, крім ✎)
+  return _noteBuild(p);
+}
+// ═══ v7.718 (Інна 14.12): РЯДОК ПРИМІТКИ НА КОЖНЕ ВНЕСЕННЯ — OPEX і Salary (звірка, розбивка, готівка) ═══
+// Примітка клітинки: [ⓘ розшифровка черги] + «🧾 Внесення:» (по рядку на внесення, повністю) + «✎ ручна». Значення/формули не чіпаємо.
+// Рядок: • дата платежу · контрагент · ЄДРПОУ · сума · призначення (повністю) · стаття · вніс хто коли · реф|ключ|готівка <id> (останнім — за ним прибираємо).
+var NOTE_ENTRY_HDR = '🧾 Внесення:';
+function _noteParts(existing){   // чиста (тест)
+  var ex = String(existing || ''), out = {sys:'', entries:[], user:''};
+  if (ex.indexOf(NOTE_TAG) !== 0 && ex.indexOf(NOTE_ENTRY_HDR) !== 0){ out.user = ex; return out; }
+  var i = ex.indexOf(NOTE_USER_SEP), body = ex;
+  if (i >= 0){ out.user = ex.slice(i + NOTE_USER_SEP.length); body = ex.slice(0, i); }
+  var j = body.indexOf(NOTE_ENTRY_HDR);
+  if (j >= 0){ out.entries = body.slice(j + NOTE_ENTRY_HDR.length).split('\n').filter(function(l){ return l.indexOf('• ') === 0; }); body = body.slice(0, j); }
+  out.sys = body.replace(/\s+$/, '');
+  return out;
+}
+function _noteBuild(p){
+  var head = [p.sys || '', (p.entries || []).length ? NOTE_ENTRY_HDR + '\n' + p.entries.join('\n') : ''].filter(Boolean).join('\n\n');
+  if (!head) return p.user || '';
+  return p.user ? head + NOTE_USER_SEP + p.user : head;
+}
+function _noteEntryKey(line){ var m = /· ((?:реф|ключ|готівка) \S+)$/.exec(String(line || '')); return m ? m[1] : ''; }
+// add — рядки (дописуються, якщо такого ключа ще нема); removeKeys — ключі, які прибрати. Чиста (тест).
+function _noteEntryApply(existing, add, removeKeys){
+  var p = _noteParts(existing), rm = {};
+  (removeKeys || []).forEach(function(k){ if (k) rm[k] = 1; });
+  p.entries = p.entries.filter(function(l){ return !rm[_noteEntryKey(l)]; });
+  var have = {}; p.entries.forEach(function(l){ have[_noteEntryKey(l)] = 1; });
+  (add || []).forEach(function(l){ var k = _noteEntryKey(l); if (l && k && !have[k]){ p.entries.push(l); have[k] = 1; } });
+  return _noteBuild(p);
+}
+function _noteDT(v, withTime){
+  if (v instanceof Date) return Utilities.formatDate(v, 'Europe/Kiev', withTime ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy');
+  return String(v == null ? '' : v).trim();
+}
+function _noteFlat(s){ return String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim(); }
+// Рядок з рядка OPEX_Витрати_Лог (A Локація … F Сума, G Категорія, H Місяць, I Коли, J Ким, M Контрагент, N Призначення). Чиста (тест).
+function _noteEntryLine(r){
+  var ref = String(r[3] || '').trim(), cat = String(r[6] || '').trim().replace(/^→Salary:\s*/, 'Salary: ');
+  var key = ref ? 'реф ' + ref : 'ключ ' + _opexDedupKey('', _noteDT(r[2]), r[4], r[5], r[7]).replace(/\s+/g, '');
+  var edr = String(r[4] || '').trim();
+  return '• ' + _noteJoin([_noteDT(r[2]), _noteFlat(r[12]) || '—', edr ? 'ЄДРПОУ ' + edr : '', _noteMoney(_opexNum(r[5])) + ' ₴', _noteFlat(r[13]),
+    'стаття ' + cat, _noteFlat('вніс ' + String(r[9] || '—') + ' ' + _noteDT(r[8], true)), key]);
+}
+// Рядок з рядка Готівка_Лог (0 коли, 1 хто, 2 вид, 3 лок, 4 рядок, 5 назва, 6 рік, 7 міс, 8 сума, 11 коментар, 12 ключ). Чиста (тест).
+function _noteEntryLineCash(r){
+  return '• ' + _noteJoin([_noteDT(r[0]), 'готівка', _noteMoney(_opexNum(r[8])) + ' ₴', _noteFlat(r[11]), (String(r[2]) === 'salary' ? 'Salary: ' : 'стаття ') + _noteFlat(r[5]),
+    _noteFlat('вніс ' + String(r[1] || '—') + ' ' + _noteDT(r[0], true)), 'готівка ' + String(r[12] || '').replace(/\s+/g, '')]);
+}
+// Бажані рядки внесень по клітинках з журналів. → {'opex|loc': {'рядок|міс': [line]}, 'salary|loc': {'Назва|міс': [line]}, cancelled:{key:1}}. Чиста (тест).
+//   OPEX — рядок за статтею (catRowFn), Salary — за назвою рядка; лише статус «внесено»; скасовані — у cancelled (їх прибираємо).
+var NOTE_ENTRY_SKIP_LOC = /житомир|благо/i;   // 🚫 Управління не чіпаємо
+function _noteEntryWanted(opexLog, cashLog, year, months){
+  var want = {}, cancelled = {}, mon = {}; (months || []).forEach(function(m){ mon[Number(m)] = 1; });
+  function put(k, c, line, sort){ var w = want[k] = want[k] || {}; (w[c] = w[c] || []).push({line:line, sort:sort}); }
+  (opexLog || []).forEach(function(r){
+    var loc = String(r[0] || '').trim(), st = String(r[10] || 'внесено').trim(), cat = String(r[6] || '').trim(), m = Number(r[7]) || 0;
+    if (!loc || NOTE_ENTRY_SKIP_LOC.test(loc) || !mon[m] || !cat || cat === OPEX_SKIP_CAT || cat.indexOf('→Salary: (') === 0) return;
+    if (_logYearOf(r[2], r[14]) !== year) return;
+    var line = _noteEntryLine(r);
+    if (st !== 'внесено'){ cancelled[_noteEntryKey(line)] = 1; return; }
+    var sk = _noteSortKey(r[2]);
+    if (cat.indexOf('→Salary: ') === 0) put('salary|' + loc, cat.replace(/^→Salary:\s*/, '') + '|' + m, line, sk);
+    else put('opex|' + loc, _opexNormalizeCategoryName(cat).trim().toLowerCase() + '|' + m, line, sk);
+  });
+  (cashLog || []).forEach(function(r){
+    var loc = String(r[3] || '').trim(), m = Number(r[7]) || 0, kind = String(r[2] || '');
+    if (!loc || NOTE_ENTRY_SKIP_LOC.test(loc) || !mon[m] || (Number(r[6]) || PAY_BASE_YEAR) !== year || (kind !== 'expense' && kind !== 'salary')) return;
+    var line = _noteEntryLineCash(r);
+    if (String(r[13] || '') !== 'внесено'){ cancelled[_noteEntryKey(line)] = 1; return; }
+    if (kind === 'salary') put('salary|' + loc, String(r[5] || '').trim() + '|' + m, line, _noteSortKey(r[0]));
+    else put('opex|' + loc, '#' + Number(r[4]) + '|' + m, line, _noteSortKey(r[0]));
+  });
+  Object.keys(want).forEach(function(k){ Object.keys(want[k]).forEach(function(c){
+    want[k][c] = want[k][c].sort(function(a, b){ return String(a.sort).localeCompare(String(b.sort)); }).map(function(x){ return x.line; }); }); });
+  return {want:want, cancelled:cancelled};
+}
+// POST {action:'notesEntriesSync', actorId, year, months:[12], loc?, dryRun} — CFO. ЛИШЕ примітки (setNotes): дописати рядки внесень,
+//   яких нема, прибрати рядки скасованих. Значення/формули клітинок не читаються на запис і не змінюються.
+function notesEntriesSync(body){
+  body = body || {};
+  if (!body._internal && !_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var year = Number(body.year) || _kyivYear(), months = (body.months || [new Date().getMonth() + 1]).map(Number).filter(function(m){ return m >= 1 && m <= 12; });
+  var dryRun = body.dryRun !== false, onlyLoc = String(body.loc || '').trim(), t0 = Date.now();
+  var W = _noteEntryWanted(_noteCfgRows(OPEX_EXP_LOG_SHEET), _noteCfgRows(CASH_LOG_SHEET), year, months);
+  var res = {ok:true, dryRun:dryRun, year:year, months:months, cells:0, added:0, removed:0, missing:[], byLoc:{}, samples:[]};
+  var cancelKeys = Object.keys(W.cancelled);
+  var locs = {}; Object.keys(W.want).forEach(function(k){ locs[k.split('|').slice(1).join('|')] = 1; });
+  if (onlyLoc) locs = (function(){ var o = {}; o[onlyLoc] = 1; return o; })();
+  Object.keys(locs).forEach(function(loc){
+    if (NOTE_ENTRY_SKIP_LOC.test(loc)) return;
+    if (Date.now() - t0 > 300000){ (res.notDone = res.notDone || []).push(loc); return; }
+    var bl = res.byLoc[loc] = {added:0, removed:0};
+    ['opex', 'salary'].forEach(function(kind){
+      var want = W.want[kind + '|' + loc] || {}, sheet = null, rowOf = null;
+      try {
+        if (kind === 'opex'){
+          var ls = _opexLocSheet(loc, year); if (!ls) throw new Error('OPEX не знайдено');
+          sheet = ls.sheet; var a = sheet.getRange(1, 1, 30, 1).getValues(), cr = {};
+          for (var rn = 3; rn <= 30; rn++){ var raw = String(a[rn - 1][0] || '').trim(); if (!raw || _opexIsSkippedCategory(raw)) continue; var nm = _opexNormalizeCategoryName(raw).trim().toLowerCase(); if (!cr[nm]) cr[nm] = rn; }
+          rowOf = function(c){ return c.charAt(0) === '#' ? Number(c.slice(1)) : (cr[c] || 0); };
+        } else {
+          var o = _salaryOpenSheetY(loc, year); if (!o.ok) throw new Error(o.error || 'Salary не знайдено');
+          sheet = o.sheet; var names = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 4), 1).getValues();
+          rowOf = function(c){ var h = _salRowsByNameLoc(names, c, loc); return h.length === 1 ? h[0] : 0; };
+        }
+      } catch(e){ if (Object.keys(want).length) res.missing.push(kind + ' ' + loc + ': ' + (e && e.message || e)); return; }
+      months.forEach(function(m){
+        if (_isFrozenMonth(year, m)) return;
+        var col = (m - 1) * 3 + 2, byRow = {};
+        Object.keys(want).forEach(function(c){ var sp = c.lastIndexOf('|'); if (Number(c.slice(sp + 1)) !== m) return;
+          var rw = rowOf(c.slice(0, sp)); if (!rw){ res.missing.push(kind + ' ' + loc + ' «' + c.slice(0, sp) + '» ' + m + ' — рядок не знайдено (' + want[c].length + ')'); return; }
+          byRow[rw] = (byRow[rw] || []).concat(want[c]); });
+        var last = Math.max(sheet.getLastRow(), 3), rg = sheet.getRange(1, col, last, 1), cur = rg.getNotes(), changed = false;
+        var next = cur.map(function(c0, i){
+          var n0 = String(c0[0] || ''), add = byRow[i + 1] || [];
+          if (!add.length && n0.indexOf(NOTE_ENTRY_HDR) < 0) return [n0];
+          var n1 = _noteEntryApply(n0, add, cancelKeys);
+          if (n1 !== n0){
+            changed = true; res.cells++;
+            var b = _noteParts(n0).entries.length, a2 = _noteParts(n1).entries.length, rmv = _noteParts(n0).entries.filter(function(l){ return n1.indexOf(l) < 0; }).length;
+            bl.removed += rmv; bl.added += a2 - b + rmv; res.removed += rmv; res.added += a2 - b + rmv;
+            if (res.samples.length < 6) res.samples.push({loc:loc, kind:kind, cell:_colLetter(col - 1) + (i + 1), note:n1});
+          }
+          return [n1];
+        });
+        if (changed && !dryRun) rg.setNotes(next);
+      });
+    });
+  });
+  res.ms = Date.now() - t0;
+  return res;
+}
+// Дописати/прибрати рядок у примітці однієї клітинки (лише примітка). Помилка примітки не ламає запис.
+function _noteEntryCell(cell, add, removeKeys){
+  try { var n0 = String(cell.getNote() || ''), n1 = _noteEntryApply(n0, add, removeKeys); if (n1 !== n0) cell.setNote(n1); return true; }
+  catch(e){ try { Logger.log('[noteEntry] %s', e && e.message); } catch(_l){} return false; }
 }
 // Допи з відміток: [{activityName, price, date}] → рядки «Лего: 3 × 340 = 1 020 (07, 14, 21.10)»
 function _noteDopLines(marks){

@@ -784,7 +784,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.567: примітки-розшифровки (Payment / OPEX / Salary) ──
 {
   const N = new Function([varLine('NOTE_TAG'), varLine('NOTE_USER_SEP'), fn('_noteRound'), fn('_noteMoney'), fn('_noteDay'), fn('_noteCompose'),
-    fn('_noteMerge'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_kyivYear'), fn('_opYear'), fn('_rcTargetYear'), fn('_notesDirtyKeys')].join('\n') +
+    fn('_noteMerge'), varLine('NOTE_ENTRY_HDR'), fn('_noteParts'), fn('_noteBuild'), fn('_noteDopLines'), fn('_noteIban4'), fn('_noteJoin'), fn('_recParseDate'), fn('_kyivYear'), fn('_opYear'), fn('_rcTargetYear'), fn('_notesDirtyKeys')].join('\n') +
     '\nreturn {_noteMoney, _noteDay, _noteCompose, _noteMerge, _noteDopLines, _noteIban4, _noteJoin, _notesDirtyKeys};')();
   // Ткаченко Вікторія (Позняки): «Бюджет доп» листопада = відмітки жовтня 6 030
   const tk = [['Арт', 370, '2026-10-01'], ['Логопед', 650, '2026-10-02'], ['Логопед', 650, '2026-10-06'], ['Лего', 370, '2026-10-08'], ['Театр', 500, '2026-10-19'],
@@ -3137,7 +3137,7 @@ if (src.indexOf('function flushLog()') >= 0){
       _opexLocSheet: () => ({sheet}), _opexEnsureCfgSheet: () => logSh, _entryAuthor: (b) => b || 'тест', getSalaryFopMap: () => ({items: []}),
       _opYear: (y, d, def) => def, _isMonthClosed: () => { if (closedThrow) throw new Error('salRow is not defined'); return false; }, _isFrozenMonth: () => false,
       _fxAddCell: (cell, amt) => { const f = cell.getFormula(); cell.setFormula((f || '=0') + '+' + amt); return true; },
-      _opexLogExtra: () => ['', ''], _catLearnFromAlloc: () => {}, _cacheBump: () => {}, _nameFold: (x) => x, _tgErr: () => {}, saveOpexContractor: () => ({ok: true}),
+      _opexLogExtra: () => ['', ''], _catLearnFromAlloc: () => {}, _cacheBump: () => {}, _nameFold: (x) => x, _tgErr: () => {}, _noteEntryCell: () => true, _noteEntryLine: () => '', saveOpexContractor: () => ({ok: true}),
       _catHistIndex: () => ({}), _catHistRows: () => [], _catLocMix: () => ({mixed: false}), _salRowsByNameLoc: () => [], _salSplitByAccrual: () => null};
     const O = new Function(...Object.keys(envO), ['var OPEX_EXP_LOG_HEADER = ' + JSON.stringify(OPEX_HDR) + ';', varLine('OPEX_EXP_LOG_SHEET'), varLine('OPEX_SKIP_CAT'), varLine('PAY_BASE_YEAR'),
       fn('_opexIsSkippedCategory'), fn('_opexNormalizeCategoryName'), fn('_opexNum'), fn('_opexDedupKey'), fn('_colLetter'), fn('opexAddExpenses'),
@@ -3192,6 +3192,33 @@ if (src.indexOf('function flushLog()') >= 0){
   check('Salary-випадайка v7.717', 'розділи: директор/вихователь групи/предметник/ДН', [by('Директор Марія Цуркан').section, by('Вихователь Анна Масловська').section, by('Логопед 400').section, by('ДЕНЬ НАРОДЖЕННЯ').section],
     ['Персонал', 'Персонал · Preschool', 'Предметники', 'Додаткові заняття']);
   check('Salary-випадайка v7.717', 'без заголовків і «Разом»; повторювана назва — dup', [L.some((r) => /Preschool|Додаткові заняття|Разом/.test(r.name)), L.filter((r) => r.dup).length], [false, 4]);
+}
+
+// ── v7.718: примітка на кожне внесення OPEX/Salary (Інна 14.12) ──
+{
+  const fns = ['_noteMoney','_noteRound','_noteJoin','_noteDay','_noteSortKey','_noteParts','_noteBuild','_noteMerge','_noteEntryKey','_noteEntryApply','_noteDT','_noteFlat','_noteEntryLine','_noteEntryLineCash','_opexDedupKey','_noteEntryWanted'];
+  const vars = ['NOTE_TAG','NOTE_USER_SEP','NOTE_ENTRY_HDR','NOTE_ENTRY_SKIP_LOC','OPEX_SKIP_CAT','PAY_BASE_YEAR'].map(varLine);
+  const E = new Function('_opexNum','_opexNormalizeCategoryName','_logYearOf','Utilities', vars.concat(fns.map(fn)).join('\n') + '\nreturn {' + fns.join(',') + '};')(
+    (v) => typeof v === 'number' ? v : (parseFloat(String(v == null ? '' : v).replace(/[\s ]/g, '').replace(',', '.')) || 0), (x) => String(x || ''),
+    (d) => Number((/(20\d\d)/.exec(String(d)) || [])[1]) || 2026, {formatDate: () => '14.12.2026 09:15'});
+  const r = ['Пуща','','11.12.2026','JBKLQCBOFDNKMW.1','3026813837','4014,5','РЕМОНТ','12','14.12.2026 09:15','Мельніченко Ірина (CFO)','внесено','','Мороз В.А. ФОП','Оплата за товар згідно рахунку № 1-12 від 03.12.2026р.\nБез ПДВ.','2026'];
+  const L = E._noteEntryLine(r);
+  check('Примітка внесень v7.718', 'рядок: дата · контрагент · ЄДРПОУ · сума · призначення повністю · стаття · хто/коли · реф', L,
+    '• 11.12.2026 · Мороз В.А. ФОП · ЄДРПОУ 3026813837 · 4 014,50 ₴ · Оплата за товар згідно рахунку № 1-12 від 03.12.2026р. Без ПДВ. · стаття РЕМОНТ · вніс Мельніченко Ірина (CFO) 14.12.2026 09:15 · реф JBKLQCBOFDNKMW.1');
+  const sys = 'ⓘ РЕМОНТ · грудень · 5 663 ₴\n\n11.12  Мороз В.А. — 4 015 ₴', note0 = sys + '\n\n✎ світильник 648\n';
+  const n1 = E._noteEntryApply(note0, [L]);
+  const n2 = E._noteEntryApply(n1, [L]);   // повтор — без дубля
+  const n3 = E._noteMerge(n1, 'ⓘ РЕМОНТ · грудень · 6 000 ₴');   // перебудова черги
+  check('Примітка внесень v7.718', 'дописує, не дублює, черга не стирає ні блок, ні ✎', [n1.indexOf(L) > 0 && n1.indexOf('✎ світильник 648') > 0 && n1.indexOf(sys) === 0, n2 === n1, n3.indexOf(L) > 0 && n3.indexOf('✎ світильник 648') > 0 && n3.indexOf('6 000') > 0], [true, true, true]);
+  check('Примітка внесень v7.718', 'скасування прибирає саме цей рядок; ручна примітка без ⓘ лишається', [E._noteEntryApply(n1, [], ['реф JBKLQCBOFDNKMW.1']), E._noteEntryApply('6375 борг', [L]).endsWith('\n\n✎ 6375 борг'), E._noteMerge('6375 борг', '')],
+    [sys + '\n\n✎ світильник 648\n', true, '6375 борг']);
+  const sal = r.slice(); sal[6] = '→Salary: Логопед'; sal[3] = 'X1'; const can = r.slice(); can[3] = 'C1'; can[10] = 'скасовано 14.12';
+  const cash = [ '13.12.2026', 'Іра', 'expense', 'Пуща', 15, 'РЕМОНТ', 2026, 12, 648, 0, 0, 'світильник', 'k-1', 'внесено', ''];
+  const zh = r.slice(); zh[0] = 'Житомир';
+  const W = E._noteEntryWanted([r, sal, can, zh], [cash], 2026, [12]);
+  check('Примітка внесень v7.718', 'бажані рядки: OPEX за статтею, Salary за назвою, готівка за рядком; скасовані окремо; Управління — ні',
+    [Object.keys(W.want).sort().join(','), (W.want['opex|Пуща']['ремонт|12'] || []).length, (W.want['salary|Пуща']['Логопед|12'] || []).length, (W.want['opex|Пуща']['#15|12'] || []).length, Object.keys(W.cancelled).join(',')],
+    ['opex|Пуща,salary|Пуща', 1, 1, 1, 'реф C1']);
 }
 
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
