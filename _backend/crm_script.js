@@ -6614,7 +6614,7 @@ function _bankTopicsEnsure(loc, chat, force, noWarn){
 function _bankTopicWarn(loc, missing){
   var p = PropertiesService.getScriptProperties(), k = 'BANK_TOPIC_WARN_' + loc, day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
   if (p.getProperty(k) === day + '|' + missing) return;
-  var to = _invProp('INVOICE_CFO_CHAT_ID'); if (!to) return;
+  var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (!to) return;   // v7.721: лише Іра особисто (не група)
   var r = _invSend(to, '⚙️ Група <b>«Банк — ' + _htmlEsc(loc) + '»</b>: ' + _htmlEsc(missing) + '. Поки пишу в загальний чат.');
   if (r && r.ok) p.setProperty(k, day + '|' + missing);
 }
@@ -6887,18 +6887,19 @@ function _invSyncAmount(sh, H0, rowNum, dryRun){
   var _ll = _invLocList(), cAmt = _invCaptionAmount(cap, _invParseSplit(cap).items, _ll), d = _invAmountDecide(cAmt, ocr, _invCaptionNums(cap, _ll));
   var res = {id:String(row[col('invoice_id')]), caption:cAmt, ocr:ocr, amount:d.amount, ask:d.ask, src:d.src};
   if (dryRun || !d.amount) return res;
-  if (_invAmountDateLike(d.amount)){   // v7.695: «30,11 ₴» — це дата; суму не приймаємо, питаємо в групі (один раз)
+  if (_invAmountDateLike(d.amount)){   // v7.695 → v7.721 (Іра 14.12): директора НЕ питаємо. Сума з підпису (якщо є й не «дата»), інакше — без суми; CFO бачить «⚠️ сума не розпізнана» на звірці
     res.dateLike = true;
-    if (Math.abs((Number(row[col('сума')]) || 0) - d.amount) < 0.001) sh.getRange(rowNum, col('сума') + 1).setValue('');
-    if (!String(row[col('питання_msg')] || '').trim()){
-      var chat0 = String(row[col('chat_id')] || ''), mid0 = String(row[col('message_id')] || '');
-      var q0 = _invSend(chat0, '❓ Заявка #' + _htmlEsc(res.id) + ': сума «' + String(d.amount).replace('.', ',') + '» схожа на дату. <b>Яка сума?</b> Натисніть кнопку або відповідайте (reply) сумою.',
-                        {reply_to_message_id:mid0, reply_markup:{inline_keyboard:[[{text:'✏️ Ввести суму', callback_data:'amt|' + res.id}]]}});
-      if (q0 && q0.ok) sh.getRange(rowNum, col('питання_msg') + 1).setValue(String(q0.result.message_id));
-      res.asked = !!(q0 && q0.ok);
-    }
+    var capOk = Number(cAmt) > 0 && !_invAmountDateLike(cAmt) && _invAmountSane(cAmt);
     var lc0 = col('лог') + 1, pv0 = String(row[lc0 - 1] || '');
-    if (pv0.indexOf('схожа на дату') < 0) sh.getRange(rowNum, lc0).setValue((pv0 ? pv0 + ' · ' : '') + '⚠️ сума ' + d.amount + ' схожа на дату — не прийнято, питання в групі ' + formatDate(new Date()));
+    if (capOk){
+      res.amount = Number(cAmt); res.src = 'підпис (OCR схожа на дату)';
+      if (Math.abs((Number(row[col('сума')]) || 0) - res.amount) > 0.001) sh.getRange(rowNum, col('сума') + 1).setValue(res.amount);
+      if (pv0.indexOf('схожа на дату') < 0) sh.getRange(rowNum, lc0).setValue((pv0 ? pv0 + ' · ' : '') + '⚠️ сума ' + d.amount + ' схожа на дату — взято з підпису ' + res.amount + ' ' + formatDate(new Date()));
+    } else {
+      res.amount = 0; res.unrecognized = true;
+      if (Math.abs((Number(row[col('сума')]) || 0) - d.amount) < 0.001) sh.getRange(rowNum, col('сума') + 1).setValue('');
+      if (pv0.indexOf('сума не розпізнана') < 0) sh.getRange(rowNum, lc0).setValue((pv0 ? pv0 + ' · ' : '') + '⚠️ сума не розпізнана (' + d.amount + ' схожа на дату, у підписі суми нема) — CFO на звірці ' + formatDate(new Date()));
+    }
     return res;
   }
   if (Math.abs((Number(row[col('сума')]) || 0) - d.amount) > 0.001) sh.getRange(rowNum, col('сума') + 1).setValue(d.amount);
@@ -7194,7 +7195,12 @@ function _catInvForPay(pay, invs){
     var base = i.ms || i.cms;
     return (!i.loc || !pay.loc || i.loc === pay.loc) && Math.abs(i.amount - pay.amount) < 0.011 && (!base || !pay.ms || (base <= pay.ms + 86400000 && base >= pay.ms - 60 * 86400000));
   });
-  if (!c.length) return null;
+  if (!c.length){   // v7.721: заявка без суми («сума не розпізнана») — лише за ЄДРПОУ або № рахунку в призначенні
+    var z = (invs || []).filter(function(i){ var base = i.ms || i.cms; return !(i.amount > 0) && (!i.loc || !pay.loc || i.loc === pay.loc) && (!base || !pay.ms || (base <= pay.ms + 86400000 && base >= pay.ms - 60 * 86400000)); });
+    var pz = String(pay.purpose || '').replace(/\s+/g, ' ');
+    var hz = z.filter(function(i){ return (pay.edr && i.edr && i.edr === pay.edr) || (function(no){ return no && no.length >= 2 && pz.indexOf(no) >= 0; })(_catInvNo(i)); });
+    return hz.length ? hz[0] : null;
+  }
   var e = pay.edr ? c.filter(function(i){ return i.edr && i.edr === pay.edr; }) : []; if (e.length) return e[0];
   var pur = String(pay.purpose || '').replace(/\s+/g, ' ');
   var n = c.filter(function(i){ var no = _catInvNo(i); return no && no.length >= 2 && pur.indexOf(no) >= 0; }); if (n.length) return n[0];
@@ -7590,7 +7596,8 @@ function _catInvAmt(row, c, ll){
   try {
     var cap = String(row[c('підпис')] || ''), ocr = Number(row[c('сума OCR')]) || 0, cAmt = _invCaptionAmount(cap, _invParseSplit(cap).items, ll);
     var d = _invAmountDecide(cAmt, ocr, _invCaptionNums(cap, ll));
-    return {cap:Number(cAmt) || 0, ocr:ocr, used:d.amount, src:d.src, mismatch:!!d.ask};
+    var cur = Number(row[c('сума')]) || 0;   // v7.721: суми нема (OCR схожа на дату, у підписі нема) — «⚠️ сума не розпізнана»
+    return {cap:Number(cAmt) || 0, ocr:ocr, used:d.amount, src:d.src, mismatch:!!d.ask && cur > 0, unrecognized:!(cur > 0)};
   } catch(_e){ return null; }
 }
 function getCatPending(p){
@@ -11752,7 +11759,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.720', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.721', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

@@ -3238,6 +3238,17 @@ if (src.indexOf('function flushLog()') >= 0){
      /if \(INV_AMOUNT_ASK_ON\) _invSend\(chatId, '✅ Сума: '/.test(src), /if \(INV_AMOUNT_ASK_ON && d\.ask/.test(src)], [true, true, true, true, true]);
 }
 
+// ── v7.721: «сума схожа на дату» — директора не питаємо; заявка без суми — на звірці за ЄДРПОУ / № ──
+{
+  const M = new Function(['_catInvNo','_catNameTok','_catInvForPay'].map(fn).join('\n') + '\nreturn {_catInvForPay};')();
+  const pay = {loc:'Пуща', edr:'3026813837', amount:4014.5, ms:Date.parse('2026-12-11'), purpose:'Оплата за товар згідно рахунку № 1-12', cp:'Мороз'};
+  const noAmt = {id:'77', loc:'Пуща', edr:'3026813837', amount:0, ms:Date.parse('2026-12-03'), no:'', sup:'Мороз'};
+  const other = {id:'78', loc:'Пуща', edr:'111', amount:0, ms:Date.parse('2026-12-03'), no:'', sup:'Інший'};
+  check('Бот рахунків v7.721', 'без питання «схожа на дату»; ⚙️ — лише Іра особисто; заявка без суми — за ЄДРПОУ',
+    [/схожа на дату\. <b>Яка сума/.test(src), /_invCfoTarget\(_invProp\('INVOICE_CFO_CHAT_ID'\), _invChatId\(\)\); if \(!to\) return;   \/\/ v7\.721/.test(src),
+     (M._catInvForPay(pay, [other, noAmt]) || {}).id, M._catInvForPay(pay, [other])], [false, true, '77', null]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);

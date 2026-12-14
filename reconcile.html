@@ -3251,8 +3251,9 @@ function _catpRow(x){
   var all = CATP.all[x.key] ? '<select onchange="if(this.value)catPayApply(\'' + k + '\',this.value)" style="font-size:12px;max-width:220px"><option value="">— усі статті —</option>'
       + cats.map(function(c){ return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>'; }).join('') + '</select>'
     : '<button class="btn btn-secondary btn-xs" onclick="CATP.all[\'' + k + '\']=1;catPendRender()">📋 Усі статті</button>';
-  var _am = inv && inv.amt && inv.amt.mismatch ? inv.amt : null;   // v7.720: розбіжність підпис/файл — лише тут, директора не питаємо
+  var _am = inv && inv.amt && inv.amt.mismatch ? inv.amt : null, _un = !!(inv && inv.amt && inv.amt.unrecognized);   // v7.721   // v7.720: розбіжність підпис/файл — лише тут, директора не питаємо
   var invHtml = inv ? '<div style="font-size:12px"><b>Рахунок' + (inv.no ? ' № ' + escapeHtml(inv.no) : '') + '</b>' + (inv.sup ? ' · ' + escapeHtml(inv.sup) : '') + (inv.from ? '<div style="font-size:11px;color:var(--gray)">від: ' + escapeHtml(inv.from) + '</div>' : '')
+      + (_un ? '<div style="font-size:11px;color:#b91c1c;font-weight:600">⚠️ сума не розпізнана' + (inv.amt.ocr ? ' (у файлі «' + escapeHtml(String(inv.amt.ocr).replace('.', ',')) + '» — схоже на дату)' : '') + ', у підписі суми нема — перевірте 📄 Рахунок</div>' : '')
       + (_am ? '<div style="font-size:11px;color:#b45309;font-weight:600">⚠️ сума: у підписі ' + fmtUah(_am.cap) + ' ₴ · у файлі ' + fmtUah(_am.ocr) + ' ₴ — взято ' + (_am.src === 'підпис' ? 'з підпису' : 'з файлу') + '</div>' : '')
       + '<div style="display:flex;gap:4px;margin-top:3px;flex-wrap:wrap">' + (inv.hasFile ? '<button class="btn btn-secondary btn-xs" onclick="catPendFile(\'' + _catpQ(inv.id) + '\')">📄 Рахунок</button>' : '')
       + (inv.asked ? '<span style="font-size:11px;color:var(--gray)">❓ директора спитано</span>' : '<button class="btn btn-secondary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="catPendAsk(\'' + _catpQ(inv.id) + '\',\'' + k + '\')">❓ Спитати директора</button>') + '</div></div>'
