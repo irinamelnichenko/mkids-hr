@@ -3249,6 +3249,27 @@ if (src.indexOf('function flushLog()') >= 0){
      (M._catInvForPay(pay, [other, noAmt]) || {}).id, M._catInvForPay(pay, [other])], [false, true, '77', null]);
 }
 
+// ── v7.722: підказки швидкого внесення (джерела, 🟢 лише для перевірених) ──
+{
+  const fns = ['_opxRefBase','_opxMs','_opexTaxBaseCat','_catInvNo','_catNameTok','_catInvForPay','_opexContractorKey','_opxShape','_opxSplitBy','_opxSuggest','_opxSugSame'];
+  const S = new Function('Utilities', ['var OPX_HIST_MIN = 2;', "var INV_CAT_SALARY = 'ЗП (Salary)';"].concat(fns.map(fn)).join('\n') + '\nreturn {' + fns.join(',') + '};')({});
+  const P = (loc, cat, amt, at, ref) => ({ref:ref || ('R' + at), status:'in', at:at, ms:at, date:'01.12.2026', total:amt, parts:[{loc, cat, amount:amt}]});
+  const H = {byKey:{'Пуща|e:111':[P('Пуща','КАНЦТОВАРИ',100,1), P('Пуща','КАНЦТОВАРИ',300,2)],
+                   'Пуща|e:222':[P('Пуща','КАНЦТОВАРИ',100,1), P('Пуща','ХОЗ.ТОВАРИ',300,2)],
+                   'Бровари|e:333':[{ref:'S', status:'in', at:3, ms:3, date:'11.12.2026', total:1000, parts:[{loc:'Бровари', cat:'СНІДАНКИ', amount:900}, {loc:'Бровари', cat:'Персонал', amount:100}]}]}};
+  const ctx = {hist:H, cats:{'Пуща':['КАНЦТОВАРИ','ХОЗ.ТОВАРИ','ПОДАТОК','ОРЕНДА'], 'Бровари':['СНІДАНКИ','Персонал']}, green:{hist:1, tax:1},
+    fop:[{edrpou:'444', loc:'Пуща', activityName:'Логопед'}], taxInfo:(x) => /ЄСВ/.test(x.purpose) ? {base:''} : /оренд/.test(x.purpose) ? {base:'оренда'} : null};
+  const g = (o) => S._opxSuggest(Object.assign({loc:'Пуща', date:'12.12.2026', ms:10, amount:500, at:10}, o), ctx);
+  const a = g({edrpou:'111'}), b = g({edrpou:'222'}), c = g({edrpou:'444'}), d = g({purpose:'ЄСВ за грудень'}), e = g({purpose:'ПДФО з оренди'}), f = g({loc:'Бровари', edrpou:'333', amount:2000}), n = g({edrpou:'999'});
+  check('Підказки v7.722', 'завжди одна стаття 🟢; різні статті — без підказки; ФОП → Salary (🟡, джерело не перевірене); податок/з оренди; поділ — 🟡 за пропорцією; новий',
+    [a.src + ':' + a.parts[0].cat + ':' + a.green, b.parts.length + ':' + /різні статті/.test(b.why), c.parts[0].cat + ':' + c.green, d.parts[0].cat + ':' + d.green, e.parts[0].cat,
+     f.src + ':' + f.parts.map((q) => q.amount).join('+') + ':' + f.green, n.why],
+    ['hist:КАНЦТОВАРИ:true', '0:true', '→Salary: Логопед:false', 'ПОДАТОК:true', 'ОРЕНДА', 'split:200+1800:false', 'новий контрагент']);
+  check('Підказки v7.722', 'історія — лише внесення ДО цього (at), без самого платежу; збіг з вибором людини',
+    [g({edrpou:'111', at:2}).why, g({edrpou:'111', ref:'R2'}).why, S._opxSugSame([{loc:'Пуща', cat:'КАНЦТОВАРИ'}], [{loc:'Пуща', cat:'канцтовари'}]), S._opxSugSame([{loc:'Пуща', cat:'КАНЦТОВАРИ'}], [{loc:'Пуща', cat:'ХОЗ.ТОВАРИ'}])],
+    ['контрагент вносився лише 1 раз (КАНЦТОВАРИ)', 'контрагент вносився лише 1 раз (КАНЦТОВАРИ)', true, false]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);

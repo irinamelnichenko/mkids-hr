@@ -3375,7 +3375,9 @@ async function catPendFile(id){
     if (w) w.location.href = url; else window.open(url, '_blank'); }
   catch(e){ if (w) w.document.body.textContent = '❌ ' + String(e && e.message || e); else showToast('❌ ' + String(e && e.message || e), 'error', 5000); }
 }
-var OPX = {busy:false, data:null, err:'', open:false, sel:{}, res:{}, refreshing:false, allBusy:false, sw:{on:null, busy:false, err:''}};
+var OPX = {busy:false, data:null, err:'', open:false, sel:{}, parts:{}, res:{}, refreshing:false, allBusy:false, skipBusy:false, sw:{on:null, busy:false, err:''}};
+function opxPartAmt(key, i, v){ var x = _opxX(key); if (!x || !x.sug) return; var a = OPX.parts[key] || (OPX.parts[key] = x.sug.parts.map(function(q){ return {loc:q.loc, cat:q.cat, amount:q.amount}; }));
+  if (a[i]) a[i].amount = Math.round((Number(String(v).replace(',', '.')) || 0) * 100) / 100; }
 function _opxShowSw(){ return _rcAutoSwitchShow(); }
 function _opxSwHtml(){
   if (!_opxShowSw()) return '';
@@ -3412,15 +3414,26 @@ function _opxSum(a){ return a.reduce(function(t, x){ return t + (Number(x.p.amou
 function _opxX(k){ return ((OPX.data && OPX.data.pending) || []).concat((OPX.data && OPX.data.skipped) || []).filter(function(x){ return x.key === k; })[0]; }
 function _opxQ(k){ return escapeHtml(k).replace(/'/g, "\\'"); }
 function _opxPartsTxt(parts){ return (parts || []).map(function(q){ return escapeHtml(q.cat) + ' ' + fmtUah(q.amount) + (q.loc ? ' (' + escapeHtml(q.loc) + ')' : ''); }).join(' + '); }
+// v7.722: підказка (sug) — джерело + стаття / рядок Salary / розбивка; 🟢 лише для джерел, що пройшли перевірку точності. Вносить лише Інна кліком.
+function _opxSugParts(x){ return OPX.parts[x.key] || ((x.sug && x.sug.parts) || []); }
 function _opxRow(x, kind){
-  var p = x.p || {}, pl = x.plan || {}, green = pl.status === 'auto', res = OPX.res[x.key] || {};
-  var cats = ((OPX.data && OPX.data.cats) || {})[x.loc] || [], sel = OPX.sel[x.key] != null ? OPX.sel[x.key] : (green ? '' : (pl.sug || ''));
-  var badge = green ? '<span style="color:#1b7a3a;font-weight:600">🟢 ' + _opxPartsTxt(pl.parts) + '</span><div style="font-size:11px;color:var(--gray)">' + escapeHtml(pl.reason) + '</div>'
-    : '<span style="color:#9a6a00">🟡 ' + escapeHtml(pl.reason || '') + '</span>' + (pl.sug ? '<div style="font-size:11px;color:var(--gray)">пропозиція: ' + escapeHtml(pl.sug) + '</div>' : '');
+  var p = x.p || {}, pl = x.plan || {}, sg = x.sug || null, green = !!(sg && sg.green), res = OPX.res[x.key] || {};
+  var cats = ((OPX.data && OPX.data.cats) || {})[x.loc] || [], one = sg && sg.parts.length === 1 && !/^→Salary/.test(sg.parts[0].cat) ? sg.parts[0].cat : '';
+  var sel = OPX.sel[x.key] != null ? OPX.sel[x.key] : one;
+  var src = sg && sg.label ? '<div style="font-size:11px;color:var(--gray)">' + escapeHtml(sg.label) + '</div>' : '';
+  var badge;
+  if (sg && sg.parts.length && sg.parts.length > 1){   // розбивка — завжди 🟡, суми можна правити
+    badge = '<span style="color:#9a6a00">🟡 можливо, розбивка:</span>' + _opxSugParts(x).map(function(q, i){ return '<div style="white-space:nowrap">' + escapeHtml(q.cat) + (q.loc !== x.loc ? ' (' + escapeHtml(q.loc) + ')' : '')
+      + ' <input type="number" step="0.01" value="' + q.amount + '" style="width:90px;font-size:12px" onchange="opxPartAmt(\'' + _opxQ(x.key) + '\',' + i + ',this.value)"></div>'; }).join('') + src;
+  } else if (sg && sg.parts.length){
+    var t = sg.parts[0].cat.replace(/^→Salary: /, 'Salary: ');
+    badge = green ? '<span style="color:#1b7a3a;font-weight:600">🟢 ' + escapeHtml(t) + '</span>' + src
+      : '<span style="color:#9a6a00">🟡 можливо: ' + escapeHtml(t) + '</span>' + src + (sg.why ? '<div style="font-size:11px;color:#b45309">' + escapeHtml(sg.why) + '</div>' : '');
+  } else badge = '<span style="color:#9a6a00">🟡 ' + escapeHtml((sg && sg.why) || pl.reason || '') + '</span>';
   var act = '';
   if (kind === 'skipped') act = '<span style="font-size:12px;color:var(--gray)">' + escapeHtml((x.skip || {}).reason || '') + ' · ' + escapeHtml((x.skip || {}).by || '') + '</span> <button class="btn btn-secondary btn-xs" onclick="opxUnskip(\'' + _opxQ(x.key) + '\')">повернути</button>';
   else {
-    var opts = '<option value="">' + (green ? '— як у плані 🟢 —' : '— стаття —') + '</option>' + cats.map(function(c){ return '<option' + (c.toLowerCase() === String(sel).toLowerCase() ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('');
+    var opts = '<option value="">' + (sg && sg.parts.length ? '— як у підказці —' : '— стаття —') + '</option>' + cats.map(function(c){ return '<option' + (c.toLowerCase() === String(sel).toLowerCase() ? ' selected' : '') + '>' + escapeHtml(c) + '</option>'; }).join('');
     act = '<select class="form-control" style="max-width:190px;font-size:12px;padding:2px 4px" onchange="OPX.sel[\'' + _opxQ(x.key) + '\']=this.value">' + opts + '</select> '
       + '<button class="btn btn-primary btn-xs"' + (res.busy ? ' disabled' : '') + ' onclick="opxApply(\'' + _opxQ(x.key) + '\')">' + (res.busy ? '⏳' : 'Внести') + '</button> '
       + '<button class="btn btn-secondary btn-xs" onclick="opxSkip(\'' + _opxQ(x.key) + '\')">Пропустити</button>'
@@ -3449,7 +3462,7 @@ function opxPendRender(){
   if (OPX.busy && !OPX.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px;color:var(--gray)">⏳ Залишилось рознести — витрати: завантаження…</div>'; return; }
   if (OPX.err && !OPX.data){ el.innerHTML = '<div class="inv-card" style="margin-bottom:12px">❌ Залишилось рознести — витрати: ' + escapeHtml(OPX.err) + ' <button class="btn btn-secondary btn-xs" onclick="OPX.err=\'\';opxPendLoad()">ще раз</button></div>'; return; }
   var d = OPX.data, loc = _rcpSelLoc(), f = function(a){ return loc ? a.filter(function(x){ return x.loc === loc; }) : a; };
-  var pend = f(d.pending || []), skp = f(d.skipped || []), green = pend.filter(function(x){ return x.plan && x.plan.status === 'auto'; });
+  var pend = f(d.pending || []), skp = f(d.skipped || []), green = pend.filter(function(x){ return x.sug && x.sug.green; }), nop = f(d.networkRows || []);
   var last = d.last ? ' · останнє автовнесення ' + escapeHtml(d.last.at) + ': ' + d.last.n + ' на ' + fmtUah(d.last.sum) + ' ₴' + ((d.last.errors || []).length ? ' (⚠️ ' + d.last.errors.length + ')' : '') : '';
   el.innerHTML = '<details class="inv-card" style="margin-bottom:14px;border:1px solid #f3d9a4"' + (OPX.open ? ' open' : '') + ' ontoggle="OPX.open=this.open">'
     + '<summary style="cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">📌 Залишилось рознести — витрати' + (loc ? ' · ' + escapeHtml(loc) : '') + ': ' + pend.length + (pend.length ? ' · ' + fmtUah(_opxSum(pend)) + ' ₴' : '') + '</b>'
@@ -3458,34 +3471,57 @@ function opxPendRender(){
     + (loc ? '<button class="btn btn-primary btn-xs"' + (green.length && !OPX.allBusy ? '' : ' disabled') + ' onclick="opxApplyAll()">' + (OPX.allBusy ? '⏳ Вношу…' : 'Внести всі 🟢 (' + green.length + ')') + '</button>' : '<span style="font-size:12px;color:var(--gray)">«Внести всі 🟢» — оберіть локацію вгорі</span>')
     + '<button class="btn btn-secondary btn-xs"' + (OPX.refreshing ? ' disabled' : '') + ' onclick="opxRefresh()">' + (OPX.refreshing ? '⏳ Банк… (до 4 хв)' : '🔄 Оновити з банку') + '</button></div>'
     + (pend.length ? _opxTable(pend, 'pending') : '<div class="inv-empty">✅ Усе рознесено.</div>')
-    + '<div style="margin-top:10px;font-size:12px;color:var(--gray)">🏢 Перекази мережі, ЗП, комісії банку: ' + (d.network || 0) + ' · ' + fmtUah(d.networkSum || 0) + ' ₴ — не вносяться</div>'
+    + _opxNonOpexHtml(nop)
     + '<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">🙈 Пропущені: ' + skp.length + '</summary>' + (skp.length ? _opxTable(skp, 'skipped') : '<div class="inv-empty">Немає.</div>') + '</details>'
     + '</div></details>';
 }
 async function opxApply(key){
-  var x = _opxX(key); if (!x) return; var cat = OPX.sel[key] != null ? OPX.sel[key] : '', green = x.plan && x.plan.status === 'auto';
-  if (!cat && !green){ OPX.res[key] = {msg:'оберіть статтю', bad:true}; opxPendRender(); return; }
-  var body = {action:'opexPendApply', actorId:S.user && S.user.id, key:key};
-  if (cat) body.parts = [{loc:x.loc, cat:cat, amount:Number(x.p.amount)}];
+  var x = _opxX(key); if (!x) return; var cat = OPX.sel[key] != null ? OPX.sel[key] : '', sp = _opxSugParts(x);
+  var parts = cat ? [{loc:x.loc, cat:cat, amount:Number(x.p.amount)}] : sp.map(function(q){ return {loc:q.loc, cat:q.cat, amount:Number(q.amount)}; });   // v7.722: стаття з підказки (Інна підтверджує кліком)
+  if (!parts.length){ OPX.res[key] = {msg:'оберіть статтю', bad:true}; opxPendRender(); return; }
+  var tot = Math.round(parts.reduce(function(t, q){ return t + q.amount; }, 0) * 100), want = Math.round(Number(x.p.amount) * 100);
+  if (tot !== want){ OPX.res[key] = {msg:'сума частин ' + fmtUah(tot / 100) + ' ≠ платежу ' + fmtUah(want / 100), bad:true}; opxPendRender(); return; }
+  var body = {action:'opexPendApply', actorId:S.user && S.user.id, key:key, parts:parts};
   OPX.res[key] = {busy:true}; opxPendRender(); var j;
   try { j = await _rcPost(body); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
   var r = j.ok ? (j.results || [])[0] || {} : {ok:false, error:j.error};
   if (r.ok && r.written){ OPX.data.pending = OPX.data.pending.filter(function(z){ return z.key !== key; }); delete OPX.res[key];
-    showToast('✅ Внесено в OPEX: ' + x.loc + ' · ' + fmtUah(x.p.amount) + ' ₴' + (r.invClosed ? ' · заявку закрито' : ''), 'info', 5000); }
+    showToast('✅ Внесено в ' + (/^→Salary/.test(parts[0].cat) ? 'Salary' : 'OPEX') + ': ' + x.loc + ' · ' + fmtUah(x.p.amount) + ' ₴' + (r.invClosed ? ' · заявку закрито' : ''), 'info', 5000); }
   else OPX.res[key] = {msg:'❌ ' + (r.error || 'не внесено'), bad:true};
   opxPendRender();
 }
 async function opxApplyAll(){
   var loc = _rcpSelLoc(); if (!loc || !OPX.data) return;
-  var g = OPX.data.pending.filter(function(x){ return x.loc === loc && x.plan && x.plan.status === 'auto'; }); if (!g.length) return;
-  if (!confirm('Внести ' + g.length + ' однозначних витрат (' + fmtUah(_opxSum(g)) + ' ₴) по «' + loc + '» в OPEX?')) return;
+  var g = OPX.data.pending.filter(function(x){ return x.loc === loc && x.sug && x.sug.green; }); if (!g.length) return;   // v7.722: лише 🟢 підказки
+  if (!confirm('Внести ' + g.length + ' витрат 🟢 (' + fmtUah(_opxSum(g)) + ' ₴) по «' + loc + '»?')) return;
   OPX.allBusy = true; opxPendRender(); var j;
-  try { j = await _rcPost({action:'opexPendApply', actorId:S.user && S.user.id, auto:true, keys:g.map(function(x){ return x.key; })}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
+  try { j = await _rcPost({action:'opexPendApply', actorId:S.user && S.user.id, sugGreen:true, keys:g.map(function(x){ return x.key; })}); } catch(e){ j = {ok:false, error:String(e && e.message || e)}; }
   OPX.allBusy = false;
   if (!j.ok){ showToast('❌ ' + (j.error || 'помилка'), 'error', 6000); opxPendRender(); return; }
   var ok = 0, bad = 0; (j.results || []).forEach(function(r){ if (r.ok && r.written){ ok++; OPX.data.pending = OPX.data.pending.filter(function(z){ return z.key !== r.key; }); } else { bad++; OPX.res[r.key] = {msg:'❌ ' + (r.error || 'не внесено'), bad:true}; } });
   showToast('✅ Внесено ' + ok + (bad ? ' · не внесено ' + bad : ''), bad ? 'error' : 'info', 6000);
   opxPendRender();
+}
+// v7.722: «Не OPEX» — зняття готівки, перекази між своїми, кредити, РКО, ЗП; комісії банку — один рядок на локацію за місяць
+function _opxNonOpexHtml(a){
+  var com = {}, rows = [];
+  a.forEach(function(x){ var p = x.p || {}; if (/коміс/i.test(String(p.purpose || '') + ' ' + String(x.why || ''))){ var m = String(p.date || '').slice(3, 10), k = x.loc + '|' + m;
+      var c = com[k] || (com[k] = {loc:x.loc, m:m, n:0, sum:0, keys:[]}); c.n++; c.sum += Number(p.amount) || 0; c.keys.push(x.key); } else rows.push(x); });
+  var html = rows.map(function(x){ var p = x.p || {}; return '<tr><td style="white-space:nowrap">' + escapeHtml(p.date || '') + '</td><td>' + escapeHtml(x.loc) + '</td><td style="text-align:right;white-space:nowrap">' + fmtUah(p.amount) + ' ₴</td>'
+      + '<td style="font-size:12px">' + escapeHtml(p.counterparty || '') + '<div style="color:var(--gray)">' + escapeHtml(String(p.purpose || '').slice(0, 120)) + '</div></td><td style="font-size:12px;color:var(--gray)">' + escapeHtml(x.why || '') + '</td></tr>'; }).join('')
+    + Object.keys(com).map(function(k){ var c = com[k]; return '<tr><td>' + escapeHtml(c.m) + '</td><td>' + escapeHtml(c.loc) + '</td><td style="text-align:right;white-space:nowrap">' + fmtUah(c.sum) + ' ₴</td><td style="font-size:12px">Комісії банку · ' + c.n + ' спис.</td><td></td></tr>'; }).join('');
+  return '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">🏢 Не OPEX: ' + a.length + ' · ' + fmtUah(_opxSum(a)) + ' ₴</summary>'
+    + (a.length ? '<div style="margin:6px 0"><button class="btn btn-secondary btn-xs"' + (OPX.skipBusy ? ' disabled' : '') + ' onclick="opxSkipAllNonOpex()">' + (OPX.skipBusy ? '⏳' : 'Пропустити всі (' + a.length + ')') + '</button></div>'
+      + '<div style="overflow-x:auto"><table class="inv-table"><thead><tr><th>Дата</th><th>Локація</th><th>Сума</th><th>Контрагент · призначення</th><th>Чому</th></tr></thead><tbody>' + html + '</tbody></table></div>' : '<div class="inv-empty">Немає.</div>')
+    + '</details>';
+}
+async function opxSkipAllNonOpex(){
+  var loc = _rcpSelLoc(), a = ((OPX.data && OPX.data.networkRows) || []).filter(function(x){ return !loc || x.loc === loc; }); if (!a.length) return;
+  if (!confirm('Пропустити ' + a.length + ' платежів «Не OPEX»' + (loc ? ' по «' + loc + '»' : '') + '? У файли нічого не пишеться.')) return;
+  OPX.skipBusy = true; opxPendRender();
+  try { var j = await _rcPost({action:'opexPendSkip', actorId:S.user && S.user.id, keys:a.map(function(x){ return x.key; }), reason:'не OPEX'}); if (!j.ok) throw new Error(j.error || 'помилка'); showToast('Пропущено: ' + (j.n || a.length), 'info', 3000); }
+  catch(e){ showToast('❌ ' + (e && e.message || e), 'error', 6000); }
+  OPX.skipBusy = false; opxPendLoad();
 }
 async function opxSkip(key){
   var x = _opxX(key); if (!x) return;
