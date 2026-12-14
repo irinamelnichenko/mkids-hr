@@ -11759,7 +11759,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.722', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.723', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24583,12 +24583,16 @@ function _opxSuggest(x, ctx){
     return out('inv', 'Інна обрала до рахунку #' + inv.id, [{loc:L, cat:inv.cat, amount:amt}]);
   }
   var H = ctx.hist || {byKey:{}}, ck = _opexContractorKey(edr, x.counterparty);
+  if (!ctx._splitCk){ ctx._splitCk = {}; Object.keys(H.byKey).forEach(function(k){ (H.byKey[k] || []).forEach(function(p){ if (p.status === 'in' && p.parts.length > 1) ctx._splitCk[p.ckey || k.split('|').slice(1).join('|')] = 1; }); }); }   // v7.723
   var hin = (H.byKey[L + '|' + ck] || []).filter(function(p){ return p.status === 'in' && (!ref || p.ref !== ref) && (x.at ? (p.at && p.at < x.at) : (!x.ms || !p.ms || p.ms <= x.ms)); });
   if (!hin.length) return out('', '', null, 'новий контрагент');
   var last = hin[hin.length - 1];
   if (last.parts.length > 1) return out('split', 'як останній поділ ' + String(last.date).slice(0, 5), _opxSplitBy(_opxShape(last), amt));
   var cnt = {}; hin.forEach(function(p){ var k = p.parts.length === 1 ? p.parts[0].loc + '|' + p.parts[0].cat : '*'; cnt[k] = (cnt[k] || 0) + 1; });
   var ks = Object.keys(cnt);
+  if (ctx._splitCk[ck]){   // v7.723 (Іра): контрагента хоч раз ділили (Заказ.юа, Епіцентр…) — лише 🟡 «можливо», не «завжди одна стаття»
+    var lc = last.parts[0]; return out('split', 'контрагента ділили — як останнє внесення ' + String(last.date).slice(0, 5), [{loc:lc.loc, cat:lc.cat, amount:amt}]);
+  }
   if (ks.length === 1 && ks[0] !== '*' && hin.length >= OPX_HIST_MIN){
     var cat = ks[0].split('|').slice(1).join('|');
     return out('hist', 'завжди ' + cat.replace(/^→Salary: /, 'Salary: ') + ' ×' + hin.length, [{loc:ks[0].split('|')[0], cat:cat, amount:amt}]);
@@ -24596,13 +24600,77 @@ function _opxSuggest(x, ctx){
   if (ks.length === 1 && ks[0] !== '*') return out('', '', null, 'контрагент вносився лише 1 раз (' + last.parts[0].cat + ')');
   return out('', '', null, 'різні статті: ' + ks.filter(function(k){ return k !== '*'; }).map(function(k){ return k.split('|').slice(1).join('|') + ' ×' + cnt[k]; }).join(', '));
 }
-function _opxSugGreen(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('OPX_SUG_GREEN') || '{}') || {}; } catch(_e){ return {}; } }
+// v7.723 (Іра 14.12): «мапа ФОП» — 🟢 за рішенням CFO (обидві розбіжності перевірки — помилки ручного внесення); податок — 51/51
+var OPX_SUG_GREEN_FIXED = {tax:1, fop:1};
+function _opxSugGreen(){ var g = {}; try { g = JSON.parse(PropertiesService.getScriptProperties().getProperty('OPX_SUG_GREEN') || '{}') || {}; } catch(_e){}
+  for (var k in OPX_SUG_GREEN_FIXED) g[k] = 1; return g; }
+// v7.723: ЗП (переказ працівнику) — рядок Salary за ПІБ; «Офіс» — зняття готівки, кредити/відсотки, РКО/обслуговування, комісії, перекази між своїми.
+//   Обидва — лише 🟡. Чисті (тест).
+function _opxOfficeType(x){
+  var t = (String(x.purpose || '') + ' ' + String(x.counterparty || '')).toLowerCase();
+  if (/зняття\s+готівк|видача\s+готівк|готівк\S*\s+з\s+карт/.test(t)) return 'зняття готівки';
+  if (/кредит|позик|відсотк|\bвідс\.|погашенн|депозит/.test(t)) return 'кредит / відсотки';
+  if (/коміс/.test(t)) return 'комісія банку';
+  if (/обслуг\S*\s+(?:пот\S*\s+)?рахун|обсл\.?\s+рахунку|\bрко\b|за\s+дебетування\s+рахунк/.test(t)) return 'РКО / обслуговування рахунку';
+  return 'переказ між своїми рахунками';
+}
+function _opxNameTokens(s){ return (String(s || '').match(/[А-ЯІЇЄҐ][а-яіїєґʼ'’-]{2,}/g) || []).map(function(w){ return w.toLowerCase().replace(/[ʼ'’]/g, ''); }); }
+// ПІБ отримувача (контрагент; інакше слова з великої в призначенні) → рядок Salary, де є прізвище (+ ім'я, якщо кілька). Одне — назва, інакше ''.
+function _opxSalaryRowByName(x, names){
+  var cp = _opxNameTokens(x.counterparty), pu = _opxNameTokens(x.purpose), toks = cp.length >= 2 ? cp : pu;
+  if (!toks.length) return '';
+  var norm = function(n){ return String(n || '').toLowerCase().replace(/[ʼ'’]/g, ''); };
+  for (var i = 0; i < toks.length; i++){
+    if (toks[i].length < 4) continue;
+    var hit = (names || []).filter(function(n){ return (' ' + norm(n).replace(/[^а-яіїєґa-z-]+/g, ' ') + ' ').indexOf(' ' + toks[i] + ' ') >= 0; });
+    if (hit.length > 1){ var nx = toks[i + 1] || toks[i - 1] || ''; hit = hit.filter(function(n){ return nx && norm(n).indexOf(nx) >= 0; }); }
+    if (hit.length === 1) return String(hit[0]).trim();
+  }
+  return '';
+}
+function _opxSuggestSpecial(x, plan, ctx){
+  var amt = Math.round(Number(x.amount) * 100) / 100;
+  if (plan.status === 'payroll'){
+    var nm = _opxSalaryRowByName(x, ctx.salNames ? ctx.salNames(x.loc) : []);
+    return nm ? {src:'zp', group:'ЗП', label:'ЗП: ' + nm, parts:[{loc:x.loc, cat:'→Salary: ' + nm, amount:amt}], why:'', green:false}
+              : {src:'zp', group:'ЗП', label:'', parts:[], why:'ЗП: ПІБ не знайдено в Salary', green:false};
+  }
+  var tp = _opxOfficeType(x);
+  if (tp === 'комісія банку'){   // v7.723: комісії — рядок на локацію/місяць, 🟡 туди, куди вносили раніше
+    var cc = ctx.comCat ? ctx.comCat(x.loc, x.at || x.ms) : '';
+    return cc ? {src:'com', group:'Комісії', label:'комісії раніше: ' + cc, parts:[{loc:x.loc, cat:cc, amount:amt}], why:'', green:false}
+              : {src:'com', group:'Комісії', label:'', parts:[], why:'комісії на цій локації ще не вносились', green:false};
+  }
+  return {src:'', group:'', label:'', parts:[], why:'', green:false};   // v7.723 (Іра): готівка, кредити, РКО, між своїми — у загальному списку без підказки (Інна передає Ірі сама)
+}
+// Стаття, куди на локації востаннє вносили комісію банку (OPEX_Витрати_Лог «внесено»)
+function _opxComCatFn(H){
+  var by = {};
+  Object.keys(H.byKey).forEach(function(k){ (H.byKey[k] || []).forEach(function(p){
+    if (p.status !== 'in' || p.parts.length !== 1 || /^→Salary/.test(p.parts[0].cat)) return;
+    if (!/коміс/i.test(String(p.purpose || '') + ' ' + String(p.cp || ''))) return;
+    (by[p.loc0] = by[p.loc0] || []).push(p);
+  }); });
+  return function(loc, before){ var a = (by[loc] || []).filter(function(p){ return !before || !(p.at || p.ms) || (p.at || p.ms) < before; });
+    a.sort(function(u, v){ return (u.at || u.ms) - (v.at || v.ms); }); return a.length ? a[a.length - 1].parts[0].cat : ''; };
+}
+function _opxSalNamesFn(){
+  var memo = {}, C = null; try { C = CacheService.getScriptCache(); } catch(_c){}
+  return function(loc){
+    if (memo[loc]) return memo[loc];
+    var k = 'opx_saln_' + _nameFold(loc), h = null; try { h = C && C.get(k); } catch(_g){}
+    if (h){ try { return (memo[loc] = JSON.parse(h)); } catch(_j){} }
+    var a = []; try { var o = _salaryOpenSheetY(loc, _kyivYear()); if (o.ok) a = o.sheet.getRange(4, 1, Math.max(o.sheet.getLastRow() - 3, 1), 1).getValues().map(function(r){ return String(r[0] || '').trim(); }).filter(function(n){ return n && !_salaryIsSkippedRow(n); }); } catch(_e){}
+    try { if (C) C.put(k, JSON.stringify(a), 21600); } catch(_p){}
+    return (memo[loc] = a);
+  };
+}
 function _opxSugCtx(base){
   var ctx = base || _opxCtx();
   try { ctx.fop = (getSalaryFopMap({}).items || []); } catch(_f){ ctx.fop = []; }
   ctx.cfoInvs = (ctx.invAll || []).filter(function(i){ return /^відповідь CFO/.test(i.src) && i.cat && !/^розбивка/.test(i.cat); })
     .map(function(i){ return {id:i.id, loc:i.loc, edr:i.edrpou, amount:i.amount, ms:0, cms:i.createdMs, no:'', text:i.caption, sup:'', cat:i.cat}; });
-  ctx.taxInfo = _opexTaxInfo; ctx.green = _opxSugGreen();
+  ctx.taxInfo = _opexTaxInfo; ctx.green = _opxSugGreen(); ctx.salNames = _opxSalNamesFn(); ctx.comCat = _opxComCatFn(ctx.hist);
   return ctx;
 }
 // Чиста (тест): збіг підказки з вибором людини — однаковий набір «локація|стаття»
@@ -24643,13 +24711,15 @@ function opexSuggestDry(b){
   b = b || {};
   if (!_bankCfo(b.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var from = String(b.from || ''), to = String(b.to || from), st = _opxPendRead(), ctx = _opxSugCtx();
-  var out = {ok:true, from:from, to:to, total:0, green:0, yellow:0, yellowHint:0, nonOpex:0, bySrc:{}, rows:[]};
+  var out = {ok:true, from:from, to:to, total:0, green:0, yellow:0, yellowHint:0, zp:0, zpHint:0, noHintOther:0, com:0, comHint:0, comGroups:{}, bySrc:{}, rows:[]};
   var H0 = ctx.hist, Hd = {byKey:H0.byKey, done:{}, noRef:{}};
   Object.keys(st.items).forEach(function(k){
     var it = st.items[k], iso = _rcPendIso(it.p.date); if (iso < from || iso > to) return;
     var x = {}; for (var f in it.p) x[f] = it.p[f]; x.iban = it.iban; x.loc = it.loc; x.ms = _opxMs(x.date);
     ctx.hist = Hd; var plan = _opxClassify(x, ctx); ctx.hist = H0; out.total++;
-    if (plan.status === 'net' || plan.status === 'payroll'){ out.nonOpex++; out.rows.push({loc:it.loc, date:x.date, amount:x.amount, cp:x.counterparty, kind:'не OPEX', label:plan.reason}); return; }
+    if (plan.status === 'net' || plan.status === 'payroll'){ var sp = _opxSuggestSpecial(x, plan, ctx), sk = sp.src || 'noHintOther'; out[sk] = (out[sk] || 0) + 1; if (sp.parts.length) out[sk + 'Hint'] = (out[sk + 'Hint'] || 0) + 1;
+      if (sp.src === 'com') out.comGroups[it.loc + '|' + String(x.date).slice(3, 10)] = 1;
+      out.rows.push({loc:it.loc, date:x.date, amount:x.amount, cp:x.counterparty, kind:sp.group, sug:sp.parts.map(function(q){ return q.cat; }).join(''), label:sp.label || sp.why}); return; }
     var sg = _opxSuggest(x, ctx);
     if (sg.green) out.green++; else { out.yellow++; if (sg.parts.length) out.yellowHint++; }
     if (sg.src) out.bySrc[sg.src] = (out.bySrc[sg.src] || 0) + 1;
@@ -24738,8 +24808,11 @@ function _opxPendList(withSug){
     var plan = _opxClassify(x, ctx), row = {key:k, iban:it.iban, acc:it.iban.slice(-4), loc:it.loc, p:it.p, plan:plan};
     if (ctx.green && plan.status !== 'done' && plan.status !== 'net' && plan.status !== 'payroll') try { row.sug = _opxSuggest(x, ctx); } catch(_sg){}   // v7.722
     if (plan.status === 'done'){ out.done++; return; }
+    if (ctx.salNames && (plan.status === 'net' || plan.status === 'payroll')){ try { row.sug = _opxSuggestSpecial(x, plan, ctx); } catch(_sp){} }
     if (st.skipped[k]){ row.skip = st.skipped[k]; out.skipped.push(row); return; }
-    if (plan.status === 'net' || plan.status === 'payroll'){ out.network.push(row); return; }
+    if (plan.status === 'net' || plan.status === 'payroll'){
+      if (ctx.salNames){ out.pending.push(row); return; }   // v7.723 (Іра): нічого не пропускаємо — «ЗП» / «Комісії» жовтим
+      out.network.push(row); return; }
     out.pending.push(row); if (plan.status === 'auto') out.auto.push(row);
   });
   var ord = function(a, b){ return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : a.acc < b.acc ? -1 : a.acc > b.acc ? 1 : _opxMs(a.p.date) - _opxMs(b.p.date); };
@@ -24753,8 +24826,7 @@ function getOpexPending(p){
   var l = _opxPendList(true), P = PropertiesService.getScriptProperties();
   var last = null; try { last = JSON.parse(P.getProperty('OPX_AUTO_LAST') || 'null'); } catch(_e){}
   return {ok:true, from:_opxPendFrom(), updated:l.st.updated, on:_opxAutoOn(), autoFrom:P.getProperty('OPX_AUTO_FROM') || '', last:last,
-    pending:l.pending, network:l.network.length, networkSum:_opxSum(l.network), networkRows:l.network.map(function(x){ return {key:x.key, loc:x.loc, acc:x.acc, p:x.p, why:x.plan.reason}; }),   // v7.722 «Не OPEX»
-    sugGreen:Object.keys(_opxSugGreen()), skipped:l.skipped, done:l.done,
+    pending:l.pending, network:l.network.length, networkSum:_opxSum(l.network),     sugGreen:Object.keys(_opxSugGreen()), skipped:l.skipped, done:l.done,
     autoN:l.auto.length, autoSum:_opxSum(l.auto), sum:_opxSum(l.pending), cats:l.ctx.cats};
 }
 // GET getOpexAutoStatus / POST opexAutoSet {on} — перемикач «🤖 Автовнесення витрат» (лише CFO id 1, за замовчуванням ВИМКНЕНО)
@@ -24853,12 +24925,15 @@ function opexPendApply(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var l = _opxPendList(!!body.sugGreen), byKey = {}; l.pending.forEach(function(x){ byKey[x.key] = x; });
-  var keys = (body.auto || body.sugGreen) ? (body.keys || l.auto.map(function(x){ return x.key; })) : [String(body.key || '')], out = {ok:true, dryRun:body.dryRun === true, results:[]};
+  var keys = (body.auto || body.sugGreen || body.cat) ? (body.keys || l.auto.map(function(x){ return x.key; })) : [String(body.key || '')], out = {ok:true, dryRun:body.dryRun === true, results:[]};
   keys.forEach(function(k){
     var row = byKey[k];
     if (!row){ out.results.push({key:k, ok:false, error:'немає в списку (вже внесено, пропущено або переказ мережі)'}); return; }
     var parts = (!body.auto && body.parts instanceof Array && body.parts.length) ? body.parts : (row.plan.status === 'auto' ? row.plan.parts : null);
-    if (body.sugGreen){   // v7.722: «Внести всі 🟢» — лише підказки 🟢 (джерела, що пройшли перевірку), після кліку CFO
+    if (body.cat){   // v7.723: комісії локації за місяць — кожне списання окремо в обрану статтю (журнал, примітка, дедуп за референсом)
+      if (!row.sug || row.sug.src !== 'com'){ out.results.push({key:k, ok:false, error:'не комісія'}); return; }
+      parts = [{loc:row.loc, cat:String(body.cat), amount:Number(row.p.amount)}];
+    } else if (body.sugGreen){   // v7.722: «Внести всі 🟢» — лише підказки 🟢 (джерела, що пройшли перевірку), після кліку CFO
       if (!row.sug || !row.sug.green){ out.results.push({key:k, ok:false, error:'не 🟢: ' + ((row.sug && (row.sug.why || row.sug.label)) || row.plan.reason)}); return; }
       parts = row.sug.parts;
     } else if (body.auto && row.plan.status !== 'auto'){ out.results.push({key:k, ok:false, error:'не 🟢: ' + row.plan.reason}); return; }

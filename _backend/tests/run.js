@@ -3270,6 +3270,28 @@ if (src.indexOf('function flushLog()') >= 0){
     ['контрагент вносився лише 1 раз (КАНЦТОВАРИ)', 'контрагент вносився лише 1 раз (КАНЦТОВАРИ)', true, false]);
 }
 
+// ── v7.723: ЗП за ПІБ, комісії, контрагенти з поділом не «завжди одна стаття», мапа ФОП 🟢 ──
+{
+  const fns = ['_opxRefBase','_opxMs','_opexTaxBaseCat','_catInvNo','_catNameTok','_catInvForPay','_opexContractorKey','_opxShape','_opxSplitBy','_opxSuggest','_opxOfficeType','_opxNameTokens','_opxSalaryRowByName','_opxSuggestSpecial','_opxComCatFn'];
+  const S = new Function('Utilities', ['var OPX_HIST_MIN = 2;', "var INV_CAT_SALARY = 'ЗП (Salary)';"].concat(fns.map(fn)).join('\n') + '\nreturn {' + fns.join(',') + '};')({});
+  const P = (loc, cat, amt, at, o) => Object.assign({ref:'R' + at, loc0:loc, status:'in', at:at, ms:at, date:'01.12.2026', total:amt, parts:[{loc, cat, amount:amt}]}, o || {});
+  const H = {byKey:{'Оранж|e:555':[P('Оранж','СНІДАНКИ',100,1,{ckey:'e:555'}), {ref:'S', ckey:'e:555', status:'in', at:2, ms:2, date:'02.12.2026', total:300, parts:[{loc:'Оранж', cat:'СНІДАНКИ', amount:200}, {loc:'Оранж', cat:'Персонал', amount:100}]}, P('Оранж','СНІДАНКИ',100,3,{ckey:'e:555'})],
+                   'Оранж|n:приватбанк':[P('Оранж','Обслуговування',12,1,{purpose:'Комісія за переказ', ckey:'n:приватбанк'})]}};
+  const ctx = {hist:H, cats:{'Оранж':['СНІДАНКИ','Персонал','Обслуговування']}, green:{hist:1}, salNames:() => ['Іваненко Марія Петрівна', 'Петренко Олена', 'Петренко Ірина', 'Разом']};
+  ctx.comCat = S._opxComCatFn(H);
+  const a = S._opxSuggest({loc:'Оранж', edrpou:'555', amount:400, at:10, ms:10, date:'12.12.2026'}, ctx);
+  const z1 = S._opxSuggestSpecial({loc:'Оранж', amount:5000, counterparty:'Іваненко Марія Петрівна', purpose:'Заробітна плата за листопад'}, {status:'payroll'}, ctx);
+  const z2 = S._opxSuggestSpecial({loc:'Оранж', amount:5000, counterparty:'', purpose:'Зарплата Петренко Ірина Василівна'}, {status:'payroll'}, ctx);
+  const z3 = S._opxSuggestSpecial({loc:'Оранж', amount:5000, counterparty:'Сидоренко Оксана', purpose:'Заробітна плата'}, {status:'payroll'}, ctx);
+  const c1 = S._opxSuggestSpecial({loc:'Оранж', amount:7, purpose:'Комісія банку за переказ', at:5}, {status:'net'}, ctx);
+  const o1 = S._opxSuggestSpecial({loc:'Оранж', amount:9000, purpose:'Зняття готівки'}, {status:'net'}, ctx);
+  check('Підказки v7.723', 'контрагента ділили — 🟡 «як останнє»; ЗП за ПІБ (контрагент / призначення, тезки — за ім\'ям); нема в Salary — без підказки; комісія — куди вносили; готівка — без підказки',
+    [a.src + ':' + a.parts[0].cat + ':' + a.green, z1.parts[0].cat, z2.parts[0].cat, z3.parts.length + ':' + z3.why, c1.src + ':' + c1.parts[0].cat, o1.src + ':' + o1.parts.length,
+     S._opxOfficeType({purpose:'Погашення кредиту'}), S._opxOfficeType({purpose:'Плата за обслуговування поточного рахунку'})],
+    ['split:СНІДАНКИ:false', '→Salary: Іваненко Марія Петрівна', '→Salary: Петренко Ірина', '0:ЗП: ПІБ не знайдено в Salary', 'com:Обслуговування', ':0', 'кредит / відсотки', 'РКО / обслуговування рахунку']);
+  check('Підказки v7.723', 'мапа ФОП і податок — 🟢 завжди (рішення CFO)', /OPX_SUG_GREEN_FIXED = \{tax:1, fop:1\}/.test(src), true);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
