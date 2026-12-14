@@ -6902,7 +6902,11 @@ function _invSyncAmount(sh, H0, rowNum, dryRun){
     return res;
   }
   if (Math.abs((Number(row[col('сума')]) || 0) - d.amount) > 0.001) sh.getRange(rowNum, col('сума') + 1).setValue(d.amount);
-  if (d.ask && !String(row[col('питання_msg')] || '').trim()){
+  if (d.ask){   // v7.720: директора не питаємо — позначка в лозі; CFO бачить ⚠️ на звірці
+    var lcA = col('лог') + 1, pvA = String(row[lcA - 1] || '');
+    if (pvA.indexOf('⚠️ сума: підпис') < 0) sh.getRange(rowNum, lcA).setValue((pvA ? pvA + ' · ' : '') + '⚠️ сума: підпис ' + cAmt + ' ≠ файл ' + ocr + ' — взято з підпису ' + formatDate(new Date()));
+  }
+  if (INV_AMOUNT_ASK_ON && d.ask && !String(row[col('питання_msg')] || '').trim()){
     var chat = String(row[col('chat_id')] || ''), mid = String(row[col('message_id')] || '');
     var q = _invSend(chat, 'Сума <b>' + _invMoney(cAmt) + ' ₴</b> (у підписі) чи <b>' + _invMoney(ocr) + ' ₴</b> (у файлі)? Відповідь — reply на це повідомлення з правильною сумою.',
                      {reply_to_message_id: mid});
@@ -6951,7 +6955,7 @@ function _invOnAmountAnswer(msg, chatId){
     sh.getRange(r + 1, H.indexOf('сума') + 1).setValue(amt);
     var lc = H.indexOf('лог') + 1, prev = String(sh.getRange(r + 1, lc).getValue() || '');
     sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'сума ' + amt + ' — відповідь у групі ' + _invAuthor(msg) + ' ' + formatDate(new Date()));
-    _invSend(chatId, '✅ Сума: ' + _invMoney(amt) + ' ₴', {reply_to_message_id: msg.message_id});
+    if (INV_AMOUNT_ASK_ON) _invSend(chatId, '✅ Сума: ' + _invMoney(amt) + ' ₴', {reply_to_message_id: msg.message_id});   // v7.720: без підтвердження
     return {ok:true, kind:'amount-answer', id:String(v[r][H.indexOf('invoice_id')]), amount:amt};
   }
   return null;
@@ -7209,6 +7213,9 @@ function _catDefaultPeriod(today){
 }
 // v7.701: «✅ Рахунок прийнято» у групу локації. Чиста (тест).
 var CAT_CFO_SRC = 'чекає CFO', CAT_KITCHEN_SRC = 'кухня — CFO вручну (загальний файл)';
+// v7.720 (Іра 14.12): «✅ Рахунок прийнято» не надсилаємо ніде (ні в групу рахунків, ні в «Банк»); питання й «✅ Сума» — теж ні.
+var INV_ACCEPT_MSG_ON = false;
+var INV_AMOUNT_ASK_ON = false;   // розбіжність підпис/файл — лише ⚠️ у «❓ Стаття витрати» (getCatPending → inv.amt)
 function _catAcceptText(supplier, amount){ return '✅ Рахунок прийнято: ' + _htmlEsc(String(supplier || '').trim() || 'рахунок') + (amount ? ', ' + _bankMoney(amount) + ' ₴' : ''); }
 // v7.701: чи чекає заявка статті від CFO (рядок аркуша заявок). Чиста (тест).
 function _catPendingRow(o){
@@ -7299,7 +7306,7 @@ function _invSmartCategory(sh, rowNum, opts){
       if (trim(row[c('стаття_джерело')]) !== CAT_KITCHEN_SRC && _ca && Date.now() - _ca < 2 * 86400000 + 3 * 3600000) try {   // раз: позначка джерела
         var _x = {reply_to_message_id:Number(row[c('message_id')]) || undefined, allow_sending_without_reply:true}, _th = c('thread_id') >= 0 ? String(row[c('thread_id')] || '').replace(/\.0$/, '') : '';
         if (_th) _x.message_thread_id = Number(_th);
-        _invSend(String(row[c('chat_id')]), _catAcceptText(res.supplier, res.amount), _x);
+        if (INV_ACCEPT_MSG_ON) _invSend(String(row[c('chat_id')]), _catAcceptText(res.supplier, res.amount), _x);   // v7.720: вимкнено (Іра 14.12)
       } catch(_k){}
       set('стаття_джерело', CAT_KITCHEN_SRC);
       var _lc = c('лог') + 1, _pv = String(sh.getRange(rowNum, _lc).getValue() || '');
@@ -7309,7 +7316,7 @@ function _invSmartCategory(sh, rowNum, opts){
     // v7.701 (Іра): питання «яка стаття?» більше НЕ йде в Telegram — заявка чекає CFO в блоці «❓ Стаття витрати» (reconcile.html);
     //   у групу «Банк» локації — лише «✅ Рахунок прийнято: контрагент, сума» (один раз). «❓ Спитати директора» — catPendingAsk.
     if (d.ask){
-      if (!_bankSentKey('invok:' + res.id)) try { _bankSend(res.loc, _catAcceptText(res.supplier, res.amount), 'invOk', {id:res.id}, 'invok:' + res.id); } catch(_ok){}
+      if (INV_ACCEPT_MSG_ON && !_bankSentKey('invok:' + res.id)) try { _bankSend(res.loc, _catAcceptText(res.supplier, res.amount), 'invOk', {id:res.id}, 'invok:' + res.id); } catch(_ok){}   // v7.720: вимкнено
       d.cat = ''; d.src = CAT_CFO_SRC;
     }
     set('стаття (з підпису)', d.cat);
@@ -7578,6 +7585,14 @@ function _reconcileWarm(){
 }
 // ═══ v7.701: «❓ Стаття витрати» (CFO, reconcile.html) ═══
 // GET getCatPending — заявки без статті, що чекають CFO: локація → рахунок; кнопки = ЗП + до 3 статей з історії локації + усі статті OPEX.
+// v7.720: суми заявки — підпис / файл (OCR); mismatch — як раніше питали б директора (> 5%). Тепер лише ⚠️ CFO на звірці.
+function _catInvAmt(row, c, ll){
+  try {
+    var cap = String(row[c('підпис')] || ''), ocr = Number(row[c('сума OCR')]) || 0, cAmt = _invCaptionAmount(cap, _invParseSplit(cap).items, ll);
+    var d = _invAmountDecide(cAmt, ocr, _invCaptionNums(cap, ll));
+    return {cap:Number(cAmt) || 0, ocr:ocr, used:d.amount, src:d.src, mismatch:!!d.ask};
+  } catch(_e){ return null; }
+}
 function getCatPending(p){
   // v7.709 (Іра): блок = витрати з виписки за період (вгорі сторінки; за замовчуванням — попередній робочий день, у понеділок пт–нд),
   //   ще без статті (є в «Залишилось рознести — витрати»), не перекази мережі й не пропущені. До кожної — рахунок із групи (ЄДРПОУ / № / отримувач).
@@ -7601,13 +7616,14 @@ function getCatPending(p){
   var l = _opxPendList(), rows = l.pending.filter(function(x){ var d = _rcPendIso(x.p.date); return d >= from && d <= to; });
   // заявки бота (без відхилених і кухонь)
   var invs = [], sh = _invSheet(false);
+  var _llA = null;   // v7.720
   if (sh && rows.length){ var v = sh.getDataRange().getValues(), H = v[0].map(String), c = function(n){ return H.indexOf(n); };
     for (var r = 1; r < v.length; r++){ var row = v[r], st = trim(row[c('статус')]), loc = trim(row[c('локація')]);
       if (!row[c('invoice_id')] || st === INV_ST.REJECTED || _invIsKitchen(loc)) continue;
       var fd = function(x){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(x || ''); };
       invs.push({id:String(row[c('invoice_id')]), loc:loc, edr:String(row[c('ЄДРПОУ')] || '').replace(/\D/g, ''), amount:_opxNum(row[c('сума')]), ms:_opxMs(fd(row[c('дата рахунку')])), cms:_opxMs(fd(row[c('created_at')])),
         no:String(row[c('№ рахунку')] || ''), text:[row[c('позиції')], row[c('підпис')]].join(' '), sup:trim(row[c('постачальник')]), cat:trim(row[c('стаття (з підпису)')]),
-        file:!!row[c('file_id')], from:trim(row[c('від кого')]), status:st, src:trim(row[c('стаття_джерело')])}); } }
+        file:!!row[c('file_id')], from:trim(row[c('від кого')]), status:st, src:trim(row[c('стаття_джерело')]), amt:_catInvAmt(row, c, _llA || (_llA = _invLocList()))}); } }
   var items = rows.map(function(x){
     var pp = x.p || {}, pay = {loc:x.loc, edr:String(pp.edrpou || '').replace(/\D/g, ''), amount:_opxNum(pp.amount), ms:_opxMs(pp.date), purpose:pp.purpose, cp:pp.counterparty};
     var inv = _catInvForPay(pay, invs); catsOf(x.loc);
@@ -7615,7 +7631,7 @@ function getCatPending(p){
     var mx = _catLocMix(hidx, pay.edr, x.loc), hc = mx.list.map(function(c){ return {cat:_catInList(c, catsBy[x.loc]) || c, n:mx.by[c], inList:!!_catInList(c, catsBy[x.loc])}; });
     return {hist:{mixed:mx.mixed, cats:hc}, key:x.key, loc:x.loc, acc:x.acc, date:String(pp.date || '').slice(0, 10), amount:pay.amount, supplier:pp.counterparty || '', edrpou:pay.edr, purpose:pp.purpose || '',
       plan:x.plan ? {status:x.plan.status, reason:x.plan.reason, sug:x.plan.sug || '', parts:x.plan.parts || []} : null,
-      inv:inv ? {id:inv.id, no:inv.no, sup:inv.sup, cat:inv.cat && !/^розбивка/.test(inv.cat) ? inv.cat : '', hasFile:inv.file, from:inv.from, status:inv.status, asked:inv.src === CAT_ASKED_SRC} : null};
+      inv:inv ? {amt:inv.amt, id:inv.id, no:inv.no, sup:inv.sup, cat:inv.cat && !/^розбивка/.test(inv.cat) ? inv.cat : '', hasFile:inv.file, from:inv.from, status:inv.status, asked:inv.src === CAT_ASKED_SRC} : null};
   });
   return {ok:true, from:from, to:to, count:items.length, items:items, cats:catsBy, top:topBy, salary:INV_CAT_SALARY};
 }
@@ -11736,7 +11752,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.719', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.720', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»

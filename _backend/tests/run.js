@@ -3229,6 +3229,15 @@ if (src.indexOf('function flushLog()') >= 0){
     A._fxaLost('=4000+14.5', '=4014.5+14.5-14.5'), A._fxaLost('=SUM(A1:A3)', '=1')], [true, true, false, [4000], null]);
 }
 
+// ── v7.720: бот рахунків — без «✅ Рахунок прийнято», без питання про суму і «✅ Сума» ──
+{
+  const sendsOk = (src.match(/_catAcceptText\(res\.supplier, res\.amount\)/g) || []).length;
+  const guardedOk = (src.match(/INV_ACCEPT_MSG_ON[^\n]*_catAcceptText\(res\.supplier, res\.amount\)/g) || []).length;
+  check('Бот рахунків v7.720', 'прапорці вимкнені; обидва «Рахунок прийнято» і «✅ Сума» / питання — під прапорцями',
+    [/var INV_ACCEPT_MSG_ON = false;/.test(src), /var INV_AMOUNT_ASK_ON = false;/.test(src), sendsOk === guardedOk && sendsOk === 2,
+     /if \(INV_AMOUNT_ASK_ON\) _invSend\(chatId, '✅ Сума: '/.test(src), /if \(INV_AMOUNT_ASK_ON && d\.ask/.test(src)], [true, true, true, true, true]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
