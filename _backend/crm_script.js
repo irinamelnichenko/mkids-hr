@@ -11792,7 +11792,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.724', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.725', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -19740,6 +19740,8 @@ function _nightlyVacExportGuarantee__impl(){
 // Continuation-handler (окремий, щоб безпечно видаляти спент one-off тригери).
 function __vacExportGuardBatch__impl(){ _vacGuardRunBatch(); }
 // v7.724: продовження нічних гарантій (експорт допів / знижки відсутності) — по одній пачці на тік, коли настав час і тік ще свіжий
+// v7.725: лічильник спроб локації (стан гарантії): true — локація вже двічі обривала запуск, її пропускаємо
+function _guardTry(st, loc){ if (st.tryLoc === loc) st.tries = (st.tries || 0) + 1; else { st.tryLoc = loc; st.tries = 1; } return st.tries > 2; }
 function _guardDue(next, now){ var n = Number(next) || 0; return n > 0 && now >= n; }
 function _guardPiggy(){
   var P = PropertiesService.getScriptProperties(), now = Date.now();
@@ -19758,8 +19760,11 @@ function _vacGuardRunBatch(){
   var st;
   try { st = JSON.parse(raw); } catch(e){ props.deleteProperty(_VAC_GUARD_KEY); return; }
   var end = Math.min(st.pos + _VAC_GUARD_BATCH, st.locs.length);
+  props.setProperty('GUARD_NEXT_VAC', String(Date.now() + 8 * 60 * 1000));   // v7.725: якщо запуск обірветься (6 хв) — продовжить тік через 8 хв
   for (var i = st.pos; i < end; i++){
     var loc = st.locs[i];
+    if (_guardTry(st, loc)){ st.pos = i + 1; st.locsDone++; props.setProperty(_VAC_GUARD_KEY, JSON.stringify(st)); continue; }   // v7.725: локація двічі обривала запуск — пропуск
+    props.setProperty(_VAC_GUARD_KEY, JSON.stringify(st));
     for (var k = 0; k < st.months.length; k++){
       var mm = st.months[k];
       try {
@@ -19770,7 +19775,8 @@ function _vacGuardRunBatch(){
         else Logger.log('[vacGuard] ⚠ %s %s/%s: %s', loc, mm.m, mm.y, (res && res.error) || '?');
       } catch(e){ Logger.log('[vacGuard] EXC %s %s/%s: %s', loc, mm.m, mm.y, e && e.message); }
     }
-    st.locsDone++;
+    st.locsDone++; st.pos = i + 1; st.tryLoc = ''; st.tries = 0;
+    props.setProperty(_VAC_GUARD_KEY, JSON.stringify(st));   // v7.725: позиція — після кожної локації
   }
   st.pos = end;
   props.setProperty(_VAC_GUARD_KEY, JSON.stringify(st));
@@ -19851,8 +19857,11 @@ function _expGuardRunBatch(){
   try { st = JSON.parse(raw); } catch(e){ props.deleteProperty(_EXP_GUARD_KEY); return; }
 
   var end = Math.min(st.pos + _EXP_GUARD_BATCH, st.locs.length);
+  props.setProperty('GUARD_NEXT_EXP', String(Date.now() + 8 * 60 * 1000));   // v7.725: обрив запуску не зупиняє гарантію
   for (var i = st.pos; i < end; i++){
     var loc = st.locs[i];
+    if (_guardTry(st, loc)){ st.errs.push(loc + ': двічі обривала запуск (6 хв) — пропущено'); st.pos = i + 1; st.locsDone++; props.setProperty(_EXP_GUARD_KEY, JSON.stringify(st)); continue; }
+    props.setProperty(_EXP_GUARD_KEY, JSON.stringify(st));
     for (var k = 0; k < st.months.length; k++){
       var mm = st.months[k];
       try {
@@ -19868,7 +19877,9 @@ function _expGuardRunBatch(){
         Logger.log('[expGuard] EXC %s %s/%s: %s', loc, mm.m, mm.y, e && e.message);
       }
     }
-    st.locsDone++;
+    st.locsDone++; st.pos = i + 1; st.tryLoc = ''; st.tries = 0;
+    if (st.errs.length > 40) st.errs = st.errs.slice(0, 40);
+    props.setProperty(_EXP_GUARD_KEY, JSON.stringify(st));   // v7.725: позиція — після кожної локації
   }
   st.pos = end;
   if (st.errs.length > 40) st.errs = st.errs.slice(0, 40);   // не роздувати property
@@ -34646,9 +34657,12 @@ function _vacCellPlan(cur, lastWritten, disc, wasFormula, nextFormula){
 //   інша знижка поверх записаної — лише якщо формула закінчується нашим «−D старе» (замінюємо хвіст), інакше конфлікт (вручну).
 //   N+1, що посилається рівно на цю клітинку (=AT82 / =$AT$82), — «+D», щоб знижка не протягнулась на наступні місяці.
 var PAY_MAX_COL = 62;   // BJ
+// v7.725: остання колонка, куди система пише в Payment: 5 колонок/міс — BJ; Школа 228 (7 колонок/міс) — 1 + 12×7 = 85 (CG), правіше — формули CFO
+function _payMaxCol(cpm){ return Math.max(PAY_MAX_COL, 1 + 12 * (Number(cpm) || 5)); }
 function _vacCellPlan27(f0, cur, lastWritten, disc, nextF, a1){
   cur = Number(cur) || 0; lastWritten = Number(lastWritten) || 0; disc = Math.round(Number(disc) || 0);
   var old = Math.round(Math.abs(lastWritten)), body = f0 ? String(f0) : '=' + cur, nf = '';
+  if (!disc && !old) return {conflict:false, write:false};   // v7.725: немає знижки і не було — клітинку не чіпаємо (було: перезапис + рядок «без змін» у журналі, порожнє → 0)
   var chain = nextF && new RegExp('^=\\s*\\$?' + String(a1).replace(/\d+$/, '') + '\\$?' + String(a1).replace(/^[A-Z]+/, '') + '\\s*(?:\\+\\s*\\d+(?:\\.\\d+)?)?$', 'i').test(String(nextF).replace(/\s+/g, ''));
   if (old){
     if (old === disc) return {conflict:false, write:false};
@@ -34701,7 +34715,7 @@ function exportVacationDiscountToPayments(params){
     // v7.418: діти НА РЕЄСТРІ (картка «Реєстр знижок з» ≤ місяця) — знижка відпустки йде в реєстр (VAC), їхня клітинка — формула.
     // Решта дітей — СТАРИЙ шлях (число в клітинку через журнал), їхні ручні клітинки на формулу не переводяться.
     var _ymT = year + '-' + ('0' + month).slice(-2), _regNk = {};
-    if (_ymT >= PROMO_START_YM){
+    if (_ymT >= PROMO_START_YM && !_y27){   // v7.725: у файлі 2027 діти реєстру — звичайним шляхом «=ціна−знижка» (перерахунок реєстру для 2027 вимкнено)
       try { _promoCards().list.forEach(function(c){ if (c.regFrom && c.regFrom <= _ymT && _nameFold(c.loc) === _nameFold(loc)) _regNk[_normNameVac(c.name)] = true; }); } catch(_rg){}
       if (!dryRun && !_y27 && Object.keys(_regNk).length) recalcDiscounts({ym:_ymT, loc:loc, dryRun:false, sync:true, _internal:true, _who:_entryAuthor('експорт відпустки')});   // v7.724: у файлі 2027 — ні (не переписувати формули CFO реєстром)
     }
@@ -34738,8 +34752,9 @@ function exportVacationDiscountToPayments(params){
     // Захист N+1 можливий лише в межах того ж річного листа (міс. 1-11).
     // Грудень → січень наступного року = інший лист/файл → захист пропускаємо.
     var canProtectNext  = (month <= 11);
-    if (budgetNavchCol1 > PAY_MAX_COL || (canProtectNext && nextNavchCol1 > PAY_MAX_COL)) canProtectNext = false;   // v7.724: у Payment — лише до BJ
-    if (budgetNavchCol1 > PAY_MAX_COL) return {ok:false, error:'Колонка ' + _colLetter(budgetNavchCol1 - 1) + ' за межами BJ — не пишемо'};
+    var _vMax = _payMaxCol(_vCpm);   // v7.725: BJ; Школа 228 — до CG
+    if (budgetNavchCol1 > _vMax || (canProtectNext && nextNavchCol1 > _vMax)) canProtectNext = false;
+    if (budgetNavchCol1 > _vMax) return {ok:false, error:'Колонка ' + _colLetter(budgetNavchCol1 - 1) + ' за межами системних колонок (' + _colLetter(_vMax - 1) + ') — не пишемо'};
     var _cellA1 = function(r1, c1){ return _colLetter(c1 - 1) + r1; };
 
     // === 4. Журнал kind='vacation' + значення/формули колонок ===
@@ -34765,7 +34780,7 @@ function exportVacationDiscountToPayments(params){
     var _moved = {}; try { _moved = _absMovedParse(_moneyJournalSheet(true).getDataRange().getValues(), loc); } catch(_mv){ Logger.log('[vacDiscount] журнал правок: %s', _mv && _mv.message); }
     Object.keys(rowByNorm).forEach(function(nk){
       var rowIdx0 = _payPickRow(rowsByNorm[nk], data, month, loc, year);   // v7.433 перехід між групами — рядок місяця
-      if (_regNk[nk] || PROMO_FORMULA_RE.test(String((colFormulas[rowIdx0] || [''])[0] || ''))) return;   // v7.418: клітинка реєстру — не чіпаємо
+      if (_regNk[nk] || (!_y27 && PROMO_FORMULA_RE.test(String((colFormulas[rowIdx0] || [''])[0] || '')))) return;   // v7.418: клітинка реєстру — не чіпаємо
       // v7.608: знижку відсутності вже записано вручну доданком (журнал грошових правок, «[знижка відсутності X → Y]») — у місяці X
       //   і Y клітинку не чіпаємо, інакше знижка подвоїться (Кругла, листопад → грудень 27.11.2026)
       var _mvK = nk + '|' + _ymT;
@@ -53329,7 +53344,7 @@ function _notesPayment(loc, year, months, dryRun, opt){
       fx.budNavch[row1] = bl.map(function(l){ return {val:l.amount}; });   // v7.579 =договір−знижка
     }
     Object.keys(cols).forEach(function(k){
-      var col1 = cols[k] + 1; if (col1 > NOTE_PAY_MAX_COL) return;
+      var col1 = cols[k] + 1; if (col1 > Math.max(NOTE_PAY_MAX_COL, _payMaxCol(cpm))) return;   // v7.725: Школа 228 — до CG
       if (doFx && (!opt.only || opt.only === k)) _fxAcc(res, _fxWriteColumn(sh, col1, fx[k], dryRun, {oldF:opt.oldF}));   // v7.578, бюджет навчання — v7.579
       if (noNotes) return;
       var w = _noteWriteColumn(sh, col1, notes[k], dryRun);

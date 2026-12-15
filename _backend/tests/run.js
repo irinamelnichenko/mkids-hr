@@ -3319,6 +3319,18 @@ if (src.indexOf('function flushLog()') >= 0){
   check('addGrowth v7.724', '11 колонок', /item\.by, item\.at, '\[\]', ''\]\]/.test(src), true);
 }
 
+// ── v7.725: немає знижки — не пишемо; межа колонок за розкладом (Школа 228 — до CG); позиція гарантії після кожної локації ──
+{
+  const S = new Function(varLine('PAY_MAX_COL') + '\n' + ['_vacCellPlan27','_payMaxCol','_guardTry'].map(fn).join('\n') + "\nreturn {_vacCellPlan27,_payMaxCol,_guardTry};")();
+  const a = S._vacCellPlan27('', 0, 0, 0, '', 'F194'), b = S._vacCellPlan27('=AO86', 21250, 0, 0, '=F86', 'F86'), c = S._vacCellPlan27('', 21000, 0, 1050, '', 'F37');
+  check('Знижки 2027 v7.725', 'немає знижки і не було — клітинку не чіпаємо; є знижка — «=ціна−знижка»', [a.write, b.write, c.formula], [false, false, '=21000-1050']);
+  check('Межа колонок v7.725', '5 колонок — BJ (62); Школа 228, 7 колонок — CG (85)', [S._payMaxCol(5), S._payMaxCol(7), S._payMaxCol(0)], [62, 85, 62]);
+  const st = {};
+  check('Гарантії v7.725', 'локація, що двічі обірвала запуск, — пропуск на третій', [S._guardTry(st, 'A'), S._guardTry(st, 'A'), S._guardTry(st, 'A'), S._guardTry(st, 'B')], [false, false, true, false]);
+  check('Гарантії v7.725', 'позиція зберігається після кожної локації; продовження заплановане до початку пачки', [/st\.pos = i \+ 1;[^\n]*\n\s*props\.setProperty\(_VAC_GUARD_KEY/.test(fn('_vacGuardRunBatch')), /GUARD_NEXT_EXP', String\(Date\.now\(\) \+ 8/.test(fn('_expGuardRunBatch'))], [true, true]);
+  check('Реєстр 2027 v7.725', 'діти реєстру у 2027 — звичайним шляхом', /_ymT >= PROMO_START_YM && !_y27/.test(fn('exportVacationDiscountToPayments')), true);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
