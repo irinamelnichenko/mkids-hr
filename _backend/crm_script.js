@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.732', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.733', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -35349,7 +35349,7 @@ function getCardPayYear(params){
         for (var r = 3; r < lr; r++){
           var nm = trim(String(A[r][0] || ''));
           if (nm && isGroupHeaderRow([A[r][0]], 1)){ grp = nm; continue; }
-          if (!nm) continue;
+          if (!nm || /^(scenarios|розірвання)$/i.test(nm)) continue;   // v7.733 службові рядки CF внизу аркуша
           out.push({name:nm, row:r + 1, group:grp, value:Number(V[r][0]) || 0, raw:V[r][0], formula:String(Fm[r][0] || ''), a1:_colLetter(col1 - 1) + (r + 1)});
         }
         F = files[key] = {file:ss.getName(), rows:out};
@@ -35388,7 +35388,8 @@ function getCardPayYear(params){
         if (!R){ missing.push({loc:loc, name:c.name, group:c.group, reason:'файлу ' + year + ' немає', card:c.fee}); bump(loc, 'missing'); return; }
         if (P) used[k] = 1;
         var fee = 0; try { fee = Math.round(_feeSegments(c, ym).base) || 0; } catch(_e){ fee = Math.round(c.fee) || 0; }
-        var dR = discBy[c.id] ? Math.round(discBy[c.id].sum) : 0, dJ = jv[k] ? Math.round(jv[k].sum) : 0;
+        var dR = discBy[c.id] ? Math.round(discBy[c.id].sum) : 0, dJ = jv[k] ? Math.abs(Math.round(jv[k].sum)) : 0;
+        if (dJ && discBy[c.id] && discBy[c.id].ids.some(function(x){ return /^(VAC|SICK)/i.test(x); })) dJ = 0;   // v7.733 відсутність уже в реєстрі — журнал її дублює
         var expect = (c.free || c.dopOnly) ? 0 : Math.max(0, fee - dR - dJ);
         if (!P){
           if (expect || (!c.free && !c.dopOnly && fee)){
