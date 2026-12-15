@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.731', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.732', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11890,6 +11890,7 @@ function doGet(e) {
     else if (action === 'getAttendance')      result = getAttendance(e);
     else if (action === 'diagLocPayment')     result = diagLocPayment(e); // v7.57 read-only: пер-лок Payment-файл
     else if (action === 'getCardPaymentDiff') result = getCardPaymentDiff(e.parameter || {}); // v7.423 read-only: звірка карток з Payment за місяць
+    else if (action === 'getCardPayYear')     result = getCardPayYear(e.parameter || {});     // v7.732 read-only: ціни місяця файлу року ↔ картки (CFO)
     else if (action === 'getHealthRecords')         result = getHealthRecords(e);
     else if (action === 'getGrowth')                result = getGrowth(e.parameter || {});   // v7.602 вага і зріст
     else if (action === 'dryRunImportAbsences')      result = dryRunImportAbsences(e.parameter.loc || '');
@@ -23013,7 +23014,7 @@ function diagContractsDrive(p){
 }
 // v7.729: POST {action:'cfgReportWrite', actorId, sheet, values} — записати звіт у вкладку CONFIG з білого списку (CFO).
 //   Перезаписує лише цю вкладку (очищає й пише values), інші вкладки й таблиці не чіпає.
-var CFG_REPORT_SHEETS = {'Договори_Диск':1, 'Договори_Задачі':1};
+var CFG_REPORT_SHEETS = {'Договори_Диск':1, 'Договори_Задачі':1, 'Договори_Viber':1, 'Ціни_січень_2027':1};
 function cfgReportWrite(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -35311,6 +35312,115 @@ function getCardPaymentDiff(params){
       tot.kids += items.length; tot.diff += sum; tot.dopOnly += dopN;
     });
     return {ok:true, ym:ym, note:'diff = картка − Payment; Payment = «Бюджет навч» до знижки відпустки з журналу', total:tot, locs:out};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+}
+
+// v7.732 ЗВІРКА ЦІН РОКУ (read-only, CFO): «Бюджет навч» місяця у файлі Payment року (2027) ↔ ціна з картки
+//   (сума договору з «Змінами суми» мінус знижки місяця: реєстр «Знижки» + журнал відпусток). Можлива причина розбіжності —
+//   підказка: знижка / новий договір / зміна суми / переведення / помилка. Окремо: активні без рядка, рядки розірваних.
+// GET ?action=getCardPayYear&year=2027&month=1[&loc=…]
+function getCardPayYear(params){
+  try {
+    params = params || {};
+    if (!_bankCfo(params.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+    var year = Number(params.year) || 2027, month = Number(params.month) || 1, only = trim(String(params.loc || ''));
+    var ym = year + '-' + ('0' + month).slice(-2), f = _ymFirst(ym), l = _ymLast(ym);
+    var pc = _promoCards(), cards = pc.list, discRows = _promoRead(DISC_TAB, DISC_HEADER).rows, discBy = {};
+    discRows.forEach(function(r){
+      if (_promoYM(r['Місяць']) !== ym || String(r['Статус']) !== 'діє') return;
+      var id = String(r['ID картки']), a = _promoNum(r['Сума, грн']); if (!id || !(a > 0)) return;
+      var d = discBy[id] || (discBy[id] = {sum:0, ids:[]}); d.sum += a; d.ids.push(String(r['ID акції']));
+    });
+    var gF = function(g){ return _nameFold(String(g || '')); };
+    var isSubscr = function(g){ return /^(чомусики|мама\s*\+\s*я)(?![а-яіїєґa-z])/i.test(trim(String(g || ''))); };
+    var locs = [], seen = {};
+    _promoPayLocs().forEach(function(pl){ var k = _nameFold(pl.loc); if (/управл/i.test(pl.typ) || seen[k] || (only && k !== _nameFold(only))) return; seen[k] = 1; locs.push(pl.loc); });
+    // 1) рядки файлів року
+    var files = {}, rowsBy = {}, errs = [];
+    locs.forEach(function(loc){
+      var reg = _payRegFor(loc, year);
+      if (!reg || !reg.sheetId){ errs.push({loc:loc, error:'файлу Payment ' + year + ' немає'}); return; }
+      var key = reg.sheetId, F = files[key];
+      if (!F){
+        var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
+        var cpm = reg.colsPerMonth || 5, LO = _paymentLayout(cpm), col1 = 1 + (month - 1) * cpm + LO.budNavch + 1;
+        var lr = sh.getLastRow(), A = sh.getRange(1, 1, lr, 1).getValues(), rg = sh.getRange(1, col1, lr, 1), V = rg.getValues(), Fm = rg.getFormulas();
+        var out = [], grp = '';
+        for (var r = 3; r < lr; r++){
+          var nm = trim(String(A[r][0] || ''));
+          if (nm && isGroupHeaderRow([A[r][0]], 1)){ grp = nm; continue; }
+          if (!nm) continue;
+          out.push({name:nm, row:r + 1, group:grp, value:Number(V[r][0]) || 0, raw:V[r][0], formula:String(Fm[r][0] || ''), a1:_colLetter(col1 - 1) + (r + 1)});
+        }
+        F = files[key] = {file:ss.getName(), rows:out};
+      }
+      var sub = _subLocOf(loc), subs = _subLocsOfHost(loc);
+      rowsBy[loc] = {file:F.file, rows:F.rows.filter(function(r){
+        if (sub) return gF(r.group) === gF(sub.group);
+        return !subs.some(function(x){ return gF(r.group) === gF(x.group); });
+      })};
+    });
+    // ім'я → локації, де є рядок (для «переведення»)
+    var nameLocs = {};
+    Object.keys(rowsBy).forEach(function(loc){ rowsBy[loc].rows.forEach(function(r){ var k = _normNameVac(r.name); (nameLocs[k] = nameLocs[k] || []).push(loc); }); });
+    var diffs = [], missing = [], termRows = [], noCard = [], perLoc = {};
+    var bump = function(loc, k){ var o = perLoc[loc] || (perLoc[loc] = {diff:0, missing:0, term:0, noCard:0}); o[k]++; };
+    locs.forEach(function(loc){
+      var sub = _subLocOf(loc), subs = _subLocsOfHost(loc), R = rowsBy[loc];
+      var jv = {}; try { jv = _readJournalForTarget(loc, 'vacation', year, month).byNormName || {}; } catch(_j){}
+      var pay = {};
+      if (R) R.rows.forEach(function(r){ if (isSubscr(r.group)) return; var k = _normNameVac(r.name); (pay[k] = pay[k] || []).push(r); });
+      var used = {};
+      cards.forEach(function(c){
+        var mine = _nameFold(c.loc) === _nameFold(loc)
+          ? !subs.some(function(x){ return gF(c.group) === gF(x.group); })
+          : !!(sub && _nameFold(c.loc) === _nameFold(sub.host) && gF(c.group) === gF(sub.group));
+        if (!mine || isSubscr(c.group)) return;
+        var k = _normNameVac(c.name), P = pay[k] || null;
+        var ended = (c.status === 'terminated' || c.status === 'graduated') ? (!c.end || c.end < f) : (c.end && c.end < f);
+        if (ended){
+          if (P){ used[k] = 1; P.forEach(function(r){ termRows.push({loc:loc, name:c.name, file:R.file, cell:r.a1, payment:r.value, formula:r.formula, end:c.end || '', status:c.status}); bump(loc, 'term'); }); }
+          return;
+        }
+        if (['active','adaptation','future','paused'].indexOf(c.status) === -1) return;
+        var start = c.contract || c.adapt;
+        if (start && start > l) return;                   // договір пізніше за місяць
+        if (!R){ missing.push({loc:loc, name:c.name, group:c.group, reason:'файлу ' + year + ' немає', card:c.fee}); bump(loc, 'missing'); return; }
+        if (P) used[k] = 1;
+        var fee = 0; try { fee = Math.round(_feeSegments(c, ym).base) || 0; } catch(_e){ fee = Math.round(c.fee) || 0; }
+        var dR = discBy[c.id] ? Math.round(discBy[c.id].sum) : 0, dJ = jv[k] ? Math.round(jv[k].sum) : 0;
+        var expect = (c.free || c.dopOnly) ? 0 : Math.max(0, fee - dR - dJ);
+        if (!P){
+          if (expect || (!c.free && !c.dopOnly && fee)){
+            var elsewhere = (nameLocs[k] || []).filter(function(x){ return x !== loc; });
+            missing.push({loc:loc, name:c.name, group:c.group, card:expect, reason:elsewhere.length ? ('рядок є в ' + elsewhere.join(', ') + ' — переведення?') : 'рядка немає'});
+            bump(loc, 'missing');
+          }
+          return;
+        }
+        var pv = P.reduce(function(a, r){ return a + r.value; }, 0);
+        if (Math.abs(pv - expect) < 1) return;
+        var why = [], fm = P.map(function(r){ return r.formula; }).join(' ');
+        if (c.free) why.push('безкоштовно в картці');
+        if (c.dopOnly) why.push('лише додаткові в картці');
+        if (dR || dJ) why.push('знижка в січні ' + (dR + dJ) + (discBy[c.id] ? ' (' + discBy[c.id].ids.join(', ') + ')' : '') + (dJ ? ' (відпустка, журнал)' : ''));
+        if (/SUMIFS/i.test(fm) && !dR) why.push('у формулі SUMIFS «Знижки», а в реєстрі на січень знижок немає');
+        if (/^=\s*-?\d[\d.,]*\s*-\s*-?\d/.test(fm) && !(dR || dJ)) why.push('у формулі віднімається сума — знижка?');
+        if (start && start >= f) why.push('новий договір з ' + start);
+        var fh = []; try { fh = _feeEntries(c).filter(function(h){ return h.eff && h.eff >= (year - 1) + '-12-01' && h.eff <= l; }); } catch(_fe){}
+        if (fh.length) why.push('зміна суми в картці з ' + fh.map(function(h){ return h.eff; }).join(', '));
+        var cg = gF(c.group); if (cg && P.every(function(r){ return gF(r.group).indexOf(cg) < 0 && cg.indexOf(gF(r.group)) < 0; })) why.push('група в картці «' + c.group + '», у Payment «' + P[0].group + '» — переведення?');
+        if (P.length > 1) why.push('рядків у Payment: ' + P.length);
+        if (!fee && !c.free && !c.dopOnly) why.push('у картці немає суми договору');
+        if (!why.length) why.push(pv > expect && fee && Math.abs(pv - fee) >= 1 && pv % 100 === 0 ? 'помилка (інша сума)' : 'помилка');
+        diffs.push({loc:loc, name:c.name, file:R.file, cell:P.map(function(r){ return r.a1; }).join(', '), payment:pv, card:expect, fee:fee, disc:dR + dJ,
+          diff:pv - expect, formula:fm, why:why.join('; ')});
+        bump(loc, 'diff');
+      });
+      if (R) Object.keys(pay).forEach(function(k){ if (used[k]) return; pay[k].forEach(function(r){ if (!r.value) return; noCard.push({loc:loc, name:r.name, file:R.file, cell:r.a1, payment:r.value}); bump(loc, 'noCard'); }); });
+    });
+    return {ok:true, ym:ym, note:'diff = Payment − картка; картка = сума договору (зі змінами) − знижки місяця', perLoc:perLoc, errors:errs,
+      diffs:diffs, missing:missing, terminatedRows:termRows, rowsWithoutCard:noCard};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 
