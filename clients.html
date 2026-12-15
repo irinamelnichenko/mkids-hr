@@ -3857,8 +3857,19 @@ function _pastDebtsCalc(rows, cur, keepRow){
 function renderDebts(){
   // v6.27.1: картка боргів завжди стартує з поточного місяця (не запам'ятовуємо старий)
   if(!S._debtsMonthInit){ S._debtsMonthInit=true; S.selMonth=new Date().getMonth(); }
+  if(S.selMonth==null) S.selMonth=new Date().getMonth();
+  // v7.726: джерело — «Оплати-Рік» (місяць прямо з Payment, перезбирається по локації після кожного внесення оплати);
+  //   «Оплати» — лише запасний варіант, поки «Оплати-Рік» не завантажено.
+  var _yrOk=!!(S.yearlyData&&S.yearlyData.length);
+  if(_yrOk && (S._debtGrpSrc!==S.yearlyData || S._debtGrpMon!==S.selMonth)){
+    S._debtGrp=buildGroupsFromYearly(S.selMonth); S._debtGrpSrc=S.yearlyData; S._debtGrpMon=S.selMonth; }
+  var GSRC=_yrOk?S._debtGrp:S.groups;
+  // v7.726: «Як у Payment» — Школа Кар'єрна в одному файлі з Кар'єрною → рахуємо разом із садком (якщо садок видно користувачу)
+  var _DEBT_HOST={"Школа Кар'єрна":"Кар'єрна"}, _visL={};
+  visibleLocs().forEach(function(l){ _visL[l.loc]=1; });
+  var _subsOf=function(h){ return Object.keys(_DEBT_HOST).filter(function(s){ return _DEBT_HOST[s]===h && _visL[s]; }); };
   // ── визначаємо активні локації ─────────────────────────────────────────────
-  var allLocs = visibleLocs();
+  var allLocs = visibleLocs().filter(function(l){ var h=_DEBT_HOST[l.loc]; return !(h&&_visL[h]); });
   var typeLocs = S.debtLocType
     ? allLocs.filter(function(l){ return getLocTypeByLoc(l.loc)===S.debtLocType; })
     : allLocs;
@@ -3876,11 +3887,13 @@ function renderDebts(){
   // Статус фільтрує тільки таблицю нижче, картки рахуються по всіх
   var allRows=[];
   activeLocs.forEach(function(loc){
-    (S.groups[loc.loc]||[]).forEach(function(grp){
+    [loc.loc].concat(_subsOf(loc.loc)).forEach(function(L){
+    (GSRC[L]||[]).forEach(function(grp){
       grp.children.forEach(function(ch){
         var card=S.crm[ch.id]||{};
         allRows.push(Object.assign({},ch,{teacher:ch.teacher||grp.teacher||'',phone:card.momPhone||card.dadPhone||''}));
       });
+    });
     });
   });
   // Джерело для exportDebtsXlsx — усі діти активних локацій (без фільтра статусу).
@@ -3890,7 +3903,8 @@ function renderDebts(){
   // ── статистика по activeLocs (ігноруємо S.debtStatus) ─────────────────────
   var totalDebt=0, totalCollected=0, totalPlan=0, debtorCount=0;
   allRows.forEach(function(ch){
-    totalCollected+=ch.factTotal||0;
+    // v7.726: Зібрано = факт навч + допи + вступний ОБРАНОГО місяця (не річний вступний)
+    totalCollected+=(ch.factStudy||0)+(ch.factExtra||0)+(ch.factEntryMonth||0);
     totalPlan+=ch.budget||0;
     if(ch.status==='debt'||ch.status==='nopay'){
       debtorCount++;
@@ -3899,7 +3913,7 @@ function renderDebts(){
   });
   var pctPlan=totalPlan>0?Math.round(totalCollected/totalPlan*100):0;
   // v7.499: + борги минулих місяців (накопичене до обраного місяця; те саме правило, що на дашборді)
-  var _actSet={}; activeLocs.forEach(function(l){ _actSet[l.loc]=1; });
+  var _actSet={}; activeLocs.forEach(function(l){ _actSet[l.loc]=1; _subsOf(l.loc).forEach(function(s){ _actSet[s]=1; }); });
   var PD=(S.yearlyData&&S.yearlyData.length)?_pastDebtsCalc(S.yearlyData,S.selMonth,function(n,L){ var si=_schoolCardInfo(n,L); return !(si.isSchool&&!si.card); }):null;
   var pdN=0, pdSum=0, _pdRows=[];
   if(PD) Object.keys(PD).forEach(function(l){ if(!_actSet[l]) return; var x=PD[l]; pdN+=x.n; pdSum+=x.sum; x.kids.forEach(function(k){ _pdRows.push(Object.assign({loc:l},k)); }); });
@@ -5256,11 +5270,34 @@ function getContractYear(contractDate, todayStr){
   for(var off=diffY-1;off<=diffY+1;off++){
     var f=new Date(cd.getFullYear()+off,cd.getMonth(),cd.getDate());
     var t2=new Date(cd.getFullYear()+off+1,cd.getMonth(),cd.getDate()-1);
-    if(td>=f&&td<=t2) return {from:f.toISOString().slice(0,10),to:t2.toISOString().slice(0,10)};
+    if(td>=f&&td<=t2) return {from:_ymdLocal(f),to:_ymdLocal(t2)};
   }
   var f0=new Date(cd.getFullYear()+diffY,cd.getMonth(),cd.getDate());
   var t0=new Date(cd.getFullYear()+diffY+1,cd.getMonth(),cd.getDate()-1);
-  return {from:f0.toISOString().slice(0,10),to:t0.toISOString().slice(0,10)};
+  return {from:_ymdLocal(f0),to:_ymdLocal(t0)};
+}
+// v7.726: локальна (київська) дата 'yyyy-mm-dd'. toISOString() — UTC: опівніч за Києвом = попередній день.
+function _ymdLocal(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+// v7.726: ЛІМІТ ЛІКАРНЯНОГО — 4 тижні за ДОГОВІРНИЙ рік (той, у якому починається лікарняний), не за весь час.
+//   Тиждень = min(4, ceil(робочі дні / 5)) — як і раніше. Без дати договору — календарний рік початку. Те саме правило — у бекенді (saveClient).
+var SICK_WEEKS_LIMIT=4;
+function _sickWeeksOf(a){ return Math.min(4,Math.ceil((a.workDays||a.days||0)/5)); }
+function _sickWeeksUsedInContractYear(c, fromISO, excludeId){
+  var cy=getContractYear((c&&c.contractDate)||'', fromISO), y=String(fromISO||'').slice(0,4);
+  return ((c&&c.absences)||[]).filter(function(a){
+    if(!a||a.type!=='sick'||a.status==='rejected'||a.status==='cancelled'||!a.from||(excludeId&&a.id===excludeId)) return false;
+    var af=String(a.from).slice(0,10);
+    return cy ? (af>=cy.from&&af<=cy.to) : af.slice(0,4)===y;
+  }).reduce(function(s,a){ return s+_sickWeeksOf(a); },0);
+}
+// v7.726: ДУБЛЬ/ПЕРЕТИН відмітки того ж типу (відпустка/лікарняний) — і для нової, і при редагуванні. Повертає текст відмови або ''.
+function _absDupMsg(c, type, from, to, excludeId){
+  var ex=((c&&c.absences)||[]).filter(function(a){ return a && a.type===type && a.status!=='rejected' && a.status!=='cancelled' && a.from && a.to && !(excludeId&&a.id===excludeId); });
+  for(var i=0;i<ex.length;i++){ var a=ex[i], af=String(a.from).slice(0,10), at=String(a.to).slice(0,10);
+    if(af===from && at===to) return '⚠️ Цей період ('+from+'–'+to+') ВЖЕ внесено для цієї дитини. Дубль не зберігаємо.';
+    if(from<=at && af<=to) return '⚠️ Період перетинається з наявним ('+af+'–'+at+'). Спершу видаліть/змініть той.';
+  }
+  return '';
 }
 
 // Конвертує старий формат відсутностей в новий (in-place)
@@ -5624,13 +5661,9 @@ async function saveAbsencePeriod(){
   if(!wd){ alert('У вказаному діапазоні немає робочих днів (Пн-Пт)'); return; }
   // v7.57 GUARD від ДУБЛІВ/ПЕРЕТИНІВ: той самий тип+період (або перетин) уже внесено → блок.
   // Причина інциденту: директор тиснула «Внести» багато разів → та сама відпустка ×N → знижка ×N.
-  if(!S._absEditMode){
-    var _exist=(getCRMCard(id).absences||[]).filter(function(a){ return a && a.type===type && a.status!=='rejected' && a.status!=='cancelled' && a.from && a.to; });
-    for(var _i=0;_i<_exist.length;_i++){ var _a=_exist[_i];
-      if(_a.from===from && _a.to===to){ alert('⚠️ Цей період ('+from+'–'+to+') ВЖЕ внесено для цієї дитини. Дубль не додаємо.'); return; }
-      if(from<=_a.to && _a.from<=to){ alert('⚠️ Період перетинається з наявним ('+_a.from+'–'+_a.to+'). Спершу видаліть/змініть той.'); return; }
-    }
-  }
+  // v7.726: і при редагуванні (крім самого запису, що редагується)
+  var _dupMsg=_absDupMsg(getCRMCard(id), type, from, to, S._absEditMode?S._absEditMode.aid:null);
+  if(_dupMsg){ alert(_dupMsg); return; }
   var who=isHR()?'HR':(S.user&&S.user.role?S.user.role:'director');
   var now=new Date().toISOString();
 
@@ -5643,9 +5676,9 @@ async function saveAbsencePeriod(){
     if(!aRec){ alert('Запис не знайдено'); return; }
     // v6.36: хвороба — старий блок 4 тижні; відпустка — без блоку (split за лімітом 20 днів).
     if(type==='sick'){
-      var usedWeeksEdit=absArr.filter(function(a){ return a.id!==em.aid&&a.status!=='rejected'&&a.status!=='cancelled'&&a.type==='sick'; }).reduce(function(s,a){ return s+Math.min(4,Math.ceil((a.workDays||a.days||0)/5)); },0);
+      var usedWeeksEdit=_sickWeeksUsedInContractYear(getCRMCard(id), from, em.aid);   // v7.726 договірний рік
       var newWeeksEdit=Math.min(4,Math.ceil(wd/5));
-      if(usedWeeksEdit+newWeeksEdit>4){ alert('Перевищено ліміт 4 тижнів лікарняного. Додавання неможливе.'); return; }
+      if(usedWeeksEdit+newWeeksEdit>SICK_WEEKS_LIMIT){ alert('Перевищено ліміт '+SICK_WEEKS_LIMIT+' тижнів лікарняного за договірний рік (уже '+usedWeeksEdit+'). Зберегти неможливо.'); return; }
     }
     var bd=calcAbsMonthBreakdown(type,from,to,fee,c,em.aid);
     var totalPct=bd.reduce(function(s,mb){ return s+mb.pct; },0);
@@ -5679,9 +5712,9 @@ async function saveAbsencePeriod(){
   var abs=getCRMCard(id).absences||[];
   // v6.36: хвороба — старий блок 4 тижні; відпустка — без блоку (split за лімітом 20 днів).
   if(type==='sick'){
-    var usedWeeks=abs.filter(function(a){ return a.status!=='rejected'&&a.status!=='cancelled'&&a.type==='sick'; }).reduce(function(s,a){ return s+Math.min(4,Math.ceil((a.workDays||a.days||0)/5)); },0);
+    var usedWeeks=_sickWeeksUsedInContractYear(getCRMCard(id), from, null);   // v7.726 договірний рік, не весь час
     var newWeeks=Math.min(4,Math.ceil(wd/5));
-    if(usedWeeks+newWeeks>4){ alert('Перевищено ліміт 4 тижнів лікарняного. Додавання неможливе.'); return; }
+    if(usedWeeks+newWeeks>SICK_WEEKS_LIMIT){ alert('Перевищено ліміт '+SICK_WEEKS_LIMIT+' тижнів лікарняного за договірний рік (уже '+usedWeeks+'). Додавання неможливе.'); return; }
   }
   var bd=calcAbsMonthBreakdown(type,from,to,fee,c,null);
   var totalPct=bd.reduce(function(s,mb){ return s+mb.pct; },0);
@@ -9592,6 +9625,9 @@ function buildGroupsFromYearly(monthIdx){
     var rawTeacher=String(row['Вихователь']||'').trim();
     var fs=+(row[mName+'-Факт-навч']||0);
     var fe=+(row[mName+'-Факт-доп']||0);
+    // v7.726: вступний ОБРАНОГО місяця — у «Зібрано»; річна сума — лише для позначки «вступний сплачено»
+    var fvM=+(row[mName+'-Факт-вступ']||0), fvY=0;
+    for(var _mi=0;_mi<12;_mi++) fvY+=+(row[CFG.MONTHS_DISP[_mi]+'-Факт-вступ']||0);
     var bs=+(row[mName+'-Бюджет-навч']||0);
     var be=+(row[mName+'-Бюджет-доп']||0);
     var status=String(row[mName+'-Статус']||'unknown');
@@ -9608,7 +9644,7 @@ function buildGroupsFromYearly(monthIdx){
     }
     var id=resolveCardId(name,loc); // v7.55: матч на ID картки (Payment-join)
     var child={name:name,loc:loc,group:grp,teacher:rawTeacher,
-      factStudy:fs,factEntry:0,factExtra:fe,factTotal:fs+fe,
+      factStudy:fs,factEntry:fvY,factEntryMonth:fvM,factExtra:fe,factTotal:fs+fe+fvM,
       budgetStudy:bs,budgetExtra:be,budget:budget,status:status,debt:debt,id:id};
     grpMap[key].children.push(child);
     if(status==='debt'||status==='nopay'){

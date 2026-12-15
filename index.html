@@ -3323,7 +3323,28 @@ function _dashSchoolHasCard(name, loc){
     if(cn===n) ex++; else if(cn.indexOf(n+' ')===0||n.indexOf(cn+' ')===0) pr++; });
   return ex===1 || (ex===0 && pr===1);
 }
+// v7.726: джерело — «Оплати-Рік», поточний місяць (як екран «Борги та оплати»; перезбирається по локації після внесення оплати).
+//   Школа Кар'єрна — разом із Кар'єрною (один файл Payment). «Оплати» — запасний варіант, поки «Оплати-Рік» не завантажено.
+var DASH_DEBT_HOST={"Школа Кар'єрна":"Кар'єрна"};
 function _dashDebtsMonth(){
+  var Y=Array.isArray(S._dashYearly)&&S._dashYearly.length?S._dashYearly:null;
+  if(Y){
+    var mN=PAST_DEBT_MN[new Date().getMonth()], yl={};
+    Y.forEach(function(row){
+      if(String(row['Вибув']||'').trim()==='так') return;
+      var loc0=String(row['Локація']||'').trim(), name=String(row["Ім'я дитини"]||'').trim(); if(!loc0||!name) return;
+      if(_dashLocType(loc0)==='sch' && !_dashSchoolHasCard(name,loc0)) return;
+      var st=String(row[mN+'-Статус']||''); if(st!=='debt'&&st!=='nopay') return;
+      var loc=DASH_DEBT_HOST[loc0]||loc0;
+      var fs=+(row[mN+'-Факт-навч']||0), fe=+(row[mN+'-Факт-доп']||0), bs=+(row[mN+'-Бюджет-навч']||0), be=+(row[mN+'-Бюджет-доп']||0);
+      var base=bs+be, debt=st==='nopay'?base:(base>fs+fe?base-(fs+fe):0);
+      var L=yl[loc]||(yl[loc]={n:0,sum:0,kids:[]}); L.n++; L.sum+=debt;
+      L.kids.push({name:name, group:String(row['Група']||''), status:st, debt:debt, b:base, f:fs+fe});
+    });
+    Object.keys(yl).forEach(function(l){ yl[l].kids.sort(function(a,b){ return b.debt-a.debt; }); });
+    var _yu=''; for(var _i=0;_i<Y.length&&!_yu;_i++) _yu=String(Y[_i]['Оновлено']||'');
+    return {ok:true, locs:yl, month:mN, updated:_yu};
+  }
   var P=S._payMon; if(!P) return null; if(!P.ok) return {ok:false,error:P.error};
   var locs={}, month='';
   P.data.forEach(function(row){
@@ -3339,10 +3360,11 @@ function _dashDebtsMonth(){
   Object.keys(locs).forEach(function(l){ locs[l].kids.sort(function(a,b){ return b.debt-a.debt; }); });
   return {ok:true, locs:locs, month:month||P.month||'', updated:P.updated};
 }
-function _dashDebtFoot(){ var D=S._payMon, hm=(D&&D.updated)||'—';
-  return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px 12px;font-size:12px;color:var(--gray)">'+(S._debtBusy?'завантажую…':'«Оплати» оновлено <b>'+esc(hm)+'</b>')
+function _dashDebtFoot(){ var _yr=Array.isArray(S._dashYearly)&&S._dashYearly.length, D=_yr?_dashDebtsMonth():S._payMon, hm=(D&&D.updated)||'—';
+  return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px 12px;font-size:12px;color:var(--gray)">'+(S._debtBusy?'завантажую…':(_yr?'«Оплати-Рік» оновлено <b>':'«Оплати» оновлено <b>')+esc(hm)+'</b>')
     +'<button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation();dashDebtRefresh()"'+(S._debtBusy?' disabled':'')+'>🔄 оновити</button></div>'; }
-function dashDebtRefresh(){ if(S._debtBusy) return; S._debtBusy=true; _renderDashNow(); _ensurePayMonth(true).then(function(){ S._debtBusy=false; _renderDashNow(); }); }
+function dashDebtRefresh(){ if(S._debtBusy) return; S._debtBusy=true; _renderDashNow(); S._dashYearly=null;   // v7.726: перечитуємо «Оплати-Рік»
+  Promise.all([_ensurePayMonth(true),_ensureDashYearly()]).then(function(){ S._debtBusy=false; _renderDashNow(); }); }
 // Підпис «оновлено о HH:MM» і кнопка «оновити» під наповнюваністю й вільними місцями.
 function _dashLiveFoot(){
   var t=Math.min(S._payAt||Date.now(), S._crmAt||Date.now()), d=new Date(t), hm=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);

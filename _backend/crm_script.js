@@ -11792,7 +11792,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.725', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.726', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11811,7 +11811,7 @@ function doGet(e) {
     else if (action === 'getOpexAutoStatus')         result = getOpexAutoStatus(e.parameter || {});   // v7.671 перемикач автовнесення витрат (CFO id 1)
     else if (action === 'getRcPendingCount')         result = getRcPendingCount(e.parameter || {});   // v7.656 лічильник у меню   // v7.644 автовнесення надходжень (CFO)
     else if (action === 'getReconcileLog')           result = getReconcileLog({child:e.parameter.child||'', loc:e.parameter.loc||'', from:e.parameter.from||'', to:e.parameter.to||''}); // v7.94
-    else if (action === 'getClients')         result = _groupCanonRows(getClients(e.parameter || {}));   // v7.292 &mode=list без JSON здоровʼя/розвитку; v7.336 кеш + mode=roster
+    else if (action === 'getClients')         result = _clientsKyivDates(_groupCanonRows(getClients(e.parameter || {})));   // v7.292 &mode=list без JSON здоровʼя/розвитку; v7.336 кеш + mode=roster
     else if (action === 'diagClientsCompare') result = diagClientsCompare();                // v7.336 звірка roster/list/кеш
     else if (action === 'geoSearch')          result = geoSearch(e.parameter || {});     // v7.368 «🔍 Знайти» адресу
     else if (action === 'getClientMap')       result = getClientMap(e.parameter || {});  // v7.371 карта клієнтів
@@ -11841,7 +11841,7 @@ function doGet(e) {
     else if (action === 'invoiceAutoStatus')  result = invoiceAutoStatus(e.parameter || {}); // v7.411 автозвірка заявок: увімкнено? останній прогін
     else if (action === 'bankCoverage')       result = bankCoverage(e.parameter || {});    // v7.375 банк: покриття рахунок×дата
     else if (action === 'cashPreview')        result = cashAdd(Object.assign({}, e.parameter || {}, {dryRun:true}));   // v7.373 перевірка (лише читання)
-    else if (action === 'getClientCard')      result = _groupCanonRows(getClientCard(e.parameter || {})); // v7.292 повна картка за id
+    else if (action === 'getClientCard')      result = _clientsKyivDates(_groupCanonRows(getClientCard(e.parameter || {}))); // v7.292 повна картка за id
     else if (action === 'runAggregate')       result = aggregatePayments();
     else if (action === 'dryRunSchoolRoster') result = dryRunSchoolRoster(e.parameter || {});   // v7.252 ростер шкіл за картками; v7.267 &simulateMove=1
     else if (action === 'dryRunPayerIndex')   result = dryRunPayerIndex(e.parameter || {});   // v7.253 ростер звірки платежів (read-only)
@@ -12358,6 +12358,7 @@ function doPost(e) {
     // що змінює дані предметників (уроки/призначення/каталог/обʼєднання/норми/сіди).
     if (result && result.ok && _PRED_WRITE_ACTIONS[body.action]) _bumpPredVer();
     try { _notesMarkDirty(_notesDirtyKeys(body.action, body, result)); } catch(_nd){}   // v7.567 примітки — у чергу
+    if (result && result.ok && _PAY_YR_FLUSH_ACTIONS[body.action] && !result.dryRun){ try { result.yearly = _payYrFlush(3); } catch(_yf){} }   // v7.726
     return jsonOut(result);
   } catch(err) {
     try { _tgErr('route:' + ((typeof action !== 'undefined' && action) || (typeof body !== 'undefined' && body && body.action) || '?'), err); } catch(_le){}   // v7.294: збої маршрутів — у TG_Err
@@ -16659,6 +16660,48 @@ function _sameChildRow(data, rowVals){
   var mn = nn(data.momName);
   return !!(mn && mn === nn(rowVals[6]));
 }
+// v7.726: ПЕРЕВІРКА ВІДСУТНОСТЕЙ при збереженні картки (дзеркало форми clients.html saveAbsencePeriod):
+//   • дубль / перетин з іншою активною відміткою того ж типу (відпустка або лікарняний) — відмова;
+//   • лікарняний: сума тижнів (min(4, ceil(робочі дні/5)) кожного) за договірний рік, у якому він починається, ≤ 4 — інакше відмова;
+//   • відпустку понад ліміт не блокуємо (як у формі: тижні понад 4 = 0% знижки).
+//   Лише відмітки нові або змінені (тип/дати, або повернуті з «відхилено/скасовано») — старі записи не блокують збереження.
+var ABS_SICK_WEEKS_LIMIT = 4;
+function _absActive(a){ return a && a.from && a.to && a.status !== 'rejected' && a.status !== 'cancelled'; }
+function _absWorkDays(a){
+  var wd = Number(a.workDays || a.days) || 0; if (wd) return wd;
+  var f = _vacParseISO(String(a.from).slice(0, 10)), t = _vacParseISO(String(a.to).slice(0, 10)); if (!f || !t) return 0;
+  for (var d = new Date(f); d <= t; d.setDate(d.getDate() + 1)){ var w = d.getDay(); if (w && w !== 6) wd++; }
+  return wd;
+}
+function _absSickWeeks(a){ return Math.min(4, Math.ceil(_absWorkDays(a) / 5)); }
+function _absValidateNew(newAbs, oldJson, contractDate){
+  var old = []; try { old = JSON.parse(String(oldJson || '[]')) || []; } catch(_e){ old = []; }
+  var om = {}; (Array.isArray(old) ? old : []).forEach(function(a){ if (a && a.id) om[a.id] = a; });
+  var all = (newAbs || []).filter(_absActive), cISO = _vacContractISO(contractDate);
+  var d10 = function(v){ return String(v || '').slice(0, 10); };
+  for (var i = 0; i < all.length; i++){
+    var a = all[i], o = a.id ? om[a.id] : null;
+    var changed = !o || o.type !== a.type || d10(o.from) !== d10(a.from) || d10(o.to) !== d10(a.to) || !_absActive(o);
+    if (!changed) continue;
+    if (a.type !== 'vacation' && a.type !== 'sick') continue;
+    var af = d10(a.from), at = d10(a.to);
+    for (var j = 0; j < all.length; j++){
+      var b = all[j]; if (b === a || b.type !== a.type || (a.id && b.id === a.id)) continue;
+      var bf = d10(b.from), bt = d10(b.to);
+      if (bf === af && bt === at) return '⚠️ ' + (a.type === 'sick' ? 'Лікарняний' : 'Відпустка') + ' ' + af + '–' + at + ' вже внесена для цієї дитини — дубль не збережено.';
+      if (af <= bt && bf <= at) return '⚠️ Період ' + af + '–' + at + ' перетинається з наявним (' + bf + '–' + bt + ') — не збережено. Спершу видаліть/змініть той.';
+    }
+    if (a.type === 'sick'){
+      var cy = cISO ? _vacContractYear(cISO, af) : null;
+      var inYear = function(x){ var xf = d10(x.from); return cy ? (xf >= cy.from && xf <= cy.to) : xf.slice(0, 4) === af.slice(0, 4); };
+      var used = 0;
+      all.forEach(function(x){ if (x !== a && x.type === 'sick' && inYear(x)) used += _absSickWeeks(x); });
+      if (used + _absSickWeeks(a) > ABS_SICK_WEEKS_LIMIT)
+        return '⚠️ Перевищено ліміт ' + ABS_SICK_WEEKS_LIMIT + ' тижнів лікарняного за договірний рік' + (cy ? ' (' + cy.from + '–' + cy.to + ')' : '') + ': уже ' + used + ', новий ' + _absSickWeeks(a) + '. Не збережено.';
+    }
+  }
+  return '';
+}
 function saveClient(data) {
   if (!data || !data.id) return {ok:false, error:'Missing id'};
   // v7.481: автор правки — з токена (фронт його не передає), щоб «Історія_Груп» мала, хто створив картку
@@ -16684,6 +16727,7 @@ function saveClient(data) {
       return {ok:false, error:'no_loc', message:'Локація не вказана — картку не створено.'};
     }
   }
+  ['bday','contractDate','adaptDate','terminationDate'].forEach(function(k){ if (data[k]) data[k] = _kyivDateIn(data[k]); });   // v7.726 київська дата
   var row = [
     data.id, data.name||'', data.loc||'', data.group||'', data.teacher||'',
     data.bday||'', data.momName||'', data.momPhone||'', data.dadName||'', data.dadPhone||'',
@@ -16732,6 +16776,14 @@ function saveClient(data) {
         break;
       }
     }
+  }
+  // v7.726: ліміти відсутностей — ті самі, що у формі (дубль/перетин того ж типу; лікарняний ≤ 4 тижні за договірний рік).
+  //   Перевіряємо лише НОВІ або ЗМІНЕНІ відмітки — старі дублі (Протасенко, Саврасний) не блокують збереження картки.
+  if (Array.isArray(data.absences)){
+    var _oldAbs = '[]';
+    for (var _ar = 1; _ar < vals.length; _ar++) if (String(vals[_ar][0]) === String(data.id)){ _oldAbs = vals[_ar][16]; break; }
+    var _absErr = _absValidateNew(data.absences, _oldAbs, data.contractDate);
+    if (_absErr) return {ok:false, code:'ABS_LIMIT', error:_absErr};
   }
   // Primary: точний збіг id → оновлюємо той самий рядок (звичайне редагування).
   for (var r = 1; r < vals.length; r++) {
@@ -17126,7 +17178,7 @@ function _dsAtt(ym, loc){
   var r = getAttendance({parameter:p}); r.ym = ym; return r;
 }
 var DSNAP_FN = {
-  roster:    function(){ return _groupCanonRows(getClients({mode:'roster', format:'compact'})); },
+  roster:    function(){ return _clientsKyivDates(_groupCanonRows(getClients({mode:'roster', format:'compact'}))); },
   caps:      function(){ return getLocationCapacity(); },
   komp:      function(){ return getKomplektaciyaData({year:String(new Date().getFullYear()), tab:''}); },
   kompPrev:  function(){ return getKomplektaciyaData({year:String(new Date().getFullYear() - 1), tab:''}); },
@@ -17340,6 +17392,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
+  var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
   _trigFlush();   // v7.697: лічильники — одним записом (до _quotaWatch, щоб він бачив цей тік)
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
@@ -20303,6 +20356,36 @@ function _yearlyMergeLoc(vals, loc, newRows, width){
   var out = keep.slice(0, at - shift).concat(rows, keep.slice(at - shift)).map(pad);
   return {inPlace:false, data:out, before:before, after:after};
 }
+// v7.726: «Оплати-Рік» по локації — перезбір ПІСЛЯ КОЖНОГО внесення оплати (звірка, швидке внесення, готівка),
+//   щоб «Борги та оплати» показували те саме, що Payment. Запис позначає локацію (властивість PAY_YR_DIRTY);
+//   перезбір — одразу після дії в doPost (поза локом запису), залишок — на invoiceQueueTick. Підлокації хоста — разом.
+var PAY_YR_DIRTY = 'PAY_YR_DIRTY';
+function _payYrDirty(loc){
+  loc = trim(String(loc || '')); if (!loc) return;
+  try {
+    var sub = _subLocOf(loc), host = sub ? sub.host : loc, p = PropertiesService.getScriptProperties();
+    var a = String(p.getProperty(PAY_YR_DIRTY) || '').split('|').filter(String);
+    if (a.indexOf(host) === -1){ a.push(host); p.setProperty(PAY_YR_DIRTY, a.join('|')); }
+  } catch(_e){}
+}
+function _payYrFlush(maxN){
+  var out = [];
+  try {
+    var p = PropertiesService.getScriptProperties(), a = String(p.getProperty(PAY_YR_DIRTY) || '').split('|').filter(String);
+    if (!a.length) return out;
+    var done = {}, n = Math.max(1, Number(maxN) || 2);
+    a.slice(0, n).forEach(function(host){
+      var locs = [host].concat(_subLocsOfHost(host).map(function(x){ return x.loc; })), ok = true;
+      locs.forEach(function(l){ var r = null; try { r = refreshYearlyLoc(l, {force:true}); } catch(e){ r = {ok:false, error:String(e && e.message || e)}; }
+        out.push({loc:l, ok:!!(r && r.ok), error:r && r.error}); if (!(r && r.ok) && !/не знайдено|закрита/i.test(String(r && (r.error || r.skipped) || ''))) ok = false; });
+      if (ok) done[host] = 1;
+    });
+    var cur = String(p.getProperty(PAY_YR_DIRTY) || '').split('|').filter(function(x){ return x && !done[x]; });
+    if (cur.length) p.setProperty(PAY_YR_DIRTY, cur.join('|')); else p.deleteProperty(PAY_YR_DIRTY);
+  } catch(_e){}
+  return out;
+}
+var _PAY_YR_FLUSH_ACTIONS = {reconcileApply:1, rcPendApply:1};
 function refreshYearlyLoc(loc, opts){
   opts = opts || {}; loc = trim(loc || '');
   if (!loc) return {ok:false, error:'loc обовʼязковий'};
@@ -32906,6 +32989,7 @@ function _reconcileApplyCore(body, pre){
     }
     var _pg = 0; try { _pg = _prepayGuessAfterApply(loc, _prepayCand); } catch(_pge){}   // v7.414: лише «здогадка» → «Потребують уваги»
     if (pre && logAppend.length) logAppend.forEach(function(r){ pre.lv.push(r); });   // наступний рахунок того ж виклику бачить нові записи (дедуп)
+    if (written > 0){ try { if (typeof _payYrDirty === 'function') _payYrDirty(loc); } catch(_yd){} }   // v7.726: «Оплати-Рік» перезбирається після внесення
     return {ok:true, loc:loc, written:written, skipped:skipped, errors:errors, details:details, prepayGuesses:_pg};
   } catch(e){ return {ok:false, error: e.message || String(e)}; }
 }
@@ -50511,9 +50595,30 @@ var PROMO_SEED = [
 ];
 
 // ── дрібні помічники ──
+// v7.726: ДАТИ КАРТОК — КИЇВСЬКА календарна дата. Клітинка-дата таблиці (часовий пояс Київ) у JSON стає UTC-рядком
+//   «2026-11-30T22:00:00.000Z» = 01.12 за Києвом; обрізання до 10 символів давало день раніше. Тепер:
+//   getClients/getClientCard віддають 'yyyy-MM-dd' за Києвом, saveClient приймає такі рядки так само, _promoISO рахує за Києвом.
+var _ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+function _kyivDateCell(v){
+  var d = null;
+  if (v instanceof Date) d = v; else if (typeof v === 'string' && _ISO_TS_RE.test(v)) d = new Date(v);
+  if (!d || isNaN(d.getTime())) return v;
+  if (Utilities.formatDate(d, 'Europe/Kiev', 'HH:mm:ss') !== '00:00:00') return v;   // дата з часом — не чіпаємо
+  return Utilities.formatDate(d, 'Europe/Kiev', 'yyyy-MM-dd');
+}
+function _clientsKyivDates(res){
+  if (!res || !res.ok) return res;
+  if (Array.isArray(res.rows)) res.rows = res.rows.map(function(r){ return Array.isArray(r) ? r.map(_kyivDateCell) : r; });
+  var objs = Array.isArray(res.data) ? res.data : (res.card && typeof res.card === 'object' ? [res.card] : (res.data && typeof res.data === 'object' ? [res.data] : []));
+  objs.forEach(function(o){ if (o && typeof o === 'object') for (var k in o) if (o.hasOwnProperty(k)) o[k] = _kyivDateCell(o[k]); });
+  return res;
+}
+// Вхідна дата картки (saveClient): ISO з часом → київська 'yyyy-MM-dd'; Date → те саме; решта — як є.
+function _kyivDateIn(v){ if (v instanceof Date || (typeof v === 'string' && _ISO_TS_RE.test(v.trim()))){ var r = _promoISO(v); return r || v; } return v; }
 function _promoISO(v){
   if (v instanceof Date) return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, 'Europe/Kiev', 'yyyy-MM-dd');
   var s = String(v == null ? '' : v).trim(); if (!s) return '';
+  if (_ISO_TS_RE.test(s)){ var _d = new Date(s); if (!isNaN(_d.getTime())) return Utilities.formatDate(_d, 'Europe/Kiev', 'yyyy-MM-dd'); }   // v7.726: «…T22:00:00Z» = київська дата, не UTC
   var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
   if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
   m = /^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/.exec(s);

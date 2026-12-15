@@ -3331,6 +3331,57 @@ if (src.indexOf('function flushLog()') >= 0){
   check('Реєстр 2027 v7.725', 'діти реєстру у 2027 — звичайним шляхом', /_ymT >= PROMO_START_YM && !_y27/.test(fn('exportVacationDiscountToPayments')), true);
 }
 
+// ── v7.726: київські дати карток; ліміти відсутностей у бекенді; «Оплати-Рік» після внесення; дашборд боргів ──
+{
+  const KY = {formatDate: (d, tz, f) => { const p = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Kyiv', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false}).formatToParts(d);
+    const g = (t) => p.find((x) => x.type === t).value, h = g('hour') === '24' ? '00' : g('hour');
+    return f === 'HH:mm:ss' ? h + ':' + g('minute') + ':' + g('second') : g('year') + '-' + g('month') + '-' + g('day'); }};
+  const D = new Function('Utilities', [varLine('_ISO_TS_RE'), fn('_kyivDateCell'), fn('_clientsKyivDates'), fn('_kyivDateIn'), fn('_promoISO'), 'return {_kyivDateCell,_clientsKyivDates,_kyivDateIn,_promoISO};'].join('\n'))(KY);
+  check('Дати карток v7.726', '«…T22:00Z» = київська дата; дата з часом — як є; рядок дати — як є',
+    [D._kyivDateCell('2026-11-30T22:00:00.000Z'), D._kyivDateCell('2026-09-14T21:00:00.000Z'), D._kyivDateCell('2026-11-30T10:15:00.000Z'), D._kyivDateCell('2026-11-30'), D._kyivDateCell(new Date('2026-11-29T22:00:00.000Z')), D._promoISO('2026-11-30T22:00:00.000Z'), D._kyivDateIn('2026-11-30'), D._kyivDateIn('2026-11-29T22:00:00.000Z')],
+    ['2026-12-01', '2026-09-15', '2026-11-30T10:15:00.000Z', '2026-11-30', '2026-11-30', '2026-12-01', '2026-11-30', '2026-11-30']);
+  check('Дати карток v7.726', 'getClients (compact і обʼєкти) і getClientCard — київська дата',
+    [D._clientsKyivDates({ok:true, headers:['a','b'], rows:[['2026-11-30T22:00:00.000Z', 5]]}).rows[0], D._clientsKyivDates({ok:true, data:{x:'2026-10-04T21:00:00.000Z'}}).data.x, D._clientsKyivDates({ok:true, data:[{x:'2026-10-04T21:00:00.000Z'}]}).data[0].x],
+    [['2026-12-01', 5], '2026-10-05', '2026-10-05']);
+  check('Дати карток v7.726', 'маршрути getClients/getClientCard і saveClient — через київську дату',
+    [/_clientsKyivDates\(_groupCanonRows\(getClients\(e\.parameter/.test(src), /_clientsKyivDates\(_groupCanonRows\(getClientCard/.test(src), /\['bday','contractDate','adaptDate','terminationDate'\]\.forEach\(function\(k\)\{ if \(data\[k\]\) data\[k\] = _kyivDateIn/.test(fn('saveClient'))], [true, true, true]);
+
+  const A = new Function([varLine('ABS_SICK_WEEKS_LIMIT'), '\nfunction _pad2v(n){ return (n < 10 ? "0" : "") + n; }', fn('_vacParseISO'), fn('_vacISOof'), fn('_vacContractISO'), fn('_vacContractYear'), fn('_absActive'), fn('_absWorkDays'), fn('_absSickWeeks'), fn('_absValidateNew'), 'return {_absValidateNew};'].join('\n'))();
+  const old = [{id:'s1', type:'sick', from:'2025-10-06', to:'2025-10-24', workDays:15, status:'done'},
+               {id:'v1', type:'vacation', from:'2026-01-01', to:'2026-01-05', status:'done'}, {id:'v2', type:'vacation', from:'2026-01-01', to:'2026-01-05', status:'done'}];
+  const OJ = JSON.stringify(old), CD = '2025-09-15';
+  const ok1 = A._absValidateNew(old.concat([{id:'s2', type:'sick', from:'2026-10-05', to:'2026-10-16', workDays:10, status:'pending'}]), OJ, CD);   // наступний договірний рік
+  const er1 = A._absValidateNew(old.concat([{id:'s2', type:'sick', from:'2026-03-02', to:'2026-03-13', workDays:10, status:'pending'}]), OJ, CD);  // 3 + 2 > 4
+  const er2 = A._absValidateNew(old.concat([{id:'v3', type:'vacation', from:'2026-06-01', to:'2026-06-05', status:'pending'}, {id:'v4', type:'vacation', from:'2026-06-01', to:'2026-06-05', status:'pending'}]), OJ, CD);
+  const er3 = A._absValidateNew(old.concat([{id:'v3', type:'vacation', from:'2026-06-01', to:'2026-06-10', status:'pending'}, {id:'v4', type:'vacation', from:'2026-06-08', to:'2026-06-12', status:'pending'}]), OJ, CD);
+  const ok2 = A._absValidateNew(old, OJ, CD);   // старі дублі не блокують збереження
+  const ok3 = A._absValidateNew(old.concat([{id:'s2', type:'sick', from:'2026-03-02', to:'2026-03-13', workDays:10, status:'rejected'}]), OJ, CD);
+  const ok4 = A._absValidateNew([{id:'v5', type:'vacation', from:'2026-07-01', to:'2026-07-31', status:'pending'}, {id:'s5', type:'sick', from:'2026-07-06', to:'2026-07-10', workDays:5, status:'pending'}], '[]', CD);
+  check('Відсутності в бекенді v7.726', 'лікарняний ≤ 4 тижні за ДОГОВІРНИЙ рік; дубль/перетин того ж типу — відмова; старі дублі, відхилені й різні типи — не блокують',
+    [ok1, /ліміт 4 тижнів/.test(er1), /дубль/.test(er2), /перетинається/.test(er3), ok2, ok3, ok4], ['', true, true, true, '', '', '']);
+  check('Відсутності в бекенді v7.726', 'saveClient перевіряє перед записом', /_absValidateNew\(data\.absences, _oldAbs, data\.contractDate\);\s*\n\s*if \(_absErr\) return \{ok:false, code:'ABS_LIMIT'/.test(fn('saveClient')), true);
+
+  check('Оплати-Рік v7.726', 'звірка позначає локацію; перезбір після reconcileApply/rcPendApply і на invoiceQueueTick',
+    [/if \(written > 0\)\{ try \{ if \(typeof _payYrDirty === 'function'\) _payYrDirty\(loc\);/.test(fn('_reconcileApplyCore')), /_PAY_YR_FLUSH_ACTIONS\[body\.action\] && !result\.dryRun\)\{ try \{ result\.yearly = _payYrFlush\(3\)/.test(src), /_payYrFlush\(2\)/.test(fn('invoiceQueueTick')), /_subLocsOfHost\(host\)/.test(fn('_payYrFlush'))],
+    [true, true, true, true]);
+
+  const CH = path.join(__dirname, '..', '..', 'clients.html');
+  if (fs.existsSync(CH)){
+    const h = fs.readFileSync(CH, 'utf8');
+    const hf = (name) => { const i = h.indexOf('\nfunction ' + name + '('); if (i < 0) throw new Error('clients.html: ' + name); let d = 0; for (let k = h.indexOf('{', i); k < h.length; k++){ if (h[k] === '{') d++; else if (h[k] === '}' && --d === 0) return h.slice(i, k + 1); } };
+    const F = new Function(['var SICK_WEEKS_LIMIT=4;', hf('pd'), hf('getContractYear'), hf('_ymdLocal'), hf('_sickWeeksOf'), hf('_sickWeeksUsedInContractYear'), hf('_absDupMsg'), 'return {getContractYear,_sickWeeksUsedInContractYear,_absDupMsg};'].join('\n'))();
+    const c = {contractDate:'2025-09-15', absences:[{id:'s1', type:'sick', from:'2025-10-06', to:'2025-10-24', workDays:15, status:'done'}, {id:'s0', type:'sick', from:'2025-03-03', to:'2025-03-21', workDays:15, status:'done'}]};
+    check('Форма v7.726', 'договірний рік — без зсуву на день; лікарняний рахується за договірний рік; дубль і при редагуванні',
+      [JSON.stringify(F.getContractYear('2025-09-15', '2026-03-02')), F._sickWeeksUsedInContractYear(c, '2026-03-02', null), F._sickWeeksUsedInContractYear(c, '2026-10-05', null),
+       /перетинається/.test(F._absDupMsg({absences:[{id:'a', type:'vacation', from:'2026-01-01', to:'2026-01-10'}, {id:'b', type:'vacation', from:'2026-02-01', to:'2026-02-05'}]}, 'vacation', '2026-01-05', '2026-01-12', 'b')),
+       F._absDupMsg({absences:[{id:'a', type:'vacation', from:'2026-01-01', to:'2026-01-10'}]}, 'vacation', '2026-01-01', '2026-01-12', 'a')],
+      ['{"from":"2025-09-15","to":"2026-09-14"}', 3, 0, true, '']);
+    check('Дашборд боргів v7.726', 'Зібрано = навч + допи + вступний місяця; джерело — «Оплати-Рік»; Школа Кар\'єрна — з Кар\'єрною',
+      [/totalCollected\+=\(ch\.factStudy\|\|0\)\+\(ch\.factExtra\|\|0\)\+\(ch\.factEntryMonth\|\|0\)/.test(h), /factEntry:fvY,factEntryMonth:fvM,factExtra:fe,factTotal:fs\+fe\+fvM/.test(h), /var GSRC=_yrOk\?S\._debtGrp:S\.groups;/.test(h), /_DEBT_HOST=\{"Школа Кар'єрна":"Кар'єрна"\}/.test(h)],
+      [true, true, true, true]);
+  }
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
