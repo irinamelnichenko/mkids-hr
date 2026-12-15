@@ -11792,7 +11792,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.729', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.730', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12087,6 +12087,7 @@ function doPost(e) {
     else if (body.action === 'bankTokenSet')              result = bankTokenSet(body);          // v7.375 банк: токен (CFO; перевірка з Google)
     else if (body.action === 'bankBalancesRefresh')       result = bankBalancesRefresh(body);   // v7.712 «🔄 Оновити залишки» (CFO)
     else if (body.action === 'cfgReportWrite')            result = cfgReportWrite(body);        // v7.729 звіт у вкладку CONFIG з білого списку (CFO)
+    else if (body.action === 'ocrDriveFiles')             result = ocrDriveFiles(body);         // v7.730 OCR файлів Диска, тимчасові копії видаляються (CFO)
     else if (body.action === 'bankAccountMark')           result = bankAccountMark(body);       // v7.378 офісний рахунок
     else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 03:00 (v7.662)
     else if (body.action === 'invoiceAutoMatchRange')     result = invoiceAutoMatchRange(body); // v7.411 автозвірка заявок за період (CFO, dryRun за замовч.)
@@ -22993,7 +22994,7 @@ function diagContractsDrive(p){
 }
 // v7.729: POST {action:'cfgReportWrite', actorId, sheet, values} — записати звіт у вкладку CONFIG з білого списку (CFO).
 //   Перезаписує лише цю вкладку (очищає й пише values), інші вкладки й таблиці не чіпає.
-var CFG_REPORT_SHEETS = {'Договори_Диск':1};
+var CFG_REPORT_SHEETS = {'Договори_Диск':1, 'Договори_Задачі':1};
 function cfgReportWrite(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -23009,6 +23010,24 @@ function cfgReportWrite(body){
   sh.getRange(1, 1, v.length, w).setNumberFormat('@').setValues(v);
   sh.setFrozenRows(1);
   return {ok:true, sheet:name, rows:v.length, cols:w};
+}
+// v7.730: POST {action:'ocrDriveFiles', actorId, ids:[...], maxChars} — текст файлів Диска (фото/скани) через Drive OCR (CFO).
+//   Оригінали лише читаються; тимчасова копія як Google Doc створюється й видаляється одразу (_invTextFromDrive).
+//   Бюджет часу ~270 с: необроблені id — у left (повторити).
+function ocrDriveFiles(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var ids = (body.ids || []).map(String).filter(Boolean), maxC = Math.min(Number(body.maxChars) || 2500, 8000), t0 = Date.now(), out = [], left = [];
+  ids.forEach(function(id){
+    if (Date.now() - t0 > 270000){ left.push(id); return; }
+    try {
+      var f = DriveApp.getFileById(id), mt = f.getMimeType(), b = f.getBlob();
+      if (/heic|heif/i.test(mt) || /\.hei[cf]$/i.test(f.getName())){ out.push({id:id, ok:false, error:'HEIC — OCR не підтримує'}); return; }
+      var r = _invTextFromDrive(b, 'tmp_ocr_' + id);
+      out.push(r.ok ? {id:id, ok:true, text:String(r.text || '').slice(0, maxC), chars:r.chars} : {id:id, ok:false, error:String(r.error || '').slice(0, 200)});
+    } catch(e){ out.push({id:id, ok:false, error:String(e && e.message || e).slice(0, 200)}); }
+  });
+  return {ok:true, results:out, left:left, ms:Date.now() - t0};
 }
 function _finNameKey(n){
   return String(n || '').toLowerCase().replace(/^(копія|копия|copy of)\s+/i, '').replace(/\b20\d\d\b/g, '')
