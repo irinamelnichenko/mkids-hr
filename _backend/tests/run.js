@@ -3382,6 +3382,13 @@ if (src.indexOf('function flushLog()') >= 0){
   }
 }
 
+// ── v7.727: розірвання 1-го числа — місяць розірвання не нараховується ──
+{
+  const P = new Function(fn('_payTermFirstMonth') + '\nreturn _payTermFirstMonth;')();
+  check('Розірвання v7.727', '1-го числа — обнуляємо з місяця розірвання; інакше — з наступного', [P('2026-12-01'), P('2026-11-30'), P('2026-10-15')], [12, 12, 11]);
+  check('Розірвання v7.727', 'payTermination — через правило і без заморожених місяців', [/_payTermFirstMonth\(end\)/.test(fn('payTermination')), /_isMonthClosed\(y, m\)\) continue;/.test(fn('payTermination'))], [true, true]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);

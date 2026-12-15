@@ -11792,7 +11792,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.726', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.727', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -14297,6 +14297,10 @@ function payNewContract(body){
 // ── ДІЯ 2: розірвання ──
 // «Бюджет навч» усіх місяців ПІСЛЯ місяця розірвання = 0 (у файлі року розірвання і наступних), у всіх рядках дитини.
 // Місяць розірвання, «Факт» і рядки не чіпаємо.
+// v7.727 (CFO 15.12.2026): розірвання 1-го числа → і сам місяць розірвання не нараховується (бюджет = 0).
+//   Діє лише для НОВИХ розірвань (хук saveClient при зміні статусу/дати); старі картки не перераховуються.
+//   Закриті (заморожені) місяці не чіпаємо.
+function _payTermFirstMonth(end){ var em = Number(String(end).slice(5, 7)); return String(end).slice(8, 10) === '01' ? em : em + 1; }
 function payTermination(body){
   try {
     body = body || {};
@@ -14313,7 +14317,8 @@ function payTermination(body){
       if (!rows.length){ out.push({year:y, file:f.file, status:'рядка немає'}); return; }
       var cells = [];
       rows.forEach(function(r1){
-        for (var m = (y === ey ? em + 1 : 1); m <= 12; m++){
+        for (var m = (y === ey ? _payTermFirstMonth(end) : 1); m <= 12; m++){
+          try { if (typeof _isMonthClosed === 'function' && _isMonthClosed(y, m)) continue; } catch(_mc){}   // v7.727 заморожені місяці
           var col1 = 1 + (m - 1) * f.cpm + f.LO.budNavch + 1, v = Number(data[r1 - 1][col1 - 1]) || 0;
           if (v !== 0) cells.push({row:r1, month:m, col1:col1, before:v});
         }
