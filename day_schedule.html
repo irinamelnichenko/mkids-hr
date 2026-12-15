@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
+<script>/* v7.731: «Розклад дня» — прямий вхід для Legal заблоковано */(function(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'), r = String((s && s.user && s.user.role) || '').toLowerCase().trim(); if (r === 'legal') location.replace('clients.html'); } catch(_e){} })();</script>
 <meta charset="utf-8">
 <script src="locswitch.js?v=7.724"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
@@ -341,6 +342,7 @@ table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
       <div class="nav-item" id="navDaySched" onclick="window.location.href='day_schedule.html'">
         <span class="ni">🕘</span> Розклад дня
       </div>
+      <script>/* v7.731: «Розклад дня» — не для Legal */(function(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'), r = String((s && s.user && s.user.role) || '').toLowerCase().trim(); if (r === 'legal'){ var el = document.getElementById('navDaySched'); if (el) el.style.display = 'none'; } } catch(_e){} })();</script>
       <div class="nav-sec" data-section="hr">👤 HR</div>
       <div class="nav-item" data-permission="employees" data-parent="hr" data-perm-page="index"
            onclick="goPerm('employees')">
@@ -578,7 +580,8 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
     }, 800);
   }
   // ── v7.404: режим перегляду для власника ──
-  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && s.user.readOnly); } catch(_e){ return false; } }
+  function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
   var _roToastTs = 0;
   function _roToast(){
     if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
@@ -591,7 +594,7 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
     if (!_roUser() || document.getElementById('mkRoBadge')) return;
     try { var b = document.createElement('div'); b.id = 'mkRoBadge';
       b.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99998;background:#f3e8ff;color:#6d28d9;border:1px solid #d8b4fe;padding:3px 12px;border-radius:12px;font:12px/1.4 system-ui,sans-serif;font-weight:700;pointer-events:none';
-      b.textContent = 'Founder · лише перегляд';
+      b.textContent = (_roLegal() ? 'Legal' : 'Founder') + ' · лише перегляд';
       (document.body || document.documentElement).appendChild(b); } catch(_e){}
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _roBadge); else _roBadge();
@@ -605,7 +608,7 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
     if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
       var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
       var _ra = String((_rb && _rb.action) || '');
-      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true))){
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
         _roToast();
         return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
           {status: 200, headers: {'Content-Type': 'application/json'}}));
@@ -670,7 +673,7 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 var NETWORK_ROLES=['hr','cfo','ceo','cco','rnd_director','hr_trainer','legal','cmo'];
 // v7.326: верхні пункти «Ліди» / «Контроль заповнення» / «Звірка платежів» / «Звірка ЗП»
 // НЕ для цих мережевих ролей. Окремий список, бо NETWORK_ROLES ще й дає доступ до всіх локацій.
-var NAV_TOP_DENY = ['ceo','hr_trainer','rnd_director'];
+var NAV_TOP_DENY = ['ceo','hr_trainer','rnd_director','legal'];   // v7.731: +legal
 function canSeeTopNet(role){ var r = String(role || '').toLowerCase().trim();
   return NETWORK_ROLES.indexOf(r) !== -1 && NAV_TOP_DENY.indexOf(r) === -1; }
 
@@ -786,6 +789,7 @@ var PERMISSIONS = {
     'card-child-banner','card-child-contract',
     // v7.394: ✗ card-child-payments, ✗ card-child-history, ✗ finance — фінанси юристу не показуємо; v7.395: ✗ card-child-vacations (суми знижок)
     'card-child-notes',
+    'payments','finance','card-child-payments','card-child-history',   // v7.731: оплати й борги дітей — перегляд (CFO 15.12)
     'loccard'   // v7.392: Картка локації (ліцензії, оренда)
   ],
   hr: 'all',

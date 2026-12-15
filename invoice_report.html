@@ -206,7 +206,8 @@ tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);
     }, 800);
   }
   // ── v7.404: режим перегляду для власника ──
-  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && s.user.readOnly); } catch(_e){ return false; } }
+  function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
   var _roToastTs = 0;
   function _roToast(){
     if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
@@ -219,7 +220,7 @@ tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);
     if (!_roUser() || document.getElementById('mkRoBadge')) return;
     try { var b = document.createElement('div'); b.id = 'mkRoBadge';
       b.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99998;background:#f3e8ff;color:#6d28d9;border:1px solid #d8b4fe;padding:3px 12px;border-radius:12px;font:12px/1.4 system-ui,sans-serif;font-weight:700;pointer-events:none';
-      b.textContent = 'Founder · лише перегляд';
+      b.textContent = (_roLegal() ? 'Legal' : 'Founder') + ' · лише перегляд';
       (document.body || document.documentElement).appendChild(b); } catch(_e){}
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _roBadge); else _roBadge();
@@ -233,7 +234,7 @@ tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);
     if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
       var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
       var _ra = String((_rb && _rb.action) || '');
-      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true))){
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
         _roToast();
         return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
           {status: 200, headers: {'Content-Type': 'application/json'}}));

@@ -3401,6 +3401,15 @@ if (src.indexOf('function flushLog()') >= 0){
     /_reqFinOnly\(vals\[r\]\)/.test(fn('_getInvoiceRequisites')), /_reqFinOnly\(r\)/.test(fn('_recDayData')), /_reqFinOnly\(r\)/.test(fn('resolveIbanLocs'))], [true, true, true, true, true, true, true]);
 }
 
+// ── v7.731: роль Legal — лише перегляд, без ЗП і звірок ──
+{
+  const L = new Function([varLine('LEGAL_GET_DENY_RE'), varLine('LEGAL_EMP_FIELDS'), fn('_legalPostAllowed'), fn('_legalEmp'), 'return {_legalPostAllowed, _legalEmp, LEGAL_GET_DENY_RE};'].join('\n'))();
+  check('Legal v7.731', 'POST: лише читання, пароль і картка локації', [L._legalPostAllowed({action:'getClients'}), L._legalPostAllowed({action:'saveClient'}), L._legalPostAllowed({action:'updatePassword'}), L._legalPostAllowed({action:'saveLocationCard'}), L._legalPostAllowed({action:'getRcPending'}), L._legalPostAllowed({action:'setLocPaymentBudget'})], [true, false, true, true, false, false]);
+  check('Legal v7.731', 'GET заборонені: звірки, ЗП, контроль, розклад', ['getFillStatus','getRcPending','salaryReconcileRows','getSalaryData','getDaySchedule','getClients','getEmployees','getPaymentsYearly'].map(a => L.LEGAL_GET_DENY_RE.test(a)), [true,true,true,true,true,false,false,false]);
+  const e = L._legalEmp({last:'А', first:'Б', pos:'вихователь', loc:'Пуща', phone:'1', email:'x', rate:20000, workCond:'ФОП', calcModel:'місяць', ipn:'123', passport:'АА', card:'4444'});
+  check('Legal v7.731', 'співробітник — без ставки, ІПН, паспорта, картки', [e.rate, e.ipn, e.passport, e.card, e.workCond, e.calcModel, e.last, e.phone], [undefined, undefined, undefined, undefined, undefined, undefined, 'А', '1']);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);

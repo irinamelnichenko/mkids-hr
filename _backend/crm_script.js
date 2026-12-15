@@ -11627,6 +11627,22 @@ function _isFounderReq(body){
   try { return !!_getActor(id).founder; } catch(_e){ return false; }
 }
 
+// v7.731: роль Legal (юрист) — лише перегляд: пише лише свій пароль і картку локації; дані «Контроль заповнення»,
+//   «Звірка платежів», «Звірка ЗП», «Розклад дня» і ЗП не отримує; співробітники — лише ПІБ, посада, локація, контакти.
+var LEGAL_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: роль Legal не вносить змін'};
+var LEGAL_DENY = {ok:false, code:'PERM_DENIED', error:'Немає доступу для ролі Legal'};
+var LEGAL_GET_DENY_RE = /^(getFillStatus|getErrLog|getRc|getOpex|getCatPending|getAutoApplied|getInvoiceFileData|getEntryHistory|getDaySchedule|getSalary|getBank|bank|salary|cashPayout|resolveIbanLoc|reconcile|getFinDash|getDopAnalytics)/;
+var LEGAL_EMP_FIELDS = ['rowNum','dir','typ','loc','grp','last','first','phone','email','pos','stat','bday','bmon','bdate','wday','hired','fired','archived'];
+function _isLegalReq(p){
+  if (_CURRENT_AUTH) return _roleKey(_CURRENT_AUTH.role) === 'legal';
+  var id = p && (p.actorId || p.userId); if (!id) return false;
+  try { return _roleKey(_getActor(id).role) === 'legal'; } catch(_e){ return false; }
+}
+function _legalPostAllowed(body){
+  var a = String((body && body.action) || '');
+  return (/^get/i.test(a) && !LEGAL_GET_DENY_RE.test(a)) || a === 'authenticate' || a === 'updatePassword' || a === 'saveLocationCard';
+}
+function _legalEmp(e){ var o = {}; LEGAL_EMP_FIELDS.forEach(function(k){ if (k in e) o[k] = e[k]; }); return o; }
 function _cliInfo(){   // v7.492: лише ознаки, не значення
   try { var raw = PropertiesService.getScriptProperties().getProperty('CLI_TOKEN'), t = String(raw == null ? '' : raw);
     var keys = PropertiesService.getScriptProperties().getKeys().filter(function(k){ return /cli/i.test(k); });
@@ -11776,6 +11792,8 @@ function doGet(e) {
     if (_g) return jsonOut(_g);
     var _dir = _dirAuth(e.parameter || {});                                                  // v7.486 директор — своя локація (v7.516: свої)
     if (_dir){ var _dp = _dirPre(action, e.parameter || {}, _dir); if (_dp) return jsonOut(_dp); }
+    if (LEGAL_GET_DENY_RE.test(action) && _isLegalReq(e.parameter || {})) return jsonOut(LEGAL_DENY);   // v7.731
+    if (/^(run|sync|import|merge|purge|refresh|send|tgGet)/.test(action) && _isLegalReq(e.parameter || {})) return jsonOut(LEGAL_READONLY);   // v7.731
     if (action === 'getAttendance'){ var _nu = _nurseAuth(); if (_nu){                       // v7.511: медсестра — лише свої локації
       var _np = e.parameter || {}, _nl = trim(_np.loc || '');
       if (!_nl) _np.loc = _nu.locs[0];
@@ -11792,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.730', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.731', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12039,6 +12057,7 @@ function doPost(e) {
     _ERR_CTX = {req:1, loc:body.loc || (body.data && (body.data['Локація'] || body.data.loc)) || '', actorId:body.actorId || ''};   // v7.724 для журналу помилок
     if (_g) return jsonOut(_g);
     if (!_founderPostAllowed(body) && _isFounderReq(body)) return jsonOut(FOUNDER_READONLY);   // v7.404
+    if (!_legalPostAllowed(body) && _isLegalReq(body)) return jsonOut(LEGAL_READONLY);   // v7.731
     var _dirP = _dirAuth();                                                                   // v7.516: директор пише лише у свої локації
     if (_dirP && body.action !== 'authenticate'){ var _dpb = _dirPostBad(body, _dirP);
       if (_dpb.length) return jsonOut({ok:false, code:'FORBIDDEN_LOC', error:'Лише ваші локації: ' + _dirP.all.join(', ') + ' (не ' + _dpb[0] + ')'}); }
@@ -46016,6 +46035,7 @@ function getEmployees(actorId, locFilter){
       if (!filter && _own && _own.indexOf(emp.loc) < 0) continue;
       items.push(emp);
     }
+    if (_roleKey(actor && actor.role) === 'legal' || (_CURRENT_AUTH && _roleKey(_CURRENT_AUTH.role) === 'legal')) items = items.map(_legalEmp);   // v7.731
     return {ok:true, items:items, totalCount:items.length, scope: filter || 'all'};
   } catch(e){
     return {ok:false, error: e.message || String(e)};
