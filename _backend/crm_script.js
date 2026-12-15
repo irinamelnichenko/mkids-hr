@@ -3026,7 +3026,7 @@ function _invIbanLocs(){
   var d = sh.getDataRange().getValues();
   for(var r = 1; r < d.length; r++){
     var e = String(d[r][4] || '').replace(/\s+/g, '').toUpperCase(), l = String(d[r][0] || '').trim();
-    if(!e || !l) continue; out[e] = out[e] || []; if(out[e].indexOf(l) < 0) out[e].push(l);
+    if(!e || !l || _reqFinOnly(d[r])) continue; out[e] = out[e] || []; if(out[e].indexOf(l) < 0) out[e].push(l);
   }
   return out;
 }
@@ -4668,7 +4668,7 @@ function matchInvoicesToPayments(body){
       var _rq = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій');
       if(_rq) _rq.getDataRange().getValues().slice(1).forEach(function(rw){
         var ib = String(rw[4]||'').replace(/\s+/g,'').toUpperCase(), lc = trim(rw[0]);
-        if(ib && lc) (_payerLocs[ib] = _payerLocs[ib] || {})[lc] = 1;
+        if(ib && lc && !_reqFinOnly(rw)) (_payerLocs[ib] = _payerLocs[ib] || {})[lc] = 1;
       });
     } catch(_rqe){}
     // v7.534: уся логіка зіставлення — у чистій _invMatchCore (тести на реальних випадках).
@@ -7974,7 +7974,7 @@ function _recDayData(from, to){
   var cfg = SpreadsheetApp.openById(CONFIG_SHEET_ID), labels = {}, locsByIb = {};
   var typeByIb = {};
   try { var rq = cfg.getSheetByName('Реквізити_Локацій'); if (rq) rq.getDataRange().getValues().slice(1).forEach(function(r){
-    var ib = String(r[4] || '').replace(/\s+/g, '').toUpperCase(), lc = trim(r[0]); if (ib && lc){ (locsByIb[ib] = locsByIb[ib] || {})[lc] = 1;
+    var ib = String(r[4] || '').replace(/\s+/g, '').toUpperCase(), lc = trim(r[0]); if (ib && lc && !_reqFinOnly(r)){ (locsByIb[ib] = locsByIb[ib] || {})[lc] = 1;
       var tp = String(r[1] || '').toLowerCase(); typeByIb[ib] = tp.indexOf('додатков') >= 0 ? 'додаткові' : (tp ? 'навчання' : ''); } }); } catch(_r){}
   Object.keys(locsByIb).forEach(function(ib){ labels[ib] = Object.keys(locsByIb[ib]).join(' / ') + (typeByIb[ib] ? ' · ' + typeByIb[ib] : '') + ' (…' + ib.slice(-4) + ')'; });   // v7.543
   var f = _bankFetchCore(from, to), stmt = [];
@@ -11792,7 +11792,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.727', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.729', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11840,6 +11840,7 @@ function doGet(e) {
     else if (action === 'invoiceCfoReport')   result = invoiceCfoReport(e.parameter || {}); // v7.535 звіт CFO «оплачено, ще не розписано» (прев'ю; send=1 — надіслати)
     else if (action === 'invoiceAutoStatus')  result = invoiceAutoStatus(e.parameter || {}); // v7.411 автозвірка заявок: увімкнено? останній прогін
     else if (action === 'bankCoverage')       result = bankCoverage(e.parameter || {});    // v7.375 банк: покриття рахунок×дата
+    else if (action === 'diagContractsDrive') result = diagContractsDrive(e.parameter || {}); // v7.728 папка «ДОГОВОРА» на Диску — лише читання (CFO)
     else if (action === 'cashPreview')        result = cashAdd(Object.assign({}, e.parameter || {}, {dryRun:true}));   // v7.373 перевірка (лише читання)
     else if (action === 'getClientCard')      result = _clientsKyivDates(_groupCanonRows(getClientCard(e.parameter || {}))); // v7.292 повна картка за id
     else if (action === 'runAggregate')       result = aggregatePayments();
@@ -12085,6 +12086,7 @@ function doPost(e) {
     else if (body.action === 'cashCancel')                result = cashCancel(body);            // v7.373 скасування готівки
     else if (body.action === 'bankTokenSet')              result = bankTokenSet(body);          // v7.375 банк: токен (CFO; перевірка з Google)
     else if (body.action === 'bankBalancesRefresh')       result = bankBalancesRefresh(body);   // v7.712 «🔄 Оновити залишки» (CFO)
+    else if (body.action === 'cfgReportWrite')            result = cfgReportWrite(body);        // v7.729 звіт у вкладку CONFIG з білого списку (CFO)
     else if (body.action === 'bankAccountMark')           result = bankAccountMark(body);       // v7.378 офісний рахунок
     else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 03:00 (v7.662)
     else if (body.action === 'invoiceAutoMatchRange')     result = invoiceAutoMatchRange(body); // v7.411 автозвірка заявок за період (CFO, dryRun за замовч.)
@@ -22960,6 +22962,54 @@ function getOpexStatsData(p){
 // Зіставляє файли папки з файлами реєстрів 2026 (Payment-реєстр — перший лист CONFIG, OPEX, Salary) за назвою
 // (без «Копія»/«Copy of»/року) і показує по OPEX-листу копії: факти й бюджети по місяцях, формули, рядки 36–41
 // (січень і грудень), зовнішні посилання, чи відрізняється від файлу 2026. НІЧОГО НЕ ПИШЕ.
+// v7.728: GET ?action=diagContractsDrive&actorId=&loc= — дерево папки «ДОГОВОРА» (локація → Діючі/Закриті → папка дитини → файли).
+//   НІЧОГО НЕ ПИШЕ, не перейменовує й не переміщує. loc — назва папки локації (без неї — усі); бюджет часу ~300 с,
+//   недообійдені локації — у skipped (повторити з &loc=).
+var CONTRACTS_ROOT_FOLDER = '1JaoyBFVgf8TlY1tY7-su2lEiS2gOtU_i';
+function diagContractsDrive(p){
+  p = p || {};
+  if (!_bankCfo(p.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var t0 = Date.now(), onlyLoc = String(p.loc || '').trim(), root;
+  try { root = DriveApp.getFolderById(String(p.folder || CONTRACTS_ROOT_FOLDER)); } catch(e){ return {ok:false, error:'папку не відкрито: ' + String(e && e.message || e)}; }
+  var files = function(f){ var o = [], it = f.getFiles(); while (it.hasNext()){ var x = it.next(); o.push({n:x.getName(), id:x.getId(), m:x.getMimeType()}); } return o; };
+  var locs = [], skipped = [], lit = root.getFolders();
+  while (lit.hasNext()){
+    var lf = lit.next(), ln = lf.getName();
+    if (onlyLoc && ln !== onlyLoc) continue;
+    if (Date.now() - t0 > 300000){ skipped.push(ln); continue; }
+    var L = {loc:ln, id:lf.getId(), files:files(lf), subs:[]}, sit = lf.getFolders();
+    while (sit.hasNext()){
+      var sf = sit.next(), S = {name:sf.getName(), id:sf.getId(), files:files(sf), kids:[]}, kit = sf.getFolders();
+      while (kit.hasNext()){
+        var kf = kit.next(), K = {name:kf.getName(), id:kf.getId(), files:files(kf), sub:[]}, dit = kf.getFolders();
+        while (dit.hasNext()){ var df = dit.next(); K.sub.push({name:df.getName(), id:df.getId(), files:files(df)}); }
+        S.kids.push(K);
+      }
+      L.subs.push(S);
+    }
+    locs.push(L);
+  }
+  return {ok:true, root:root.getName(), locs:locs, skipped:skipped, ms:Date.now() - t0};
+}
+// v7.729: POST {action:'cfgReportWrite', actorId, sheet, values} — записати звіт у вкладку CONFIG з білого списку (CFO).
+//   Перезаписує лише цю вкладку (очищає й пише values), інші вкладки й таблиці не чіпає.
+var CFG_REPORT_SHEETS = {'Договори_Диск':1};
+function cfgReportWrite(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var name = String(body.sheet || ''), v = body.values;
+  if (!CFG_REPORT_SHEETS[name]) return {ok:false, error:'вкладка не в білому списку'};
+  if (!Array.isArray(v) || !v.length || !Array.isArray(v[0])) return {ok:false, error:'values — масив рядків'};
+  var w = v.reduce(function(m, r){ return Math.max(m, r.length); }, 0);
+  v = v.map(function(r){ var o = r.slice(); while (o.length < w) o.push(''); return o.map(function(x){ return x == null ? '' : x; }); });
+  var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  sh.clearContents();
+  if (sh.getMaxRows() < v.length) sh.insertRowsAfter(sh.getMaxRows(), v.length - sh.getMaxRows());
+  if (sh.getMaxColumns() < w) sh.insertColumnsAfter(sh.getMaxColumns(), w - sh.getMaxColumns());
+  sh.getRange(1, 1, v.length, w).setNumberFormat('@').setValues(v);
+  sh.setFrozenRows(1);
+  return {ok:true, sheet:name, rows:v.length, cols:w};
+}
 function _finNameKey(n){
   return String(n || '').toLowerCase().replace(/^(копія|копия|copy of)\s+/i, '').replace(/\b20\d\d\b/g, '')
     .replace(/[’ʼ`´']/g, "'").replace(/[^a-zа-яіїєґ0-9']+/g, ' ').trim()
@@ -23617,7 +23667,7 @@ function resolveIbanLocs(list){
   var set = {}; want.forEach(function(w){ set[w] = 1; });
   sh.getDataRange().getValues().slice(1).forEach(function(r){
     var ib = String(r[4] || '').replace(/\s+/g, '').toUpperCase();
-    if (ib && set[ib] && !map[ib]) map[ib] = trim(r[0]);
+    if (ib && set[ib] && !map[ib] && !_reqFinOnly(r)) map[ib] = trim(r[0]);
   });
   return {ok:true, map:map};
 }
@@ -23798,7 +23848,7 @@ function getBankBalances(p){
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, false);
   var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
   rows = rows.map(function(r){ return r.map(function(x, i){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', i === 5 ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy') : x; }); });
-  var t = _bankBalTree(rows, _rcLocAccounts(_rcReqValuesCached()));
+  var t = _bankBalTree(rows, _rcLocAccounts(_rcReqValuesAll()));   // v7.729: разом із «Лише фінанси»
   t.ok = true; t.empty = !rows.length; return t;
 }
 // POST {action:'bankBalancesRefresh'} — запитати банк зараз (CFO) і віддати свіже дерево
@@ -23844,7 +23894,10 @@ function bankStatus(params){
 function _pbTransactions(token, from, to){
   var out = [], follow = '', guard = 0;
   do {
-    var r = _pbGet(token, 'transactions?startDate=' + _pbDmy(from) + '&endDate=' + _pbDmy(to) + '&limit=100' + (follow ? '&followId=' + encodeURIComponent(follow) : ''));
+    var q = 'transactions?startDate=' + _pbDmy(from) + '&endDate=' + _pbDmy(to) + '&limit=100' + (follow ? '&followId=' + encodeURIComponent(follow) : '');
+    var r = _pbGet(token, q);
+    // v7.729: разова помилка банку (NO_ACCOUNTS / 5xx посеред сторінок, 15.12 «ЗО Мандаринка школа») — один повтор через 2 с
+    if (!r.ok && (/NO_ACCOUNTS/i.test(String(r.error || '')) || Number(r.code) >= 500)){ Utilities.sleep(2000); r = _pbGet(token, q); }
     if (!r.ok) return {ok:false, error:r.error, code:r.code};
     (r.json.transactions || []).forEach(function(t){ out.push(t); });
     follow = r.json.exist_next_page ? String(r.json.next_page_id || '') : '';
@@ -23927,7 +23980,7 @@ function bankFetch(params){
     var ibs = {};
     try { var _rq = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій');
       if (_rq) _rq.getDataRange().getValues().slice(1).forEach(function(rw){
-        if (trim(rw[0]) === loc){ var ib = String(rw[4] || '').replace(/\s+/g, '').toUpperCase(); if (ib) ibs[ib] = 1; } }); } catch(_e){}
+        if (trim(rw[0]) === loc && !_reqFinOnly(rw)){ var ib = String(rw[4] || '').replace(/\s+/g, '').toUpperCase(); if (ib) ibs[ib] = 1; } }); } catch(_e){}
     var all = _pbTokens(); tokFilter = {};
     Object.keys(all).forEach(function(k){ Object.keys(all[k].accounts || {}).forEach(function(a){
       if (ibs[String(a).replace(/\s+/g, '').toUpperCase()]) tokFilter[k] = 1; }); });
@@ -24047,9 +24100,14 @@ function _rcAutoSave(st){ PropertiesService.getScriptProperties().setProperty(RC
 // v7.704: «Реквізити_Локацій»: _rcReqValues — завжди аркуш (як і раніше); _rcReqValuesCached — лише для показу «Залишилось рознести»
 //   (кеш скрипта 6 год, кладе нічний прогрів і кожне свіже читання). Нові рахунки, додані вручну, видно в списку щонайпізніше за 6 год,
 //   а нічне завантаження / автовнесення / внесення читають аркуш напряму.
-var RC_REQ_CACHE_KEY = 'rc_req_vals1';
+var RC_REQ_CACHE_KEY = 'rc_req_vals2';
+// v7.729: рядок «Реквізити_Локацій» з Тип «Лише фінанси…» (рахунки ФОП директорів) — лише для залишків «Фінанси»:
+//   не йде в автовнесення, «Залишилось рознести», «❓ Стаття витрати», рахунки батькам, звірки, мережеві ЄДРПОУ.
+function _reqFinOnly(r){ return /лише\s*фінанс/i.test(String((r || [])[1] || '')); }
+function _reqDropFinOnly(v){ return (v || []).filter(function(r, i){ return i === 0 || !_reqFinOnly(r); }); }
+function _rcReqValuesAll(){ var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'); return sh ? sh.getDataRange().getValues() : []; }
 function _rcReqValues(){
-  var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'), v = sh ? sh.getDataRange().getValues() : [];
+  var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'), v = _reqDropFinOnly(sh ? sh.getDataRange().getValues() : []);
   try { var js = JSON.stringify(v.map(function(r){ return r.map(function(x){ return x instanceof Date ? '' : x; }); })); if (js.length < 95000) CacheService.getScriptCache().put(RC_REQ_CACHE_KEY, js, 21600); } catch(_p){}
   return v;
 }
@@ -32127,7 +32185,7 @@ function _resolveAccountByIban(iban){
   var data = sh.getDataRange().getValues(), out = null;
   for (var r = 1; r < data.length; r++){
     var e = String(data[r][4] || '').replace(/\s+/g, '').toUpperCase();   // E = IBAN
-    if (e && e === norm){
+    if (e && e === norm && !_reqFinOnly(data[r])){
       var typB = String(data[r][1] || '').trim().toLowerCase();           // B = Тип
       var type = (typB.indexOf('додатков') >= 0) ? 'extras' : 'studies';
       if (!out) out = { loc: trim(data[r][0]), type: type, typeLabel: trim(data[r][1]), orgName: trim(data[r][2]), types: {} };
@@ -40185,7 +40243,7 @@ function _getInvoiceRequisites(loc, type){
   if (!sh) return {ok:false, error:'Аркуш "Реквізити_Локацій" не знайдено в CONFIG_SHEET'};
   var vals = sh.getDataRange().getValues();
   for (var r = 0; r < vals.length; r++){
-    if (_normForMatch(vals[r][0]) !== _normForMatch(loc)) continue;
+    if (_normForMatch(vals[r][0]) !== _normForMatch(loc) || _reqFinOnly(vals[r])) continue;
     var _tv = String(vals[r][1] || '').trim().toLowerCase();
     var _isExtras = _tv.indexOf('гуртк') >= 0 || _tv.indexOf('додаткових занять') >= 0 || _tv === 'додаткові заняття';
     var _isStudies = !_isExtras && _tv.indexOf('навчання') >= 0;
@@ -40220,7 +40278,7 @@ function getLocRequisites(p){
   var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій');
   if (!sh) return {ok:false, error:'немає листа Реквізити_Локацій'};
   var v = sh.getDataRange().getDisplayValues(), f = trim(String(p.loc || '')), out = [];
-  for (var r = 1; r < v.length; r++){ if (!trim(v[r][0])) continue; if (f && _normForMatch(v[r][0]) !== _normForMatch(f)) continue;
+  for (var r = 1; r < v.length; r++){ if (!trim(v[r][0]) || _reqFinOnly(v[r])) continue; if (f && _normForMatch(v[r][0]) !== _normForMatch(f)) continue;
     out.push({row:r + 1, loc:v[r][0], type:v[r][1], name:v[r][2], edrpou:v[r][3], iban:v[r][4], bank:v[r][5], payLink:v[r][6], logo:v[r][7]}); }
   var used = {}; if (f){ ['studies','extras'].forEach(function(t){ var q = _getInvoiceRequisites(f, t); used[t] = q.ok ? q : {error:q.error}; }); }
   return {ok:true, header:v[0], rows:out, usedForInvoices:used};

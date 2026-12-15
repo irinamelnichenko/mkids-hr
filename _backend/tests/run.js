@@ -3389,6 +3389,18 @@ if (src.indexOf('function flushLog()') >= 0){
   check('Розірвання v7.727', 'payTermination — через правило і без заморожених місяців', [/_payTermFirstMonth\(end\)/.test(fn('payTermination')), /_isMonthClosed\(y, m\)\) continue;/.test(fn('payTermination'))], [true, true]);
 }
 
+// ── v7.729: рахунки ФОП директорів «Лише фінанси» — поза автовнесенням і списками ──
+{
+  const F = new Function([fn('_reqFinOnly'), fn('_reqDropFinOnly'), 'return {_reqFinOnly, _reqDropFinOnly};'].join('\n'))();
+  const v = [['Локація','Тип'], ['Осокорки','Оплата за навчання'], ['Осокорки','Лише фінанси (рахунок ФОП директора)'], ['Бігова','лише  Фінанси']];
+  check('ФОП директорів v7.729', 'рядки «Лише фінанси» відкидаються, заголовок і решта лишаються', [F._reqDropFinOnly(v).length, F._reqFinOnly(v[1]), F._reqFinOnly(v[2])], [2, false, true]);
+  check('ФОП директорів v7.729', 'усі читачі реквізитів відкидають «Лише фінанси», крім залишків', [
+    /_reqDropFinOnly\(sh \? sh\.getDataRange\(\)\.getValues\(\) : \[\]\)/.test(fn('_rcReqValues')),
+    /_rcLocAccounts\(_rcReqValuesAll\(\)\)/.test(fn('getBankBalances')),
+    /_reqFinOnly\(d\[r\]\)/.test(fn('_invIbanLocs')), /_reqFinOnly\(data\[r\]\)/.test(fn('_resolveAccountByIban')),
+    /_reqFinOnly\(vals\[r\]\)/.test(fn('_getInvoiceRequisites')), /_reqFinOnly\(r\)/.test(fn('_recDayData')), /_reqFinOnly\(r\)/.test(fn('resolveIbanLocs'))], [true, true, true, true, true, true, true]);
+}
+
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
