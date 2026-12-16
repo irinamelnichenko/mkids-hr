@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.733', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.734', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12132,6 +12132,7 @@ function doPost(e) {
     else if (body.action === 'setupDashSnapshotTrigger')  result = setupDashSnapshotTrigger(body);   // v7.503 тригер знімків дашборда (CFO)
     else if (body.action === 'savePromo')                 result = savePromo(body);             // v7.414 акція: офіс — створює; директор — пропозиція
     else if (body.action === 'decidePromo')               result = decidePromo(body);           // v7.414 підтвердити/відхилити пропозицію (офіс)
+    else if (body.action === 'pay27Compact')              result = pay27Compact(body);          // v7.734 порожні рядки в кінець групи (Payment року, CFO; dryRun за замовч.)
     else if (body.action === 'recalcDiscounts')           result = recalcDiscounts(body);       // v7.414 перерахунок реєстру за місяць (dryRun за замовч.)
     else if (body.action === 'syncDiscountsToPayment')    result = syncDiscountsToPayment(body);// v7.414 дзеркало + формула «Бюджет навч» (dryRun за замовч.)
     else if (body.action === 'addManualDiscount')         result = addManualDiscount(body);     // v7.414 ручний запис реєстру (офіс)
@@ -35422,6 +35423,101 @@ function getCardPayYear(params){
     });
     return {ok:true, ym:ym, note:'diff = Payment − картка; картка = сума договору (зі змінами) − знижки місяця', perLoc:perLoc, errors:errs,
       diffs:diffs, missing:missing, terminatedRows:termRows, rowsWithoutCard:noCard};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+}
+
+// v7.734 ПОРОЖНІ РЯДКИ ВНИЗ ГРУПИ (Payment року, CFO). Група = діапазон =SUM(Xa:Xb) у рядку заголовка (колонка «Бюджет навч» січня),
+//   a = заголовок+1. Порожній рядок: A порожня і всі клітинки B… порожні або 0. Переносимо ЦІЛИМ рядком (moveRows), лише всередині
+//   діапазону своєї групи, порядок дітей не змінюється. Контроль до/після: рядки заголовків (підсумки), рядки поза групами, набір рядків
+//   груп, решта аркушів файлу (дайджест показаних значень), кількість #REF!/#ERROR. Розбіжність → зворотні переміщення (відкат).
+// POST {action:'pay27Compact', loc, year:2027, dryRun:true|false, actorId}
+function pay27Compact(body){
+  body = body || {};
+  try {
+    if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+    var loc = trim(String(body.loc || '')), year = Number(body.year) || 2027, dryRun = body.dryRun !== false;
+    if (year === PAY_BASE_YEAR) return {ok:false, error:'Лише файли наступних років'};
+    var reg = _payRegFor(loc, year); if (!reg || !reg.sheetId) return {ok:false, error:'файлу Payment ' + year + ' для «' + loc + '» немає'};
+    var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName('Payment');
+    if (!sh) return {ok:false, error:'аркуша Payment немає'};
+    var cpm = reg.colsPerMonth || 5, LO = _paymentLayout(cpm), budCol1 = 1 + LO.budNavch + 1;
+    var lr = sh.getLastRow(), lc = sh.getLastColumn();
+    var Fm = sh.getRange(1, budCol1, lr, 1).getFormulas(), L = _colLetter(budCol1 - 1), blocks = [];
+    for (var r = 1; r <= lr; r++){
+      var m = /^=SUM\(\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)\)$/i.exec(String(Fm[r - 1][0] || '').replace(/\s+/g, ''));
+      if (!m || m[1].toUpperCase() !== L || m[3].toUpperCase() !== L || Number(m[2]) !== r + 1 || Number(m[4]) < r + 1) continue;
+      blocks.push({hdr:r, a:r + 1, b:Math.min(Number(m[4]), lr), title:trim(String(sh.getRange(r, 1).getDisplayValue() || ''))});
+    }
+    for (var i = 1; i < blocks.length; i++) if (blocks[i].hdr <= blocks[i - 1].b) return {ok:false, error:'групи перетинаються: ' + blocks[i - 1].title + ' / ' + blocks[i].title};
+    var factIdx = [LO.factNavch, LO.factVstup, LO.factDop].concat(LO.factHarch != null ? [LO.factHarch] : []);
+    var budIdx = [LO.budDop, LO.budNavch].concat(LO.budHarch != null ? [LO.budHarch] : []);
+    var snap = function(){
+      SpreadsheetApp.flush();
+      var V = sh.getRange(1, 1, lr, lc).getValues(), D = sh.getRange(1, 1, lr, lc).getDisplayValues(), inBlk = {}, errs = 0, rowsSet = [], outside = [], hdrs = [], tot = [];
+      blocks.forEach(function(b){ for (var q = b.a; q <= b.b; q++) inBlk[q] = 1; });
+      for (var q = 1; q <= lr; q++){
+        var line = D[q - 1].join('\u0001');
+        D[q - 1].forEach(function(x){ if (/^#(REF|ERROR|N\/A|VALUE|DIV|NAME|NUM)/.test(x)) errs++; });
+        if (inBlk[q]) rowsSet.push(line); else outside.push(q + ':' + line);
+      }
+      rowsSet.sort();
+      blocks.forEach(function(b){
+        var row = V[b.hdr - 1], g = {title:b.title, fact:[], budget:[]};
+        for (var mm = 0; mm < 12; mm++){
+          var s0 = 1 + mm * cpm, f = 0, bu = 0;
+          factIdx.forEach(function(k){ f += Number(row[s0 + k]) || 0; }); budIdx.forEach(function(k){ bu += Number(row[s0 + k]) || 0; });
+          g.fact.push(Math.round(f * 100) / 100); g.budget.push(Math.round(bu * 100) / 100);
+        }
+        hdrs.push(g);
+      });
+      for (var mm2 = 0; mm2 < 12; mm2++){ var tf = 0, tb = 0; hdrs.forEach(function(g){ tf += g.fact[mm2]; tb += g.budget[mm2]; }); tot.push({fact:Math.round(tf * 100) / 100, budget:Math.round(tb * 100) / 100}); }
+      var others = {};
+      ss.getSheets().forEach(function(x){
+        if (x.getSheetId() === sh.getSheetId()) return;
+        var n = x.getLastRow(), c = x.getLastColumn(); if (!n || !c) { others[x.getName()] = ''; return; }
+        var dv = x.getRange(1, 1, n, c).getDisplayValues();
+        dv.forEach(function(rw){ rw.forEach(function(v){ if (/^#(REF|ERROR|N\/A|VALUE|DIV|NAME|NUM)/.test(v)) errs++; }); });
+        others[x.getName()] = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(dv), Utilities.Charset.UTF_8));
+      });
+      return {rows:JSON.stringify(rowsSet), outside:JSON.stringify(outside), hdrs:hdrs, tot:tot, others:others, errs:errs, V:V};
+    };
+    var S0 = snap(), V0 = S0.V;
+    var isEmpty = function(q){
+      var rw = V0[q - 1]; if (trim(String(rw[0] || ''))) return false;
+      for (var c = 1; c < rw.length; c++){ var x = rw[c]; if (x !== '' && x !== null && Number(x) !== 0) return false; }
+      return true;
+    };
+    var plan = [], moves = [];
+    blocks.forEach(function(b){
+      var kinds = []; for (var q = b.a; q <= b.b; q++) kinds.push(isEmpty(q) ? 0 : 1);
+      var cnt = 0;
+      while (true){
+        var last = kinds.lastIndexOf(1); if (last < 0) break;
+        var e = kinds.indexOf(0); if (e < 0 || e > last) break;
+        moves.push({from:b.a + e, dest:b.a + last + 1, group:b.title});
+        kinds.splice(e, 1); kinds.splice(last, 0, 0); cnt++;
+      }
+      plan.push({group:b.title || ('(без назви, рядок ' + b.hdr + ')'), rows:b.a + '–' + b.b, moved:cnt});
+    });
+    var res = {ok:true, loc:loc, year:year, file:ss.getName(), dryRun:dryRun, groups:plan, moves:moves.length,
+      before:{groups:S0.hdrs, total:S0.tot, errors:S0.errs}};
+    if (dryRun || !moves.length) return res;
+    moves.forEach(function(mv){ sh.moveRows(sh.getRange(mv.from + ':' + mv.from), mv.dest); });
+    var S1 = snap(), bad = [];
+    if (S1.rows !== S0.rows) bad.push('набір рядків груп змінився');
+    if (S1.outside !== S0.outside) bad.push('рядки поза групами (заголовки, підсумки, службові) змінились');
+    if (JSON.stringify(S1.hdrs) !== JSON.stringify(S0.hdrs)) bad.push('підсумки груп змінились');
+    Object.keys(S0.others).forEach(function(n){ if (S0.others[n] !== S1.others[n]) bad.push('аркуш «' + n + '» змінився'); });
+    if (S1.errs > S0.errs) bad.push('помилок формул більше: ' + S0.errs + ' → ' + S1.errs);
+    res.after = {groups:S1.hdrs, total:S1.tot, errors:S1.errs}; res.problems = bad;
+    if (bad.length){
+      for (var k = moves.length - 1; k >= 0; k--){ var mv = moves[k]; sh.moveRows(sh.getRange((mv.dest - 1) + ':' + (mv.dest - 1)), mv.from); }
+      var S2 = snap();
+      res.rolledBack = true; res.restored = (S2.rows === S0.rows && S2.outside === S0.outside && JSON.stringify(S2.hdrs) === JSON.stringify(S0.hdrs) && S2.errs === S0.errs);
+      res.ok = false; res.error = 'контроль не пройшов — переміщення відкочено';
+    }
+    try { _moneyJournalLog([{by:body.actorId, route:'pay27Compact', loc:loc, name:'(порожні рядки)', year:year, month:'', col:'рядки', before:'', after:moves.length + ' переміщено' + (bad.length ? ', відкочено' : ''), reason:'порожні рядки в кінець групи'}]); } catch(_l){}
+    return res;
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
 
