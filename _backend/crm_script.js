@@ -1214,6 +1214,10 @@ var HR_TAB_NAME       = '2025-2026';
 //   W(23)=Оцінка (JSON), X(24)=Дата виходу з декрету.
 //   Append-only: існуючі колонки не зсуваються.
 var HR_COLS           = 26;   // v7.26: +Y='ІПН' +Z='Картка' (авто-заповнення з відомості ЗП)
+// v7.743: AB — «Зміни ставки (JSON)» [{date:'2027-01-01', rate, oldRate?, note, source, by, createdAt}]. AA = UID (HR_UID_COL), не плутати.
+//   Поле «Ставка» (T) не перезаписується: ставка на місяць = останній запис з датою ≤ 1-го числа місяця, інакше T.
+var HR_RATE_HIST_COL  = 28;
+var HR_READ_W         = 28;   // ширина читання HR: A..AB (UID в AA + історія ставок в AB)
 var HR_AUDIT_SHEET    = 'HR_Audit';
 var HR_AUDIT_HEADER   = ['ts','actorId','actorName','action','rowNum','before_json','after_json'];
 
@@ -6257,7 +6261,7 @@ function _hrCardIssues(items, loc){
     if (fired){ out.fired.push({name:nm, pos:pos, fired:fired}); return; }   // і в архіві: статус треба виправити
     if (x.archived) return;
     if (/^(19[9]\d|20[0-3]\d)$/.test(rate)){ out.year.push({name:nm, pos:pos, value:rate}); return; }
-    if (!rate && !/викладач додатк/i.test(String(x.typ || ''))) out.empty.push({name:nm, pos:pos});
+    if (!rate && !(x.rateHist && x.rateHist.length) && !/викладач додатк/i.test(String(x.typ || ''))) out.empty.push({name:nm, pos:pos});   // v7.743: історія ставок теж рахується
   });
   return out;
 }
@@ -11812,7 +11816,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.742', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.743', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23081,7 +23085,7 @@ function diagContractsDrive(p){
 }
 // v7.729: POST {action:'cfgReportWrite', actorId, sheet, values} — записати звіт у вкладку CONFIG з білого списку (CFO).
 //   Перезаписує лише цю вкладку (очищає й пише values), інші вкладки й таблиці не чіпає.
-var CFG_REPORT_SHEETS = {'Договори_Диск':1, 'Договори_Задачі':1, 'Договори_Viber':1, 'Ціни_січень_2027':1};
+var CFG_REPORT_SHEETS = {'Договори_Диск':1, 'Договори_Задачі':1, 'Договори_Viber':1, 'Ціни_січень_2027':1, 'Salary_січень_2027':1};   // v7.743
 function cfgReportWrite(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -28695,7 +28699,7 @@ function _dsOwnGroups(actor, loc, groups, hrItems, codes){
 }
 function _dsHrItems(){
   var sh = _getHrSheet(), n = sh.getLastRow() - 1; if (n < 1) return [];
-  return sh.getRange(2, 1, n, HR_COLS).getValues().map(function(r, i){ return _parseEmpRow(r, i + 2); }).filter(function(e){ return e.last || e.first; });
+  return sh.getRange(2, 1, n, Math.min(HR_READ_W, sh.getMaxColumns())).getValues().map(function(r, i){ return _parseEmpRow(r, i + 2); }).filter(function(e){ return e.last || e.first; });
 }
 // Вік дітей груп локації з карток (активні) → {група: [роки]}
 function _dsKidAges(loc){
@@ -33195,7 +33199,7 @@ function _loadHrReconIndex(locFilter){
   if (last < 2) return {byIpn:byIpn, byName:byName, bySurname:bySurname, all:all, allIncl:allIncl};
   var wantLoc = String(locFilter || '').trim();
   // v7.271: читаємо до колонки UID (AA) включно — ключ прив'язки будується з нього.
-  var data = sh.getRange(2, 1, last - 1, Math.max(HR_COLS, HR_UID_COL)).getValues();
+  var data = sh.getRange(2, 1, last - 1, Math.min(Math.max(HR_COLS, HR_UID_COL, HR_READ_W), sh.getMaxColumns())).getValues();   // v7.743: + AB
   for (var i = 0; i < data.length; i++){
     var e = _parseEmpRow(data[i], i + 2);
     if (!e.last && !e.first) continue;
@@ -33455,6 +33459,7 @@ function salaryReconcilePreview(body){
     });
 
     var _sy = Number(body.year) || _kyivYear();   // v7.690: Salary року розрахунку
+    var _sm = Number(body.month) || Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M'));   // v7.743: місяць звірки
     var salIdx = _loadSalaryRowIndex([loc], _sy);
     var reconMap = _loadSalaryReconMap();               // Етап3: збережені прив'язки emp→рядок
 
@@ -33471,7 +33476,8 @@ function salaryReconcilePreview(body){
         return out;
       }
       if (!emp){ out.status = (p.via === 'ambiguous') ? 'ambiguous' : 'not-found'; return out; }
-      out.emp = {last: emp.last, first: emp.first, pos: emp.pos, loc: emp.loc, rowNum: emp.rowNum, key: emp.key};
+      out.emp = {last: emp.last, first: emp.first, pos: emp.pos, loc: emp.loc, rowNum: emp.rowNum, key: emp.key,
+                 rate: _empRateAt(emp, _sy, _sm)};   // v7.743: ставка на місяць звірки (історія AB)
       out.ipnInCard   = !!emp.ipn;
       out.ipnWillAdd  = !emp.ipn && !!p.ipn;
       // v7.70: similar-мітку + score виставляємо ОДРАЗУ (вище раннього виходу no-salary-row),
@@ -41124,7 +41130,7 @@ function _salAuditRows(rows, cards, log, year, nowKey){
 }
 function _salHrCards(loc){
   var sh = _getHrSheet(), lr = sh.getLastRow(); if (lr < 2) return [];
-  var W = Math.max(HR_COLS, HR_UID_COL), v = sh.getRange(2, 1, lr - 1, W).getValues(), out = [], L = _nameFold(loc);
+  var W = Math.min(Math.max(HR_COLS, HR_UID_COL, HR_READ_W), sh.getMaxColumns()), v = sh.getRange(2, 1, lr - 1, W).getValues(), out = [], L = _nameFold(loc);
   var sub = _subLocOf(loc), host = sub ? _nameFold(sub.host) : '';
   for (var i = 0; i < v.length; i++){
     var c = _parseEmpRow(v[i], i + 2); if (!c.last) continue;
@@ -41240,12 +41246,13 @@ function _salaryEnsureEmpRow(emp, opts){
   for (var r2 = gh + 1; r2 < next; r2++){ if (!row && emptyRow(r2)) row = r2; if (String(D[r2 - 1][0] || '').trim()) lastUsed = r2; }
   if (row) mode = 'empty-row';
   else { row = Math.min(lastUsed + 1, b); mode = 'insert'; }
-  var res = {ok:true, loc:loc, year:Y, budgetMonth:B, row:row, mode:mode, label:label, rate:Number(emp.rate) || 0, file:ent.entry.sheetId, dryRun:opts.dryRun === true};
+  var rateB = _empRateAt(emp, Y, B);   // v7.743: ставка на місяць бюджету (історія AB, інакше «Ставка»)
+  var res = {ok:true, loc:loc, year:Y, budgetMonth:B, row:row, mode:mode, label:label, rate:rateB, file:ent.entry.sheetId, dryRun:opts.dryRun === true};
   if (opts.dryRun === true) return res;
   if (mode === 'insert'){ sh.insertRowsBefore(row, 1); }
   sh.getRange(row, 1).setValue(label);
-  if (mode === 'insert') _salNewRowCells(row, B, emp.rate).forEach(function(c){ var rg = sh.getRange(row, c.col); if (c.f) rg.setFormula(c.f); else rg.setValue(c.v); });
-  else sh.getRange(row, (B - 1) * 3 + 3).setValue(Number(emp.rate) || 0);   // вільний рядок: ланцюжок формул уже є і порожній (з нуля)
+  if (mode === 'insert') _salNewRowCells(row, B, rateB).forEach(function(c){ var rg = sh.getRange(row, c.col); if (c.f) rg.setFormula(c.f); else rg.setValue(c.v); });
+  else sh.getRange(row, (B - 1) * 3 + 3).setValue(rateB);   // вільний рядок: ланцюжок формул уже є і порожній (з нуля)
   try {
     var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), rs = ss.getSheetByName(SALARY_EMP_ROWS_SHEET);
     if (!rs){ rs = ss.insertSheet(SALARY_EMP_ROWS_SHEET); rs.getRange(1, 1, 1, 9).setValues([['Коли', 'Локація', 'Рік', 'Рядок', 'Назва', 'HR рядок', 'HR UID', 'Початок', 'Бюджет']]); rs.setFrozenRows(1); }
@@ -41282,7 +41289,7 @@ function salaryAddEmpRow(body){
   body = body || {};
   if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var r = Number(body.empRow) || 0; if (r < 2) return {ok:false, error:'empRow'};
-  var sh = _getHrSheet(), W = Math.max(HR_COLS, HR_UID_COL), v = sh.getRange(r, 1, 1, W).getValues()[0];
+  var sh = _getHrSheet(), W = Math.min(Math.max(HR_COLS, HR_UID_COL, HR_READ_W), sh.getMaxColumns()), v = sh.getRange(r, 1, 1, W).getValues()[0];
   var emp = _parseEmpRow(v, r); emp.uid = String(v[HR_UID_COL - 1] || '').trim();
   return _salaryEnsureEmpRow(emp, {dryRun:body.dryRun !== false, group:body.group, year:body.year, month:body.month});
 }
@@ -46214,6 +46221,34 @@ function _empIsArchived(firedStr){
   var todayIso = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
   return iso <= todayIso;
 }
+// ═══ v7.743: ставка на дату (HR AB «Зміни ставки (JSON)») ═══════════════════════════════════════════════════════════════
+function _empRateHistParse(v){
+  var t = String(v == null ? '' : v).trim(); if (!t) return [];
+  var a; try { a = JSON.parse(t); } catch(e){ return []; }
+  if (!Array.isArray(a)) a = [a];
+  return a.filter(function(x){ return x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date || '')) && Number(x.rate) > 0; })
+    .map(function(x){ var o = {date:String(x.date), rate:Number(x.rate)}; if (x.oldRate != null && x.oldRate !== '') o.oldRate = Number(x.oldRate) || 0; if (x.note) o.note = String(x.note); if (x.source) o.source = String(x.source); return o; })
+    .sort(function(p, q){ return p.date < q.date ? -1 : p.date > q.date ? 1 : 0; });
+}
+// Поле «Ставка» як число; рік (2016, 2025…) чи текст — 0
+function _empBaseRate(e){
+  var s = String(e && e.rate != null ? e.rate : '').replace(/\s/g, '').replace(',', '.');
+  if (!s || /^(19[9]\d|20[0-3]\d)$/.test(s)) return 0;
+  var n = Number(s); return isFinite(n) && n > 0 ? n : 0;
+}
+// Ставка, що діє на дату iso (yyyy-mm-dd): останній запис історії з датою ≤ iso, інакше поле «Ставка»
+function _empRateAtIso(e, iso){
+  var r = _empBaseRate(e), h = (e && e.rateHist) || [];
+  for (var i = 0; i < h.length; i++) if (h[i].date <= iso) r = Number(h[i].rate) || r;
+  return r;
+}
+// Ставка на місяць розрахунку (діє на 1-ше число; зміна з середини місяця — з наступного)
+function _empRateAt(e, y, m){ return _empRateAtIso(e, Number(y) + '-' + ('0' + Number(m)).slice(-2) + '-01'); }
+function _empRateNext(e, iso){
+  var h = (e && e.rateHist) || [];
+  for (var i = 0; i < h.length; i++) if (h[i].date > iso) return {date:h[i].date, rate:h[i].rate};
+  return null;
+}
 function _parseEmpRow(row, rowNum){
   function s(v){ return String(v == null ? '' : v).trim(); }
   var fired = _fmtDateDmy(row[14]);
@@ -46245,6 +46280,7 @@ function _parseEmpRow(row, rowNum){
     matReturn: _fmtDateDmy(row[23]),  // X — Дата виходу з декрету v6.59
     ipn:       s(row[24]),   // Y — ІПН/РНОКПП (авто зі звірки ЗП) v7.26
     card:      s(row[25]),   // Z — Картка/IBAN (авто зі звірки ЗП) v7.26
+    rateHist:  _empRateHistParse(row.length >= HR_RATE_HIST_COL ? row[HR_RATE_HIST_COL - 1] : ''),   // AB v7.743
     archived: _empIsArchived(fired)
   };
 }
@@ -46336,8 +46372,9 @@ function getEmployees(actorId, locFilter){
     var lastRow = sh.getLastRow();
     if (lastRow < 2) return {ok:true, items:[], totalCount:0, scope: filter || 'all'};
 
-    var data  = sh.getRange(2, 1, lastRow - 1, HR_COLS).getValues();
+    var data  = sh.getRange(2, 1, lastRow - 1, Math.min(HR_READ_W, sh.getMaxColumns())).getValues();   // v7.743: + AB (історія ставок)
     var items = [];
+    var _todayIso = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
     for (var i = 0; i < data.length; i++){
       var row = data[i];
       var hasAny = false;
@@ -46349,6 +46386,8 @@ function getEmployees(actorId, locFilter){
       if (!emp.last && !emp.first) continue;
       if (filter && emp.loc !== filter) continue;
       if (!filter && _own && _own.indexOf(emp.loc) < 0) continue;
+      emp.rateEff = _empRateAtIso(emp, _todayIso);   // v7.743: ставка, що діє сьогодні
+      emp.rateNext = _empRateNext(emp, _todayIso);   // найближча майбутня зміна або null
       items.push(emp);
     }
     if (_roleKey(actor && actor.role) === 'legal' || (_CURRENT_AUTH && _roleKey(_CURRENT_AUTH.role) === 'legal')) items = items.map(_legalEmp);   // v7.731
@@ -54129,7 +54168,7 @@ function _notesSalary(loc, year, months, dryRun, opt){
   var o = _salaryOpenSheetY(loc, year); if (!o.ok) return {ok:false, error:o.error};   // v7.690: файл року
   var sheet = o.sheet, data = sheet.getDataRange().getValues();
   var hr = []; try { hr = _loadHrReconIndex(loc).all || []; } catch(_h){}
-  var rate = {}; hr.forEach(function(e){ var k = _nameFoldTight(e.last + ' ' + e.first); if (e.rate) rate[k] = {rate:e.rate, model:e.calcModel || '', cond:e.workCond || ''}; });
+  var rate = {}; hr.forEach(function(e){ var k = _nameFoldTight(e.last + ' ' + e.first); if (e.rate || (e.rateHist && e.rateHist.length)) rate[k] = {rate:e.rate, emp:e, model:e.calcModel || '', cond:e.workCond || ''}; });
   var paid = {};   // рядок|місяць → [line]
   function push(k, l){ (paid[k] = paid[k] || []).push(l); }
   // v7.580: блоки під-локацій в аркуші хоста (Школа Кар'єрна — в аркуші Кар'єрної)
@@ -54180,7 +54219,7 @@ function _notesSalary(loc, year, months, dryRun, opt){
       nf[row1] = _noteCompose(nm + ', виплачено, ' + mon, pl, fact);
       xf[row1] = pl.map(function(l){ return {val:l.amount}; });   // v7.578 кожна виплата окремо
       var bl = [], jn = _journalNormName(nm);
-      if (rate[nk]) bl.push({text:'ставка за карткою: ' + rate[nk].rate + (rate[nk].model ? ' (' + rate[nk].model + ')' : '') + (rate[nk].cond ? ' · ' + rate[nk].cond : ''), amount:0, noSum:true});
+      if (rate[nk]) bl.push({text:'ставка за карткою: ' + (_empRateAt(rate[nk].emp, year || PAY_BASE_YEAR, m) || rate[nk].rate) + (rate[nk].model ? ' (' + rate[nk].model + ')' : '') + (rate[nk].cond ? ' · ' + rate[nk].cond : ''), amount:0, noSum:true});
       if (sj[jn] && sj[jn].sum){
         var dc = dopCnt[nk + '|' + (m - 1)];
         bl.push({text:'допи: ' + (dc ? Object.keys(dc.dates).length + ' занять, ' + dc.marks + ' відміток → ' : '') + _noteMoney(sj[jn].sum), amount:sj[jn].sum});

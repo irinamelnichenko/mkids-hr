@@ -3059,7 +3059,7 @@ function empCompletion(e){
     if(!_empFilled(e.phone))     red.push('Контакт');
     if(!_empFilled(e.workCond))  red.push('Умови роботи');
     if(!_empFilled(e.calcModel)) red.push('Модель розрахунку');
-    if(!_empFilled(e.rate))      red.push('Ставка');
+    if(!_empFilled(e.rate)&&!(e.rateHist&&e.rateHist.length))      red.push('Ставка');
     if(!_empFilled(e.email))     yel.push('Email');
     if(!_empHasBirth(e))         yel.push('Дата народження');
     if(!_empFilled(e.passport))  yel.push('Паспорт');
@@ -3076,7 +3076,7 @@ function empCompletion(e){
     if(!_empFilled(e.email)) red.push('Email');
     if(!_empFilled(e.stat))  red.push('Статус');
     if(!_empFilled(e.passport)) yel.push('Паспорт');
-    if(!_empFilled(e.rate))     yel.push('Ставка ЗП');
+    if(!_empFilled(e.rate)&&!(e.rateHist&&e.rateHist.length))     yel.push('Ставка ЗП');
     if(_empNeedsGroup(e)&&!_empFilled(e.grp)) yel.push('Група');
   }
   var level = red.length ? 'red' : (yel.length ? 'yellow' : 'green');
@@ -5883,7 +5883,7 @@ function renderEmpCard(){
           ${ii('Статус',e.stat,_ml('Статус'))}${ii('Дата народження', e.bdate ? fmtDate(e.bdate) : (e.bday&&e.bmon ? e.bday+'.'+(String(e.bmon).match(/\d+/)||[''])[0] : ''),_ml('Дата народження'))}
           ${ii('Перший робочий день',e.wday)}${ii('Дата працевлаштування',e.hired,_ml('Дата прийому'))}
           ${e.fired?ii('Дата звільнення',`<span style="color:#e74c3c">${e.fired}</span>`):''}
-          ${String(S.user&&S.user.role||'').toLowerCase()==='legal'?'':`${ii('Паспорт',e.passport,_ml('Паспорт'))}${ii('Ставка ЗП',e.rate?(isNaN(Number(e.rate))?e.rate:Number(e.rate).toLocaleString('uk-UA')+' грн'):'',_ml('Ставка ЗП')||_ml('Ставка'))}
+          ${String(S.user&&S.user.role||'').toLowerCase()==='legal'?'':`${ii('Паспорт',e.passport,_ml('Паспорт'))}${ii('Ставка ЗП',empRateLabel(e),_ml('Ставка ЗП')||_ml('Ставка'))}
           ${ii('Умови роботи',e.workCond,_ml('Умови роботи'))}${(_isTeacher||e.calcModel)?ii('Модель розрахунку',e.calcModel,_ml('Модель розрахунку')):''}`}
           <div class="ii"><label>Відпустка (накопичено за стажем)</label><div class="iv">${vEarned} днів доступно
             <div class="prog-wrap"><div class="prog-bar ${ov?'pr':pct>75?'po':'pg'}" style="width:${pct}%"></div></div>
@@ -5975,6 +5975,20 @@ function renderEmpCard(){
 }
 
 // v6.44 — 3-й параметр miss: 'red'|'yellow' підсвічує незаповнене поле у картці.
+// v7.743: ставка з історією (HR AB «Зміни ставки (JSON)»). Бекенд віддає rateEff (діє сьогодні) і rateNext (майбутня зміна);
+// поле «Ставка» (e.rate) не перезаписується — без історії показуємо його як раніше.
+function _rateMoney(v){return Number(v).toLocaleString('uk-UA')+' грн';}
+function _isoDmy(iso){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso||''));return m?m[3]+'.'+m[2]+'.'+m[1]:String(iso||'');}
+function empRateAt(e,iso){let r=Number(String(e&&e.rate||'').replace(/\s/g,'').replace(',','.'));if(!isFinite(r)||r<=0||/^(199\d|20[0-3]\d)$/.test(String(e&&e.rate||'').trim()))r=0;(e&&e.rateHist||[]).forEach(h=>{if(h.date<=iso)r=Number(h.rate)||r;});return r;}
+function empRateLabel(e){
+  const h=(e&&e.rateHist)||[];
+  if(!h.length) return e.rate?(isNaN(Number(e.rate))?esc(String(e.rate)):_rateMoney(e.rate)):'';
+  const eff=(e.rateEff!=null)?Number(e.rateEff):empRateAt(e,new Date().toISOString().slice(0,10));
+  let t=eff>0?_rateMoney(eff):'—';
+  if(e.rateNext) t+=` <span style="color:var(--gray);font-size:12px">→ з ${_isoDmy(e.rateNext.date)}: <b>${_rateMoney(e.rateNext.rate)}</b></span>`;
+  t+=`<div style="color:var(--gray);font-size:11px;margin-top:2px">історія: ${h.map(x=>_isoDmy(x.date)+' — '+_rateMoney(x.rate)+(x.note?' ('+esc(x.note)+')':'')).join('; ')}</div>`;
+  return t;
+}
 function ii(label,val,miss){return `<div class="ii${miss?(' miss-'+miss):''}"><label>${label}</label><div class="iv">${val||'—'}</div></div>`;}
 
 // Змінні для табелю в картці співробітника

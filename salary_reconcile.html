@@ -1068,7 +1068,7 @@ function renderPreview(j){
         + '<select data-i="'+i+'" class="empSel">'+rosterOptionsFuzzy(preSel, cands)+'</select>';
     } else if (r.emp && r.salaryRow){
       // авто-матч (у т.ч. запамʼятана прив'язка) — ціль відома
-      right = esc(r.emp.pos+' '+r.emp.last+' '+r.emp.first) + '<br><span style="color:var(--gray);font-size:11px">Salary: «'+esc(r.salaryRow.raw)+'»'+(r.mapped?' (запамʼятано)':'')+'</span>';
+      right = esc(r.emp.pos+' '+r.emp.last+' '+r.emp.first) + (r.emp.rate?' <span style="color:var(--gray);font-size:11px">· ставка '+Number(r.emp.rate).toLocaleString('uk-UA')+'</span>':'') + '<br><span style="color:var(--gray);font-size:11px">Salary: «'+esc(r.salaryRow.raw)+'»'+(r.mapped?' (запамʼятано)':'')+'</span>';   // v7.743: ставка на місяць (історія HR)
     } else if (r.emp && !r.salaryRow){
       // співробітник відомий, але Salary-рядка нема → 2-й дропдаун (запамʼятається)
       // v7.271: r.note — чому авто не спрацювало (чужий рядок / кілька рядків / зникла прив'язка)

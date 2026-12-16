@@ -3529,6 +3529,23 @@ check('pay27Compact v7.740: блоки без назви', 'резерв міс�
     {b: be.indexOf("'сапогов рінат'") >= 0, f: !fe || /VAC_EXCEPTIONS[\s\S]*?'сапогов рінат'[\s\S]*?\];/.test(fe)}, {b: true, f: true});
 }
 
+// ── v7.743: ставка на дату (HR AB «Зміни ставки (JSON)») ──
+if (src.indexOf('\nfunction _empRateAt(') >= 0){
+  const R = new Function(['_empRateHistParse', '_empBaseRate', '_empRateAtIso', '_empRateAt', '_empRateNext'].map(fn).join('\n') + '\nreturn {_empRateHistParse, _empRateAt, _empRateNext, _empBaseRate};')();
+  const h = R._empRateHistParse('[{"date":"2027-03-15","rate":31000},{"date":"2027-01-01","rate":25000,"oldRate":15000,"note":"ставка 2027 за Salary 2027 (CFO)"},{"date":"bad","rate":1},{"date":"2027-05-01","rate":0}]');
+  const e1 = {rate:'15 000', rateHist:h}, e2 = {rate:'2016', rateHist:R._empRateHistParse('[{"date":"2027-01-01","rate":25000}]')}, e3 = {rate:'18000'};
+  check('ставка на дату v7.743', 'історія AB: грудень 2026 — стара ставка, січень 2027 — нова; зміна з 15.03 — з квітня; рік у полі «Ставка» = 0; без історії — поле',
+    {n: h.length, first: h[0].date, dec: R._empRateAt(e1, 2026, 12), jan: R._empRateAt(e1, 2027, 1), mar: R._empRateAt(e1, 2027, 3), apr: R._empRateAt(e1, 2027, 4),
+     yearDec: R._empRateAt(e2, 2026, 12), yearJan: R._empRateAt(e2, 2027, 1), plain: R._empRateAt(e3, 2027, 6), next: JSON.stringify(R._empRateNext(e1, '2026-12-16')),
+     junk: R._empRateHistParse('не json').length},
+    {n: 2, first: '2027-01-01', dec: 15000, jan: 25000, mar: 25000, apr: 31000, yearDec: 0, yearJan: 25000, plain: 18000, next: '{"date":"2027-01-01","rate":25000}', junk: 0});
+  check('ставка v7.743: колонка і використання', 'AB (28) ≠ UID (AA); рядок Salary, примітки, звірка ЗП беруть ставку на місяць; «Salary_січень_2027» у білому списку',
+    {col: /\nvar HR_RATE_HIST_COL  = 28;/.test(src) && /\nvar HR_UID_COL        = 27;/.test(src), ensure: /var rateB = _empRateAt\(emp, Y, B\)/.test(fn('_salaryEnsureEmpRow')),
+     notes: /_empRateAt\(rate\[nk\]\.emp/.test(fn('_notesSalary')), recon: /rate: _empRateAt\(emp, _sy, _sm\)/.test(fn('salaryReconcilePreview')),
+     emps: /emp\.rateEff = _empRateAtIso/.test(fn('getEmployees')), wl: /'Salary_січень_2027':1/.test(src)},
+    {col: true, ensure: true, notes: true, recon: true, emps: true, wl: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
