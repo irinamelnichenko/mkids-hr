@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.737', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.738', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32138,8 +32138,10 @@ function exportMealToPayments(params){
     var srcMonthOne = Number(params.month) || 0;
     var dryRun = (params.dryRun !== false);   // v7.104 default TRUE
     if (srcMonthOne && !dryRun){ var _cg = _closedGuard({year: year, month: srcMonthOne}); if (_cg) return _cg; }   // v7.291
-    var reg = _getLocationPaymentRegistry(loc);
-    if (!reg || !reg.sheetId) return {ok:false, error:'Локацію "'+loc+'" не знайдено в CONFIG-реєстрі'};
+    // v7.738: файл РОКУ ЦІЛЬОВОГО МІСЯЦЯ (year = рік Payment). Раніше завжди файл реєстру (2026): грудневі відмітки → січень
+    //   наступного року відкидались фільтром року, а виклик з year=2027 писав би в січень файлу 2026.
+    var reg = (year === PAY_BASE_YEAR) ? _getLocationPaymentRegistry(loc) : _payRegFor(loc, year);
+    if (!reg || !reg.sheetId) return {ok:false, error:(year === PAY_BASE_YEAR ? 'Локацію "'+loc+'" не знайдено в CONFIG-реєстрі' : 'Файлу Payment ' + year + ' для «' + loc + '» немає')};
     var _cpm = reg.colsPerMonth || 5, _LO = _paymentLayout(_cpm);
     if (_cpm !== 7 || _LO.budHarch == null) return {ok:false, error:'У «'+loc+'» немає колонки харчування (colsPerMonth≠7)'};
 
@@ -32227,10 +32229,17 @@ function exportMealToPayments(params){
     Object.keys(sumByNormTarget).forEach(function(nk){ if (!paymentByNorm.hasOwnProperty(nk))
       Object.keys(sumByNormTarget[nk].names).forEach(function(nm){ if (notFound.indexOf(nm)<0) notFound.push(nm); }); });
 
-    return {ok:true, target:'Бюджет-харчування', loc:loc, year:year, dryRun:dryRun,
+    var _res = {ok:true, target:'Бюджет-харчування', loc:loc, year:year, file:paymentSS.getName(), dryRun:dryRun,
       months:monthList, skippedClosed:skippedClosed, updated:updated, totalAmount:totalAmount,
       cellsWritten:cellsWritten, formulaCellsConverted:formulaConverted, notFound:notFound,
       srcMonths:Object.keys(srcMonthsSeen), perMonth:perMonth, details:details};
+    // v7.738: грудневі відмітки року → січень НАСТУПНОГО року — тим самим викликом, у файл наступного року (якщо він є)
+    if (!params._next && (!srcMonthOne || srcMonthOne === 12) && _payRegFor(loc, year + 1)){
+      var _nx = exportMealToPayments({loc:loc, year:year + 1, dryRun:dryRun, _next:true});
+      _res.nextYear = _nx;
+      if (_nx && _nx.ok){ _res.updated += _nx.updated || 0; _res.totalAmount += _nx.totalAmount || 0; _res.cellsWritten += _nx.cellsWritten || 0; }
+    }
+    return _res;
   } catch(e){
     Logger.log('[exportMealToPayments] EXCEPTION: %s\n%s', e&&e.message, e&&e.stack);
     return {ok:false, error:String(e&&e.message||e)};

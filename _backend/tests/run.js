@@ -3457,6 +3457,16 @@ if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
     {tr:true, only:true, api:true, rollback:true});
 }
 
+// ── v7.738: харчування → Payment у файл року цільового місяця ──
+{
+  const ex = fn('exportMealToPayments');
+  check('Харчування v7.738: файл року', 'рік ≠ 2026 — файл року (_payRegFor), не реєстр 2026; грудень → січень наступного року тим самим викликом, без рекурсії',
+    {reg:/var reg = \(year === PAY_BASE_YEAR\) \? _getLocationPaymentRegistry\(loc\) : _payRegFor\(loc, year\);/.test(ex),
+     next:/if \(!params\._next && \(!srcMonthOne \|\| srcMonthOne === 12\) && _payRegFor\(loc, year \+ 1\)\)/.test(ex),
+     once:/_next:true/.test(ex), filt:/if \(t\.year !== year\) continue;/.test(ex)},
+    {reg:true, next:true, once:true, filt:true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
