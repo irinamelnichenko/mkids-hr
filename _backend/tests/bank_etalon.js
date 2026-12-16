@@ -26,6 +26,11 @@ const html = (s) => s.replace(/<[^>]+>/g, '').replace(/&#39;|&apos;/g, "'").repl
 const bot = {}; let cur = null, block = '';
 const KIND = {навчання: 'navch', допи: 'dop', харчування: 'harch', вступний: 'entry'};
 txt.split('\n').map(html).forEach((l) => {
+  // v7.742: стовпчиком — «N. ПІБ   38 440», під ним «   навчання   27 500»
+  const top = /^\d+\.\s+(.+?)\s{2,}(\d{1,3}(?: \d{3})*)$/.exec(l);
+  if (top){ cur = bot[top[1]] = {name: top[1]}; return; }
+  const part = /^\s{3,}(навчання|допи|харчування|вступний)\s+(\d{1,3}(?: \d{3})*)$/.exec(l);
+  if (part && cur){ cur[KIND[part[1]]] = num(part[2]); return; }
   // v7.740: «N. ПІБ — 38 440 ₴ (навчання 27 500 + допи 10 940)» / «(навчання)»
   const one = /^\d+\.\s+(.+?)\s+—\s+([\d ]+)\s*₴\s*\((.+)\)$/.exec(l);
   if (one){ cur = bot[one[1]] = {name: one[1]}; const parts = one[3].split(' + ');

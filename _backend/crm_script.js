@@ -5489,11 +5489,18 @@ function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth
   all.sort(function(a, b){ return b.total - a.total || String(a.name).localeCompare(String(b.name), 'uk'); });
   var head = '🔴 <b>Боржники — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · оплата до 5-го</i>' : '');
   if (!all.length) return [head + '\nБоргів за місяць немає ✅'];
-  var tot = 0, lines = [''];
+  // v7.742 (CFO 16.12): стовпчиком, моноширинний — «N. ПІБ  сума», під ним ненульові позиції; суми вирівняні праворуч, без «(навчання X + допи Y)».
+  var tot = 0, lines = [''], rows = [], W = 0, A = 0;
   all.forEach(function(x, i){
-    var p = _bankDebtParts(x); tot += x.total;
-    var what = p.length === 1 ? p[0][0] : p.map(function(q){ return q[0] + ' ' + _bankInt(q[1]); }).join(' + ');
-    lines.push((i + 1) + '. ' + _htmlEsc(x.name) + ' — ' + _bankInt(x.total) + ' ₴ (' + what + ')' + (x.comment ? '\n    💬 <i>' + _htmlEsc(x.comment) + '</i>' : ''));
+    var p = _bankDebtParts(x).filter(function(q){ return Math.round(q[1]) >= 1; }); tot += x.total;
+    var top = (i + 1) + '. ' + String(x.name || '').trim(), ind = new Array(String(i + 1).length + 3).join(' ');
+    rows.push({top:top, amt:_bankInt(x.total), parts:p.map(function(q){ return {t:ind + q[0], amt:_bankInt(q[1])}; }), comment:x.comment});
+  });
+  rows.forEach(function(r){ W = Math.max(W, r.top.length); A = Math.max(A, r.amt.length); r.parts.forEach(function(q){ W = Math.max(W, q.t.length); A = Math.max(A, q.amt.length); }); });
+  rows.forEach(function(r){
+    lines.push(_bankCode(_bankPadR(r.top, W) + '  ' + _bankPadL(r.amt, A)));
+    r.parts.forEach(function(q){ lines.push(_bankCode(_bankPadR(q.t, W) + '  ' + _bankPadL(q.amt, A))); });
+    if (r.comment) lines.push('💬 <i>' + _htmlEsc(r.comment) + '</i>');
   });
   var foot = '\n<b>Разом боргу: ' + _bankInt(tot) + ' ₴ · ' + _bankKids(all.length) + '</b>\n\n<i>Коментар до боргу — відповіддю (reply) на цей список: «Прізвище: текст».</i>';
   return _bankChunks(head, lines, foot, '🔴 <b>Боржники — ' + _htmlEsc(loc) + '</b> (продовження)');
@@ -11805,7 +11812,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.741', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.742', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12107,7 +12114,8 @@ function doPost(e) {
     else if (body.action === 'bankNightlySetup')          result = bankNightlySetup(body);      // v7.405 нічне завантаження банку о 03:00 (v7.662)
     else if (body.action === 'invoiceAutoMatchRange')     result = invoiceAutoMatchRange(body); // v7.411 автозвірка заявок за період (CFO, dryRun за замовч.)
     else if (body.action === 'invoiceBankLink')           result = invoiceBankLink(body);       // v7.536 код підключення групи «Банк — <loc>» (CFO)
-    else if (body.action === 'bankDebtHold')              result = bankDebtHold(body);          // v7.541 відкласти дитину зі списку боржників (CFO)
+    else if (body.action === 'bankDebtHold')              result = bankDebtHold(body);
+    else if (body.action === 'trigPause')                 result = trigPause(body);             // v7.742 пауза фонових задач до кінця доби (CFO)          // v7.541 відкласти дитину зі списку боржників (CFO)
     else if (body.action === 'bankEntryAdjust')           result = bankEntryAdjust(body);       // v7.560 поправка сплаченого вступного (CFO)
     else if (body.action === 'bankHrGroupsSend')            result = bankHrGroupsSend(body || {});    // v7.694 група вихователя в HR
     else if (body.action === 'bankHrCardsSend')           result = bankHrCardsSend(body);       // v7.692 що виправити в HR-картках — у тему Salary групи «Банк» (CFO; dryRun)
@@ -17452,12 +17460,30 @@ function getTriggerStats(params){
 }
 function tgSlaCheck(e){ _trigBatch(); var _t = Date.now(); try { return _tgSlaCheck__impl(e); } finally { _trigAcc('tgSlaCheck', _t);
   var _t2 = Date.now(); try { _notesTickPiggy(); } catch(_n){} _trigAcc('notesTick (на tgSlaCheck)', _t2); _trigFlush(); } }   // v7.697: один запис лічильників   // v7.612: час приміток рахується; v7.613: нічна звірка — не тут (SLA першочергово), а на invoiceQueueTick
+// v7.742 (CFO 16.12, квота тригерів): пауза фонових задач на invoiceQueueTick до кінця доби (Київ).
+//   Ключі: audit — звірка експортів (і без паузи лише вночі 01–06), rcPend — пропозиції «Залишилось рознести», bankDebt — «Боржники» груп «Банк».
+//   Оплати, автовнесення, нічні гарантії, notesTick, Оплати-Рік — не паузяться. Властивість TRIG_PAUSE = {"day":"yyyy-MM-dd","keys":[…]}.
+var TRIG_PAUSE_KEYS = ['audit', 'rcPend', 'bankDebt'];
+function _trigPauseState(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('TRIG_PAUSE') || '{}') || {}; } catch(_e){ return {}; } }
+function _trigPausedIn(st, key, today){ return !!(st && st.day && st.day === today && (st.keys || []).indexOf(key) >= 0); }
+function _trigPaused(key){ return _trigPausedIn(_trigPauseState(), key, Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd')); }
+// POST {action:'trigPause', actorId, keys:'audit,rcPend,bankDebt' | off:true} — лише CFO; діє до кінця сьогоднішньої доби (Київ).
+function trigPause(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var P = PropertiesService.getScriptProperties();
+  if (body.off === true || body.off === '1'){ P.deleteProperty('TRIG_PAUSE'); return {ok:true, paused:[]}; }
+  var keys = String(body.keys || TRIG_PAUSE_KEYS.join(',')).split(',').map(function(k){ return k.trim(); }).filter(function(k){ return TRIG_PAUSE_KEYS.indexOf(k) >= 0; });
+  var st = {day:Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), keys:keys, at:new Date().toISOString()};
+  P.setProperty('TRIG_PAUSE', JSON.stringify(st));
+  return {ok:true, paused:keys, until:st.day + ' 23:59 (Київ)'};
+}
 function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _invoiceQueueTick__impl(e); } finally { _trigAcc('invoiceQueueTick', _t);
-  var _t3 = Date.now(); try { _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);
+  var _t3 = Date.now(); try { if (!_trigPaused('audit')) _auditExpPiggy(); } catch(_a){} _trigAcc('звірка експортів (на invoiceQueueTick)', _t3);   // v7.742: пауза до кінця доби
   var _t4 = Date.now(); try { _rcAutoPiggy(); } catch(_r){ try { _tgErr('rc:auto', _r); } catch(_x){} } _trigAcc('автовнесення надходжень (на invoiceQueueTick)', _t4);
   try { _rcNightEnsure(); } catch(_ne){ try { _tgErr('rc:night', _ne); } catch(_x){} }   // v7.662 тригер нічного завантаження — 03:00
-  var _t5 = Date.now(); try { _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
-  var _t6 = Date.now(); try { _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
+  var _t5 = Date.now(); try { if (!_trigPaused('rcPend')) _rcPendPiggy(); } catch(_p){ try { _tgErr('rc:pend', _p); } catch(_x){} } _trigAcc(RC_PEND_TRIG_NAME, _t5);
+  var _t6 = Date.now(); try { if (!_trigPaused('bankDebt')) _bankDebtPiggy(); } catch(_bd){ try { _tgErr('bank:debt', _bd); } catch(_x){} } _trigAcc(BANK_DEBT_TRIG_NAME, _t6);   // v7.663
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
@@ -17480,7 +17506,7 @@ function weeklyOwnerReport(e){ var _t = Date.now(); try { return _weeklyOwnerRep
 function invFlushPaidQueue(e){ var _t = Date.now(); try { return _invFlushPaidQueue__impl(e); } finally { _trigAcc('invFlushPaidQueue', _t); } }
 function _vacExportGuardBatch(e){ var _t = Date.now(); try { return __vacExportGuardBatch__impl(e); } finally { _trigAcc('_vacExportGuardBatch', _t); } }
 function onMirrorOpen(e){ var _t = Date.now(); try { return _onMirrorOpen__impl(e); } finally { _trigAcc('onMirrorOpen', _t); } }
-function auditExportsNightly(e){ var _t = Date.now(); try { if (PropertiesService.getScriptProperties().getProperty('AUDIT_EXP_ON') !== '1') return; return _auditExpStart(e); } finally { _trigAcc('auditExportsNightly', _t); } }   // v7.610; v7.615 — лише коли звірку ввімкнено (тригер лишився від невдалого setup)
+function auditExportsNightly(e){ var _t = Date.now(); try { if (PropertiesService.getScriptProperties().getProperty('AUDIT_EXP_ON') !== '1' || _trigPaused('audit')) return; return _auditExpStart(e); } finally { _trigAcc('auditExportsNightly', _t); } }   // v7.610; v7.615 — лише коли звірку ввімкнено (тригер лишився від невдалого setup)
 function _auditExpBatch(e){ var _t = Date.now(); try { return _auditExpRun(e); } finally { _trigAcc('_auditExpBatch', _t); } }
 function auditExportsReport(e){ var _t = Date.now(); try { return _auditExpReport(e); } finally { _trigAcc('auditExportsReport', _t); } }
 function nightlyExportGuarantee(e){ var _t = Date.now(); try { return _nightlyExportGuarantee__impl(e); } finally { _trigAcc('nightlyExportGuarantee', _t); } }
@@ -35425,7 +35451,13 @@ function getCardPayYear(params){
       var jv = {}; try { jv = _readJournalForTarget(loc, 'vacation', year, month).byNormName || {}; } catch(_j){}
       var pay = {};
       if (R) R.rows.forEach(function(r){ if (isSubscr(r.group)) return; var k = _normNameVac(r.name); (pay[k] = pay[k] || []).push(r); });
-      var used = {};
+      var used = {}, liveK = {};
+      // v7.742 (CFO 16.12, Ступак Іванка): дві картки з одним ПІБ — рядок 2027 належить активній; розірвана його не забирає
+      cards.forEach(function(c){
+        if (_nameFold(c.loc) !== _nameFold(loc) || ['active','adaptation','future','paused'].indexOf(c.status) === -1) return;
+        if (c.end && c.end < f) return;
+        liveK[_normNameVac(c.name)] = 1;
+      });
       cards.forEach(function(c){
         var mine = _nameFold(c.loc) === _nameFold(loc)
           ? !subs.some(function(x){ return gF(c.group) === gF(x.group); })
@@ -35434,6 +35466,7 @@ function getCardPayYear(params){
         var k = _normNameVac(c.name), P = pay[k] || null;
         var ended = (c.status === 'terminated' || c.status === 'graduated') ? (!c.end || c.end < f) : (c.end && c.end < f);
         if (ended){
+          if (liveK[k]) return;   // v7.742: є активна картка з тим самим ПІБ — рядок її
           if (P){ used[k] = 1; P.forEach(function(r){ termRows.push({loc:loc, name:c.name, file:R.file, cell:r.a1, payment:r.value, formula:r.formula, end:c.end || '', status:c.status}); bump(loc, 'term'); }); }
           return;
         }
@@ -38962,11 +38995,11 @@ function _kidSurname(s){ return _kidLoose(String(s || '').trim().split(/\s+/)[0]
 function _kidLinkMap(cards, names){
   var out = {}, usedCard = {}, free = [];
   var uniqNames = []; (names || []).forEach(function(n){ n = String(n || '').trim(); if (n && uniqNames.indexOf(n) < 0) uniqNames.push(n); });
-  var C = (cards || []).map(function(c, i){ return {i:i, name:String(c.name || '').trim(), id:String(c.id || ''), k:_dopAnKid(c.name), l:_kidLoose(c.name), idk:_dopAnKid(_kidIdName(c.id))}; })
+  var C = (cards || []).map(function(c, i){ return {i:i, name:String(c.name || '').trim(), id:String(c.id || ''), k:_dopAnKid(c.name), l:_kidLoose(c.name), idk:_dopAnKid(_kidIdName(c.id)), off:/^(terminated|graduated)$/.test(String(c.status || ''))}; })
     .filter(function(c){ return c.name; });
   uniqNames.forEach(function(n){
     var k = _dopAnKid(n), hit = C.filter(function(c){ return c.k === k; });
-    if (hit.length){ hit.forEach(function(c){ usedCard[c.i] = 1; }); out[n] = {card:hit[0].name, id:hit[0].id, how:'exact'}; }
+    if (hit.length){ hit.forEach(function(c){ usedCard[c.i] = 1; }); var h0 = hit.filter(function(c){ return !c.off; })[0] || hit[0]; out[n] = {card:h0.name, id:h0.id, how:'exact'}; }   // v7.742: дубль ПІБ — активна картка
     else free.push(n);
   });
   var tests = [

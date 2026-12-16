@@ -256,9 +256,9 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
         {list: [{name: 'Абраменко Тимофій', navch: null, dop: {debt: 10940, carried: 4340}}]});
   const dt = K._bankDebtorsTexts('Позняки', 'листопад', K._bankDebtorsCalc([{name: 'Абраменко Тимофій', bs: 27500, fs: 0, be: 10940, fe: 0, net: 21500, marks: 6600}],
         {[K._dopAnKid('Абраменко Тимофій')]: 'обіцяли до 15-го — Ірина (11.11)'}), [])[0];
-  check('банк: текст боржника з коментарем', 'v7.740: один рядок «N. ПІБ — сума ₴ (навчання X + допи Y)»; 💬 під рядком',
-        {line: dt.split('\n').filter((l) => /^\d+\. /.test(l)), cmt: /💬 <i>обіцяли до 15-го/.test(dt)},
-        {line: ['1. Абраменко Тимофій — 38 440 ₴ (навчання 27 500 + допи 10 940)'], cmt: true});
+  check('банк: текст боржника з коментарем', 'v7.742: стовпчиком — «N. ПІБ  сума», під ним ненульові позиції, моноширинний; 💬 під дитиною',
+        {line: dt.split('\n').filter((l) => /^<code>/.test(l)), cmt: /💬 <i>обіцяли до 15-го/.test(dt)},
+        {line: ['<code>1. Абраменко Тимофій  38 440</code>', '<code>   навчання           27 500</code>', '<code>   допи               10 940</code>'], cmt: true});
   // v7.740: один список за сумою (реальні Осокорки 16.11 — форма)
   const dg = K._bankDebtorsTexts('Осокорки', 'листопад', [
       {name: 'Боднік Віка', navch: {debt: 25500, carried: 25500}, dop: null, total: 25500},
@@ -266,11 +266,14 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
       {name: 'Іванова Марія', navch: null, dop: {debt: 7, carried: 0}, total: 7},
       {name: 'Курінний Михайло', navch: {debt: 31000, carried: 6000}, dop: null, total: 31000}],
     [{name: 'Боднік Віка', paid: 15000, fee: 19500}, {name: 'Драгунов Іван', paid: 20500, fee: 35500}], '16.11', 'жовтень')[0].split('\n');
-  check('банк: боржники одним списком', 'v7.740: за сумою від більшої; одна позиція — лише назва; кілька — «навчання X + вступний Y»; без блоків; разом + reply',
-        {rows: dg.filter((l) => /^\d+\. /.test(l)), blocks: dg.some((l) => /Винні|Тільки/.test(l)), sub: dg[1], tot: dg.find((l) => /Разом боргу/.test(l)), reply: dg.some((l) => /reply/.test(l))},
-        {rows: ['1. Курінний Михайло — 31 000 ₴ (навчання)', '2. Боднік Віка — 30 000 ₴ (навчання 25 500 + вступний 4 500)', '3. Драгунов Іван — 15 000 ₴ (вступний)',
-                '4. Шевчук Саша — 8 010 ₴ (навчання 4 200 + допи 3 810)', '5. Іванова Марія — 7 ₴ (допи)'],
-         blocks: false, sub: '<i>на 16.11 · оплата до 5-го</i>', tot: '<b>Разом боргу: 84 017 ₴ · 5 дітей</b>', reply: true});
+  check('банк: боржники одним списком', 'v7.742: за сумою від більшої; стовпчиком; лише ненульові позиції; суми праворуч; без «(навчання X + …)»; разом + reply',
+        {rows: dg.filter((l) => /^<code>/.test(l)), paren: dg.some((l) => /\(навчання|₴ \(/.test(l)), sub: dg[1], tot: dg.find((l) => /Разом боргу/.test(l)), reply: dg.some((l) => /reply/.test(l))},
+        {rows: ['<code>1. Курінний Михайло  31 000</code>', '<code>   навчання          31 000</code>',
+                '<code>2. Боднік Віка       30 000</code>', '<code>   навчання          25 500</code>', '<code>   вступний           4 500</code>',
+                '<code>3. Драгунов Іван     15 000</code>', '<code>   вступний          15 000</code>',
+                '<code>4. Шевчук Саша        8 010</code>', '<code>   навчання           4 200</code>', '<code>   допи               3 810</code>',
+                '<code>5. Іванова Марія          7</code>', '<code>   допи                   7</code>'],
+         paren: false, sub: '<i>на 16.11 · оплата до 5-го</i>', tot: '<b>Разом боргу: 84 017 ₴ · 5 дітей</b>', reply: true});
   const ox = K._bankOpexTexts('Осокорки', 'листопад', K._bankOpexCalc([{name: 'КАНЦТОВАРИ', budget: 2000, spent: 1998}, {name: 'РЕМОНТ', budget: 4000, spent: 3000},
       {name: 'НЕЗАПЛАНОВАНІ ВИТРАТИ', budget: 3000, spent: 900}, {name: 'СНІДАНКИ', budget: 15000, spent: 6000}, {name: 'ІГРАШКИ', budget: 1500, spent: 0}, {name: 'Вода', budget: 800, spent: 0}],
       {'РЕМОНТ': 2200, '': 6362.51}), '16.11', 53.3)[0].split('\n');
@@ -1686,6 +1689,8 @@ if (src.indexOf('\nfunction _kidLinkMap(') >= 0){
     const L2 = B._kidLinkMap(cards2, names2);
     check('Payment ↔ картка: не описка', '«Олександр»/«Олександра», «Іван»/«Іванна» — різні діти, не склеюються', [!!L2['Олександренко Олександра'], !!L2['Бойко Іванна'], L2['Кіщенко Міланія'] && L2['Кіщенко Міланія'].how], [false, false, 'id']);
     check('Payment ↔ картка: 1–2 літери', '«Меланія»/«Міланія» без ID — описка, склеюється', (B._kidLinkMap([{name: 'Кіщенко Меланія', id: ''}], ['Кіщенко Мілания'])['Кіщенко Мілания'] || {}).how, 'loose');
+    check('дубль ПІБ v7.742: Ступак Іванка', 'рядок — активній картці, не розірваній',
+      B._kidLinkMap([{name: 'Ступак Іванка', id: 'c_old', status: 'terminated'}, {name: 'Ступак Іванка', id: 'c_new', status: 'active'}], ['Ступак Іванка'])['Ступак Іванка'].id, 'c_new');
     check("Payment ↔ картка: фронт = бекенд", 'картка в clients.html знаходить рядок Payment тією ж логікою, що й рахунки', FE(cards2, names2), B._kidLinkMap(cards2, names2));
   }
   const used = ['getInvoiceListData', '_invoiceSumFromYearly', '_bankDebtData'].filter((f) => fn(f).indexOf('_kidLinkMap(') < 0);
@@ -1803,7 +1808,15 @@ if (/\nvar LEADS_HISTORY_IN_STATS/.test(src)){
      guardImport: /if \(!LEADS_HIST_SRC_ID\)/.test(fn('_importLeadsHistory')), guardStats: /if \(!LEADS_HISTORY_IN_STATS\) return \[\];/.test(fn('_leadsFromHistory'))},
     {id: false, srcId: true, off: true, guardImport: true, guardStats: true});
   check('звірка: тригер-сирота', 'auditExportsNightly нічого не робить без AUDIT_EXP_ON; auditExportsSetup прибирає тригери звірки',
-    {nightly: /AUDIT_EXP_ON'\) !== '1'\) return;/.test(fn('auditExportsNightly')), setup: /deleteTrigger/.test(fn('auditExportsSetup'))}, {nightly: true, setup: true});
+    {nightly: /AUDIT_EXP_ON'\) !== '1'( \|\| _trigPaused\('audit'\))?\) return;/.test(fn('auditExportsNightly')), setup: /deleteTrigger/.test(fn('auditExportsSetup'))}, {nightly: true, setup: true});
+
+  // v7.742
+  const TP = new Function(fn('_trigPausedIn') + '\nreturn _trigPausedIn;')();
+  check('квота v7.742: пауза до кінця доби', 'звірка експортів, пропозиції «Залишилось рознести», «Боржники» — лише сьогодні; інші ключі й завтра — ні',
+    {today: TP({day: '2026-12-16', keys: ['audit', 'rcPend', 'bankDebt']}, 'rcPend', '2026-12-16'), tomorrow: TP({day: '2026-12-16', keys: ['audit']}, 'audit', '2026-12-17'),
+     other: TP({day: '2026-12-16', keys: ['audit']}, 'bankDebt', '2026-12-16'), tick: /_trigPaused\('audit'\)[\s\S]*_trigPaused\('rcPend'\)[\s\S]*_trigPaused\('bankDebt'\)/.test(fn('invoiceQueueTick'))},
+    {today: true, tomorrow: false, other: false, tick: true});
+
 }
 
 // ── v7.616: бот лідів за аудитом ──
