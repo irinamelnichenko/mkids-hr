@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.735', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.736', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -14130,6 +14130,36 @@ function _payInsertRow(sh, plan){
   if (plan.after){ sh.insertRowsAfter(plan.after, 1); return plan.after + 1; }
   sh.insertRowsBefore(plan.before, 1); return plan.before;
 }
+// v7.736 Чиста (тест): перший ПОРОЖНІЙ рядок блоку (A порожня, решта клітинок порожні або 0); 0 — порожніх немає.
+function _payFirstEmptyRow(data, block){
+  for (var r = block.hdr + 1; r < block.next; r++){
+    var rw = data[r - 1] || []; if (trim(String(rw[0] || ''))) continue;
+    var empty = true;
+    for (var c = 1; c < rw.length; c++){ var x = rw[c]; if (x !== '' && x !== null && Number(x) !== 0){ empty = false; break; } }
+    if (empty) return r;
+  }
+  return 0;
+}
+// v7.736 Місце для нової дитини у файлі НАСТУПНОГО року (2027+): перший порожній рядок групи; порожніх немає —
+//   план «у кінець групи» (рядок одразу після блоку, SUM заголовка розширить _payFixBlockSum). Файли 2026 — старий план.
+function _payPlaceFor(data, block, year){
+  if (Number(year) <= PAY_BASE_YEAR) return _payInsertPlan(data, block);
+  var e = _payFirstEmptyRow(data, block);
+  if (e) return {empty:e};
+  return {after:block.next - 1, full:true};
+}
+// Рядок під дитину за планом _payPlaceFor: порожній — як є (без вставки), інакше вставка.
+function _payTakeRow(sh, plan){ return plan.empty ? plan.empty : _payInsertRow(sh, plan); }
+// v7.736 Повідомлення CFO в Telegram: група заповнена (у файлі наступного року довелось вставити рядок).
+function _payGroupFullNotify(group, file){
+  try {
+    var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId());
+    if (!to){ _tgErr('pay:groupFull', 'особистий чат CFO не підключено'); return false; }
+    _invSend(to, 'група ' + _htmlEsc(group) + ' у ' + _htmlEsc(file) + ' заповнена');
+    return true;
+  } catch(e){ try { _tgErr('pay:groupFull', e); } catch(_){} return false; }
+}
+function _payPlanText(plan){ return plan.empty ? 'у порожній рядок ' + plan.empty : (plan.after ? 'після рядка ' + plan.after : 'перед рядком ' + plan.before) + (plan.full ? ' (група заповнена — новий рядок у кінці групи)' : ''); }
 // ═══ v7.640: ФОРМУЛИ СПРАВА (після BJ). Колонки «план» BQ–CB рядка дитини = =F{r}, =K{r} … =BI{r}; рядок 3 їх підсумовує, PL
 //   бере рядок 3 (PL!C12 = Payment!BQ3 …). Вставлений рядок був порожнім праворуч → PL не бачив нову дитину.
 //   Новий рядок бере формули справа з найближчого рядка дитини свого блоку — лише ті, що посилаються на свій рядок
@@ -14295,14 +14325,15 @@ function payNewContract(body){
       if (have.length){ out.push({year:y, file:f.file, status:'рядок уже є', rows:have}); return; }
       var blocks = _payBlocks(data, f.sh), blk = _payFindBlock(blocks, c.group);
       if (!blk){ out.push({year:y, file:f.file, status:'групу «' + c.group + '» не знайдено', groups:blocks.map(function(b){ return b.title; })}); return; }
-      var plan = _payInsertPlan(data, blk); if (plan.error){ out.push({year:y, file:f.file, status:plan.error}); return; }
+      var plan = _payPlaceFor(data, blk, y); if (plan.error){ out.push({year:y, file:f.file, status:plan.error}); return; }   // v7.736: 2027+ — перший порожній рядок
       var m0 = Number(start.slice(0, 4)) === y ? Number(start.slice(5, 7)) : 1;
       var m1 = (c.end && Number(c.end.slice(0, 4)) === y) ? Number(c.end.slice(5, 7)) : 12;
       var fee = y === PAY_BASE_YEAR ? 0 : (c.dopOnly || c.free ? 0 : (c.fee || 0));
       var rec = {year:y, file:f.file, status:dryRun ? 'буде вставлено' : 'вставлено', group:blk.title, header:blk.hdr,
-        at:plan.after ? 'після рядка ' + plan.after : 'перед рядком ' + plan.before, budget:fee ? {from:m0, to:m1, value:fee} : null};
+        at:_payPlanText(plan), budget:fee ? {from:m0, to:m1, value:fee} : null};
       if (!dryRun){
-        var r1 = _payInsertRow(f.sh, plan);
+        var r1 = _payTakeRow(f.sh, plan);
+        if (plan.full) rec.notified = _payGroupFullNotify(blk.title, f.file);
         f.sh.getRange(r1, 1).setNumberFormat('@').setValue(c.name);
         if (fee) for (var m = m0; m <= m1; m++) f.sh.getRange(r1, 1 + (m - 1) * f.cpm + f.LO.budNavch + 1).setValue(fee);
         rec.right = _payFillRightFormulas(f.sh, r1, f.cpm).filled;   // v7.640: формули справа (план → PL) як у сусіда
@@ -14388,18 +14419,26 @@ function payGroupTransfer(body){
         return;
       }
       var s1 = src[src.length - 1], sb = _payBlockOf(blocks, s1);
-      var plan = _payInsertPlan(data, tgt); if (plan.error){ out.push({year:y, file:f.file, status:plan.error}); return; }
-      var monthsCols = 12 * f.cpm, W = f.sh.getLastColumn();
+      var plan = _payPlaceFor(data, tgt, y); if (plan.error){ out.push({year:y, file:f.file, status:plan.error}); return; }   // v7.736: 2027+ — перший порожній рядок
+      var monthsCols = 12 * f.cpm, W = f.sh.getLastColumn(), _nextY = y > PAY_BASE_YEAR;
       var rec = {year:y, file:f.file, from:sb.title, to:tgt.title, sourceRow:s1, mode:M === 1 ? 'перенести рядок цілим' : 'розділити з місяця ' + M,
-        at:plan.after ? 'після рядка ' + plan.after : 'перед рядком ' + plan.before,
+        at:_payPlanText(plan),
         moved:M === 1 ? 'усі місяці' : (M + '–12: ' + (function(){ var s = 0; for (var m = M; m <= 12; m++) for (var k = 0; k < f.cpm; k++) s += Number(data[s1 - 1][1 + (m - 1) * f.cpm + k]) || 0; return s; })() + ' грн у клітинках місяців')};
       if (!dryRun){
-        if (M === 1){
+        if (plan.full) rec.notified = _payGroupFullNotify(tgt.title, f.file);
+        if (M === 1 && _nextY){
+          // v7.736: 2027+ — рядок не переносимо й не вставляємо: значення й формули рядка копіюються в рядок групи (порожній або
+          //   новий у кінці), старий рядок очищується (A і місяці) і стає порожнім рядком старої групи. Розміри груп не змінюються.
+          var r2 = _payTakeRow(f.sh, plan), sRow2 = s1 >= r2 && !plan.empty ? s1 + 1 : s1;
+          f.sh.getRange(sRow2, 1, 1, W).copyTo(f.sh.getRange(r2, 1, 1, W));
+          f.sh.getRange(sRow2, 1, 1, monthsCols + 1).clearContent();
+          rec.newRow = r2; rec.sourceRowNow = sRow2; rec.sumFixed = plan.full ? _payFixBlockSum(f.sh, tgt.title) : 0;
+        } else if (M === 1){
           var dest = plan.after ? plan.after + 1 : plan.before;
           f.sh.moveRows(f.sh.getRange(s1, 1), dest);
           rec.sumFixed = _payFixBlockSum(f.sh, tgt.title) + _payFixBlockSum(f.sh, sb.title);
         } else {
-          var r1 = _payInsertRow(f.sh, plan), sRow = s1 >= r1 ? s1 + 1 : s1;   // вставка вище зсуває джерело
+          var r1 = _payTakeRow(f.sh, plan), sRow = s1 >= r1 && !plan.empty ? s1 + 1 : s1;   // вставка вище зсуває джерело; порожній рядок — без зсуву
           f.sh.getRange(r1, 1).setNumberFormat('@').setValue(c.name);
           var c0 = 1 + (M - 1) * f.cpm + 1, n = (13 - M) * f.cpm;   // перша колонка місяця M (1-based) і скільки колонок
           f.sh.getRange(sRow, c0, 1, n).copyTo(f.sh.getRange(r1, c0, 1, n));

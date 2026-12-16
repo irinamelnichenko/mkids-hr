@@ -3436,6 +3436,23 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {total:cr.total, credit:cr.credit, ent:cr.entities[0].credit}, {total:-509571.47, credit:-3600195.54, ent:-3600195.54});
 }
 
+// ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
+if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
+  const P = new Function('trim', [varLine('PAY_BASE_YEAR'), fn('_payInsertPlan'), fn('_payFirstEmptyRow'), fn('_payPlaceFor'), fn('_payPlanText'), 'return {_payInsertPlan, _payFirstEmptyRow, _payPlaceFor, _payPlanText};'].join('\n'))((x) => String(x).trim());
+  // рядки 1–3 шапка, 4 заголовок, 5–9 блок, 10 наступний заголовок
+  const D = [[''], [''], [''], ['Findi-Ki', 0, 100], ['Аня', 0, 20000], ['', '', 0, ''], ['Борис', 0, 20000], ['', 0, ''], ['', '', ''], ['Study-ki']];
+  const blk = {hdr:4, next:10, title:'Findi-Ki'};
+  const full = [[''], [''], [''], ['Findi-Ki'], ['Аня', 1], ['Борис', 1], ['Віра', 1], ['Study-ki']], bf = {hdr:4, next:8, title:'Findi-Ki'};
+  check('Payment 2027+ v7.736: місце нової дитини', '2027 — перший порожній рядок (не вставка); порожніх немає — у кінець групи з повідомленням; 2026 — як було',
+    {y27:P._payPlaceFor(D, blk, 2027), y26:P._payPlaceFor(D, blk, 2026), full27:P._payPlaceFor(full, bf, 2027), full26:P._payPlaceFor(full, bf, 2026),
+     zeroNotEmpty:P._payFirstEmptyRow([[''], [''], [''], ['G'], ['', 0, 5]], {hdr:4, next:6}), txt:P._payPlanText({empty:6})},
+    {y27:{empty:6}, y26:{after:7}, full27:{after:7, full:true}, full26:{before:7}, zeroNotEmpty:0, txt:'у порожній рядок 6'});
+  check('Payment 2027+ v7.736: виклики', 'новий договір і перехід беруть _payPlaceFor; ручне addPaymentRow (файли 2026) — без змін',
+    {nc:/_payPlaceFor\(data, blk, y\)/.test(src), tr:/_payPlaceFor\(data, tgt, y\)/.test(src), notify:/_payGroupFullNotify\(blk\.title/.test(src) && /_payGroupFullNotify\(tgt\.title/.test(src),
+     add26:/var _plan = _blk \? _payInsertPlan\(data, _blk\)/.test(src)},
+    {nc:true, tr:true, notify:true, add26:true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
