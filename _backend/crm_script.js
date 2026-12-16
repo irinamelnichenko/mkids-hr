@@ -11805,7 +11805,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.740', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.741', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -34806,6 +34806,8 @@ var _VAC_EXCEPTIONS = [
   // v7.735 (16.12.2026): Бігова, Волошина Вікторія — ще на рік, з Preschool переведена лише через кількість дітей;
   //   відпустка 25%/тиждень, до 4 тижнів на договірний рік (від 07.10), залишок не обнуляється переведенням.
   'волошина вікторія',
+  // v7.741 (16.12.2026): Осокорки, Сапогов Рінат (Preschool 1) — виняток як у Волошиної: «Стандарт», 25%/тиждень, до 4 тижнів на договірний рік (від 04.09).
+  'сапогов рінат',
 ];
 // preschool-відпустка зараховується як standard ЛИШЕ якщо весь період у літі
 // (місяці from і to в межах 06–08) — дзеркало saveAbsencePeriod у clients.html.

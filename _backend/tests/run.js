@@ -3509,6 +3509,13 @@ if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
 check('pay27Compact v7.740: блоки без назви', 'резерв місць («Вільних 8» у 228_27) не ущільнюється — мітка не підіймається',
   /if \(!b\.title\)\{ plan\.push\(\{group:'\(без назви, рядок ' \+ b\.hdr \+ '\)', rows:b\.a \+ '–' \+ b\.b, moved:0, skipped:/.test(fn('_payCompactCore')), true);
 
+{
+  const fe = fs.existsSync(path.join(__dirname, '..', '..', 'clients.html')) ? fs.readFileSync(path.join(__dirname, '..', '..', 'clients.html'), 'utf8') : '';
+  const be = src.slice(src.indexOf('var _VAC_EXCEPTIONS'), src.indexOf('];', src.indexOf('var _VAC_EXCEPTIONS')));
+  check('Виняток відпустки v7.741: Сапогов Рінат', 'Осокорки, Preschool 1 — «Стандарт» як Волошина; у бекенді й дзеркалі фронту',
+    {b: be.indexOf("'сапогов рінат'") >= 0, f: !fe || /VAC_EXCEPTIONS[\s\S]*?'сапогов рінат'[\s\S]*?\];/.test(fe)}, {b: true, f: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
