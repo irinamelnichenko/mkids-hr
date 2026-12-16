@@ -24,7 +24,14 @@ const txt = ((pv.locs || {})[ET.loc] || {}).texts.debt.join('\n');
 const num = (s) => Number(String(s).replace(/[^\d]/g, ''));
 const html = (s) => s.replace(/<[^>]+>/g, '').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
 const bot = {}; let cur = null, block = '';
+const KIND = {навчання: 'navch', допи: 'dop', харчування: 'harch', вступний: 'entry'};
 txt.split('\n').map(html).forEach((l) => {
+  // v7.740: «N. ПІБ — 38 440 ₴ (навчання 27 500 + допи 10 940)» / «(навчання)»
+  const one = /^\d+\.\s+(.+?)\s+—\s+([\d ]+)\s*₴\s*\((.+)\)$/.exec(l);
+  if (one){ cur = bot[one[1]] = {name: one[1]}; const parts = one[3].split(' + ');
+    if (parts.length === 1 && KIND[parts[0].trim()]) cur[KIND[parts[0].trim()]] = num(one[2]);
+    else parts.forEach((q) => { const m = /^(навчання|допи|харчування|вступний)\s+([\d ]+)/.exec(q.trim()); if (m) cur[KIND[m[1]]] = num(m[2]); });
+    return; }
   if (/^Винні за кілька/.test(l)) block = 'multi'; else if (/^Тільки навчання/.test(l)) block = 'navch'; else if (/^Тільки допи/.test(l)) block = 'dop'; else if (/^Тільки вступний/.test(l)) block = 'entry';
   const pos = /^\s{2}(навчання|допи|вступний)\s+([\d ]+)/.exec(l);
   if (pos && cur){ cur[{навчання: 'navch', допи: 'dop', вступний: 'entry'}[pos[1]]] = num(pos[2]); return; }

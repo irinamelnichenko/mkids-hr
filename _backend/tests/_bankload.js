@@ -9,6 +9,7 @@ module.exports = function(srcPath){
   const V = ['_APOSTROPHES', '_INV_HOMOGLYPH', 'INV_TG_MAX', 'BANK_DEBT_MIN', 'BANK_DEBT_LIST_MIN', 'MONTHS_CAL'].map(varLine);
   const F = ['toNum', '_lat2cyr', '_nameFold', '_nameFoldTight', '_journalNormName', '_bankWords', '_dopAnKid', '_levSalary', '_surnameSim', '_htmlEsc', '_invMoneyUa', '_bankMoney',
     '_bankChunks', '_bankInt', '_bankPadR', '_bankPadL', '_bankCode', '_bankKids', '_bankDebtGroups', '_bankCarried', '_bankDebtorsTexts',
+    ...(src.indexOf('\nfunction _bankDebtParts(') >= 0 ? ['_bankDebtParts'] : []),
     '_bankKidsFromRows', '_bankDebtorsCalc', '_bankEntryCalc', '_bankSuspectDebts', '_bankHoldFilter', '_invR2', '_prevYM', '_invBankView', '_invVerifyDiff',
     '_invCellErr', '_invPrecheckBlock', '_invPrecheckItems', '_yearlyDepartedIdx', '_isYearlyDeparted', '_invPayByName',
     '_kidLoose', '_kidIdName', '_kidSurname', '_kidLinkMap', '_kidRekey'].concat(src.indexOf('\nfunction _cardsFromPayPlan(') >= 0 ? ['_cardsFromPayPlan'] : []).concat(src.indexOf('\nfunction _invCarryCalc(') >= 0 ? ['_invCarryCalc', '_invStudyLines', '_fmtUahSrv'] : []).map(fn);

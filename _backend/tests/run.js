@@ -211,7 +211,7 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
     .concat([varBlock('BANK_INV_CAT_RULES')]).concat(src.indexOf('\nvar BANK_CAT_SHORT ') >= 0 ? [varBlock('BANK_CAT_SHORT')] : []);
   const Bf = ['_lat2cyr','_nameFold','_nameFoldTight','_journalNormName','_bankWords','_dopAnKid','_levSalary','_surnameSim','_htmlEsc','_invMoneyUa','_bankGroupsParse',...(src.indexOf('\nfunction _bankOwnersOk(') >= 0 ? ['_bankSharedSet','_bankOwnersOk','_bankOwners','_bankLocsOfChat','_bankTopicOwner','_bankLocTitle'] : []),'_bankChatFor','_bankLocOfChat','_bankMoney',
               '_bankNormCat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc','_bankOpexCalc','_bankInvOver','_bankOverNew','_bankChunks',
-              ...(src.indexOf('\nfunction _bankInt(') >= 0 ? ['_bankInt','_bankPadR','_bankPadL','_bankCode','_bankKids','_bankShortCat','_bankDebtGroups','_bankCarried'] : []),
+              ...(src.indexOf('\nfunction _bankInt(') >= 0 ? ['_bankInt','_bankPadR','_bankPadL','_bankCode','_bankKids','_bankShortCat','_bankDebtGroups','_bankCarried'].concat(src.indexOf('\nfunction _bankDebtParts(') >= 0 ? ['_bankDebtParts'] : []) : []),
               '_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankOverTexts','_bankCommentTarget','_bankSuspectDebts','_bankHoldFilter',
               ...(src.indexOf('\nfunction _bankInvCheck(') >= 0 ? ['_bankPrepaidFilter','_bankDmy','_bankInvIso','_bankSupKey','_bankInvCheck','_bankCleanChild'] : [])].map(fn);
   const K = new Function(Bv.concat(Bf).join('\n') + '\nreturn {' + ['_bankChatFor','_bankLocOfChat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc',
@@ -256,23 +256,21 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
         {list: [{name: 'Абраменко Тимофій', navch: null, dop: {debt: 10940, carried: 4340}}]});
   const dt = K._bankDebtorsTexts('Позняки', 'листопад', K._bankDebtorsCalc([{name: 'Абраменко Тимофій', bs: 27500, fs: 0, be: 10940, fe: 0, net: 21500, marks: 6600}],
         {[K._dopAnKid('Абраменко Тимофій')]: 'обіцяли до 15-го — Ірина (11.11)'}), [])[0];
-  check('банк: текст боржника з коментарем', 'кілька позицій: дитина й сума, під нею навчання · допи (без «за жовтень»); 💬',
-        {line: dt.split('\n').filter((l) => /^<code>/.test(l)).slice(0, 3), cmt: /💬 <i>обіцяли до 15-го/.test(dt)},
-        {line: ['<code>Абраменко Тимофій  38 440</code>', '<code>  навчання         27 500</code>', '<code>  допи             10 940</code>'], cmt: true});
-  // v7.546: групування й блоки (реальні Осокорки 16.11 — форма)
+  check('банк: текст боржника з коментарем', 'v7.740: один рядок «N. ПІБ — сума ₴ (навчання X + допи Y)»; 💬 під рядком',
+        {line: dt.split('\n').filter((l) => /^\d+\. /.test(l)), cmt: /💬 <i>обіцяли до 15-го/.test(dt)},
+        {line: ['1. Абраменко Тимофій — 38 440 ₴ (навчання 27 500 + допи 10 940)'], cmt: true});
+  // v7.740: один список за сумою (реальні Осокорки 16.11 — форма)
   const dg = K._bankDebtorsTexts('Осокорки', 'листопад', [
       {name: 'Боднік Віка', navch: {debt: 25500, carried: 25500}, dop: null, total: 25500},
       {name: 'Шевчук Саша', navch: {debt: 4200, carried: 0}, dop: {debt: 3810, carried: 1000}, total: 8010},
       {name: 'Іванова Марія', navch: null, dop: {debt: 7, carried: 0}, total: 7},
       {name: 'Курінний Михайло', navch: {debt: 31000, carried: 6000}, dop: null, total: 31000}],
     [{name: 'Боднік Віка', paid: 15000, fee: 19500}, {name: 'Драгунов Іван', paid: 20500, fee: 35500}], '16.11', 'жовтень')[0].split('\n');
-  check('банк: боржники по дітях', 'кожна дитина раз; блоки в порядку; за сумою; без «(… за жовтень)» (v7.553); дрібні суми теж; вступний «борг  (сплачено / сума)»; кілька позицій — рядок на позицію; разом',
-        {heads: dg.filter((l) => /^<b>(Винні|Тільки)/.test(l)), sub: dg[1], kur: dg.find((l) => /Курінний/.test(l)), ent: dg.find((l) => /Драгунов/.test(l)),
-         small: dg.some((l) => /Іванова Марія\s+7<\/code>/.test(l)), tot: dg.find((l) => /Разом боргу/.test(l)), bod: dg.filter((l) => /Боднік/.test(l)).length, bodPos: dg.slice(dg.findIndex((l) => /Боднік/.test(l)) + 1, dg.findIndex((l) => /Боднік/.test(l)) + 3)},
-        {heads: ['<b>Винні за кілька позицій</b> · 2 дитини · 38 010', '<b>Тільки навчання</b> · 1 дитина · 31 000', '<b>Тільки допи</b> · 1 дитина · 7', '<b>Тільки вступний</b> · 1 дитина · 15 000'],
-         sub: '<i>на 16.11 · оплата до 5-го</i>', kur: '<code>Курінний Михайло  31 000</code>', ent: '<code>Драгунов Іван     15 000  (20 500 / 35 500)</code>',
-         small: true, tot: '<b>Разом боргу: 84 017 ₴ · 5 дітей</b>', bod: 1,
-         bodPos: ['<code>  навчання        25 500</code>', '<code>  вступний         4 500  (15 000 / 19 500)</code>']});
+  check('банк: боржники одним списком', 'v7.740: за сумою від більшої; одна позиція — лише назва; кілька — «навчання X + вступний Y»; без блоків; разом + reply',
+        {rows: dg.filter((l) => /^\d+\. /.test(l)), blocks: dg.some((l) => /Винні|Тільки/.test(l)), sub: dg[1], tot: dg.find((l) => /Разом боргу/.test(l)), reply: dg.some((l) => /reply/.test(l))},
+        {rows: ['1. Курінний Михайло — 31 000 ₴ (навчання)', '2. Боднік Віка — 30 000 ₴ (навчання 25 500 + вступний 4 500)', '3. Драгунов Іван — 15 000 ₴ (вступний)',
+                '4. Шевчук Саша — 8 010 ₴ (навчання 4 200 + допи 3 810)', '5. Іванова Марія — 7 ₴ (допи)'],
+         blocks: false, sub: '<i>на 16.11 · оплата до 5-го</i>', tot: '<b>Разом боргу: 84 017 ₴ · 5 дітей</b>', reply: true});
   const ox = K._bankOpexTexts('Осокорки', 'листопад', K._bankOpexCalc([{name: 'КАНЦТОВАРИ', budget: 2000, spent: 1998}, {name: 'РЕМОНТ', budget: 4000, spent: 3000},
       {name: 'НЕЗАПЛАНОВАНІ ВИТРАТИ', budget: 3000, spent: 900}, {name: 'СНІДАНКИ', budget: 15000, spent: 6000}, {name: 'ІГРАШКИ', budget: 1500, spent: 0}, {name: 'Вода', budget: 800, spent: 0}],
       {'РЕМОНТ': 2200, '': 6362.51}), '16.11', 53.3)[0].split('\n');
@@ -3480,6 +3478,36 @@ if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
   check('Рік файлу v7.739: харчування в рахунку', '_invMealData: рік рахунку ≠ 2026 → _payRegFor(loc, рік), інакше реєстр',
     /var reg = \(!payYear \|\| Number\(payYear\) === PAY_BASE_YEAR\) \? _getLocationPaymentRegistry\(loc\) : _payRegFor\(loc, Number\(payYear\)\);/.test(im), true);
 }
+
+// ── v7.740: передоплата в Payment (228) — не борг; автобюджет не пише; бот / дашборд пропускають «covered» ──
+{
+  const PS = new Function('PREPAY_LUMP_MIN', 'PREPAY_LUMP_X', fn('_prepayScan') + '\nreturn _prepayScan;')(60000, 5);
+  const z = () => [0,0,0,0,0,0,0,0,0,0,0,0];
+  const B1 = z(), F1 = z(); B1[2] = 136620; F1[2] = 136620; B1[7] = 1600; F1[7] = 1600; B1[11] = 16500;   // Гончаренко Марк 2026
+  const B2 = z(), F2 = z(); B2[6] = 140760; F2[6] = 140760;                                              // Шихов Ігор: липень, далі порожньо
+  const B3 = z(), F3 = z(); for (let i = 0; i < 12; i++){ B3[i] = 17000; F3[i] = 17000; } B3[4] = 51000; F3[4] = 51000;   // погашення 3 міс — не передоплата
+  const B4 = z(), F4 = z(); B4[0] = 102000; F4[0] = 102000; for (let i = 1; i < 12; i++) B4[i] = 17000;     // 102 000 = 6 міс, із серпня — борг
+  const g = PS(B1, F1), sh = PS(B2, F2), d = PS(B3, F3), x = PS(B4, F4);
+  check('Передоплата v7.740: виявлення', 'Гончаренко: березень 136 620 покриває грудень 16 500; Шихов — без бюджетів нема чого покривати; 51 000 при 17 000/міс — не передоплата; 102 000 у січні покриває лютий–липень (6×17 000), серпень — уже борг; оплачений серпень Гончаренка — не «covered»',
+    {g: g && {credit: g.credit, cov: Object.keys(g.cov), from: g.from}, sh: sh && Object.keys(sh.cov).length, d: d, x: x && Object.keys(x.cov)},
+    {g: {credit: 136620, cov: ['12'], from: 3}, sh: 0, d: null, x: ['2', '3', '4', '5', '6', '7']});
+  const KR = fn('_bankKidsFromRows');
+  check('Передоплата v7.740: бот', '_bankKidsFromRows: статус місяця «covered» — навчання не в bs/fs і не в overN; допи — як були',
+    {cur: /var cvM = String\(row\[b \+ 5\] \|\| ''\) === 'covered';/.test(KR) && /if \(!cvM\)\{ x\.fs \+= toNum\(row\[b\]\); x\.bs \+=/.test(KR), prev: /dn0 = String\(row\[pb \+ 5\] \|\| ''\) === 'covered' \? 0 :/.test(KR)},
+    {cur: true, prev: true});
+  const cf = fn('_coverFor'), ag = fn('_aggYearLocRows');
+  check('Передоплата v7.740: покриття', '_coverFor: реєстр, інакше передоплата в Payment року ym; агрегатор сіє карту з уже прочитаних даних і бере рік ФАЙЛУ',
+    {fb: /_prepayDetMap\(loc, y\)/.test(cf), seed: /_prepayDetSeed\(loc, _promoFileYear\(ss\), data, cpm\)/.test(ag), yr: /_yY = _promoFileYear\(ss\)/.test(ag)}, {fb: true, seed: true, yr: true});
+  const ab = fn('_autoCreatePaymentForNewCard'), fe = src.slice(src.indexOf("trigger:'fee-added'") - 3000, src.indexOf("trigger:'fee-added'") + 200);
+  check('Передоплата v7.740: автобюджет зупинено', 'нова картка й «сума договору дописана» — місяці, які покриває передоплата, пропускаються',
+    {a: /if \(_skip0\[m\]\) continue;/.test(ab), b: /if \(_skip1\[m\]\)\{ prepaid\.push\(m\); continue; \}/.test(fe)}, {a: true, b: true});
+  const pd = (f) => { const h = fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8'); return /if\(String\(r\[M\+'-Статус'\]\|\|''\)==='covered'\) continue;/.test(h); };
+  if (fs.existsSync(path.join(__dirname, '..', '..', 'index.html')))
+    check('Передоплата v7.740: дашборд / «Борги та оплати»', 'борги минулих місяців без місяців «covered»', {i: pd('index.html'), c: pd('clients.html')}, {i: true, c: true});
+}
+
+check('pay27Compact v7.740: блоки без назви', 'резерв місць («Вільних 8» у 228_27) не ущільнюється — мітка не підіймається',
+  /if \(!b\.title\)\{ plan\.push\(\{group:'\(без назви, рядок ' \+ b\.hdr \+ '\)', rows:b\.a \+ '–' \+ b\.b, moved:0, skipped:/.test(fn('_payCompactCore')), true);
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));

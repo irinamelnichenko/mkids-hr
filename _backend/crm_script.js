@@ -5456,13 +5456,13 @@ function _bankPaidTexts(loc, items, dayLabel){
 function _bankDebtGroups(debtors, entries){
   var by = {}, order = [];
   var get = function(name){ var k = _dopAnKid(name); if (!by[k]){ by[k] = {name:name, navch:null, dop:null, entry:null, comment:''}; order.push(k); } return by[k]; };
-  (debtors || []).forEach(function(d){ var x = get(d.name); x.navch = d.navch; x.dop = d.dop; x.comment = d.comment || ''; });
+  (debtors || []).forEach(function(d){ var x = get(d.name); x.navch = d.navch; x.dop = d.dop; x.harch = d.harch || null; x.comment = d.comment || ''; });   // v7.740 + харчування
   (entries || []).forEach(function(e){ var debt = Math.round(((Number(e.fee) || 0) - (Number(e.paid) || 0)) * 100) / 100; if (debt < BANK_DEBT_LIST_MIN) return;
     var g = get(e.name); g.entry = {debt:debt, paid:Number(e.paid) || 0, fee:Number(e.fee) || 0, note:!!e.note, due:e.due || ''}; if (!g.comment && e.comment) g.comment = e.comment; });   // v7.627: коментар і до вступного
   var G = {multi:[], navch:[], dop:[], entry:[]};
   order.forEach(function(k){
-    var x = by[k], parts = (x.navch ? 1 : 0) + (x.dop ? 1 : 0) + (x.entry ? 1 : 0); if (!parts) return;
-    x.total = (x.navch ? x.navch.debt : 0) + (x.dop ? x.dop.debt : 0) + (x.entry ? x.entry.debt : 0);
+    var x = by[k], parts = (x.navch ? 1 : 0) + (x.dop ? 1 : 0) + (x.harch ? 1 : 0) + (x.entry ? 1 : 0); if (!parts) return;
+    x.total = (x.navch ? x.navch.debt : 0) + (x.dop ? x.dop.debt : 0) + (x.harch ? x.harch.debt : 0) + (x.entry ? x.entry.debt : 0);
     (parts > 1 ? G.multi : x.navch ? G.navch : x.dop ? G.dop : G.entry).push(x);
   });
   Object.keys(G).forEach(function(g){ G[g].sort(function(a, b){ return b.total - a.total || String(a.name).localeCompare(String(b.name), 'uk'); }); });
@@ -5473,35 +5473,28 @@ function _bankCarried(p, prevMonth){
   if (!p || !(p.carried >= 1)) return '';
   return p.carried >= p.debt - 0.5 ? ' (за ' + prevMonth + ')' : ' (' + _bankInt(p.carried) + ' за ' + prevMonth + ')';
 }
+// v7.740 (CFO 16.12): ОДИН список за сумою боргу (від більшої) для всіх локацій:
+//   «N. Прізвище Ім'я — сума ₴ (навчання)» / «(навчання 17 000 + допи 1 200)»; внизу «Разом боргу: … ₴ · N дітей» і рядок про reply.
+//   Передоплачених тут немає: місяць «covered» не дає боргу ще в _bankKidsFromRows.
+function _bankDebtParts(x){
+  var p = [];
+  if (x.navch) p.push(['навчання', x.navch.debt]);
+  if (x.dop) p.push(['допи', x.dop.debt]);
+  if (x.harch) p.push(['харчування', x.harch.debt]);
+  if (x.entry) p.push(['вступний', x.entry.debt]);
+  return p;
+}
 function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth){
   var G = _bankDebtGroups(debtors, entries), all = G.multi.concat(G.navch, G.dop, G.entry);
+  all.sort(function(a, b){ return b.total - a.total || String(a.name).localeCompare(String(b.name), 'uk'); });
   var head = '🔴 <b>Боржники — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · оплата до 5-го</i>' : '');
   if (!all.length) return [head + '\nБоргів за місяць немає ✅'];
-  prevMonth = prevMonth || 'минулий місяць';
-  var W = Math.min(26, all.reduce(function(m, x){ return Math.max(m, String(x.name).length); }, 0)), A = all.reduce(function(m, x){ return Math.max(m, _bankInt(x.total).length); }, 0);
-  var row = function(x, tail){ return _bankCode(_bankPadR(x.name, W) + '  ' + _bankPadL(_bankInt(x.total), A) + (tail || '')); };
-  var cmt = function(x){ return x.comment ? '\n   💬 <i>' + _htmlEsc(x.comment) + '</i>' : ''; };
-  var lines = [], tot = 0;
-  var block = function(list, title, fmt){
-    if (!list.length) return;
-    var sum = list.reduce(function(a, x){ return a + x.total; }, 0); tot += sum;
-    lines.push('\n<b>' + title + '</b> · ' + _bankKids(list.length) + ' · ' + _bankInt(sum));
-    list.forEach(function(x){ lines.push(fmt(x) + cmt(x)); });
-  };
-  // v7.550: вступний — «борг  (сплачено / сума)»; у «кілька позицій» кожна позиція окремим рядком з відступом, суми під сумою дитини
-  var entryTail = function(e){ if (e.note) return '  (' + (e.paid >= 0.5 ? _bankInt(e.paid) + ' / ' + _bankInt(e.fee) + ', ' : '') + (e.due ? 'до ' + e.due : 'борг') + ')';   // v7.648: з примітки CFO
-    return '  (' + _bankInt(e.paid) + ' / ' + _bankInt(e.fee) + ')'; };
-  block(G.multi, 'Винні за кілька позицій', function(x){
-    var p = [], L = W + 2 - 2;   // мітка позиції + сума вирівняні під колонку суми дитини
-    var pos = function(label, debt, tail){ p.push(_bankCode('  ' + _bankPadR(label, L) + _bankPadL(_bankInt(debt), A) + tail)); };
-    if (x.navch) pos('навчання', x.navch.debt, '');
-    if (x.dop) pos('допи', x.dop.debt, '');
-    if (x.entry) pos('вступний', x.entry.debt, entryTail(x.entry));
-    return row(x) + '\n' + p.join('\n');
+  var tot = 0, lines = [''];
+  all.forEach(function(x, i){
+    var p = _bankDebtParts(x); tot += x.total;
+    var what = p.length === 1 ? p[0][0] : p.map(function(q){ return q[0] + ' ' + _bankInt(q[1]); }).join(' + ');
+    lines.push((i + 1) + '. ' + _htmlEsc(x.name) + ' — ' + _bankInt(x.total) + ' ₴ (' + what + ')' + (x.comment ? '\n    💬 <i>' + _htmlEsc(x.comment) + '</i>' : ''));
   });
-  block(G.navch, 'Тільки навчання', function(x){ return row(x); });   // v7.553: без «(… за жовтень)»
-  block(G.dop, 'Тільки допи', function(x){ return row(x); });
-  block(G.entry, 'Тільки вступний', function(x){ return row(x, entryTail(x.entry)); });
   var foot = '\n<b>Разом боргу: ' + _bankInt(tot) + ' ₴ · ' + _bankKids(all.length) + '</b>\n\n<i>Коментар до боргу — відповіддю (reply) на цей список: «Прізвище: текст».</i>';
   return _bankChunks(head, lines, foot, '🔴 <b>Боржники — ' + _htmlEsc(loc) + '</b> (продовження)');
 }
@@ -5748,9 +5741,11 @@ function _bankKidsFromRows(rows, M, Y, prevRows){
     var name = String(row[5] || '').trim(); if (!name || /^\(без імені/i.test(name) || row[row.length - 1] === 'так') return;
     var k = _dopAnKid(name), b = 6 + (M - 1) * 6, rl = String(row[0] || '').trim();
     var x = by[k] || (by[k] = {name:name, bs:0, fs:0, be:0, fe:0, net:null, marks:0, overN:0, overD:0, overMonths:{n:[], d:[]}});
-    x.fs += toNum(row[b]); x.fe += toNum(row[b + 1]); x.bs += OB(rl, name, Y, M, toNum(row[b + 3])); x.be += toNum(row[b + 4]);
+    var cvM = String(row[b + 5] || '') === 'covered';   // v7.740: місяць покрито передоплатою — навчання не борг
+    if (!cvM){ x.fs += toNum(row[b]); x.bs += OB(rl, name, Y, M, toNum(row[b + 3])); } else x.covered = true;
+    x.fe += toNum(row[b + 1]); x.be += toNum(row[b + 4]);
     for (var pm0 = upTo(String(row[0] || '').trim()) + 1; pm0 < M; pm0++){   // v7.537: непогашена переплата попередніх місяців року (Σ факт − бюджет); v7.648 — після закритих CFO
-      var pb = 6 + (pm0 - 1) * 6, dn0 = toNum(row[pb]) - OB(rl, name, Y, pm0, toNum(row[pb + 3])), dd0 = toNum(row[pb + 1]) - toNum(row[pb + 4]);
+      var pb = 6 + (pm0 - 1) * 6, dn0 = String(row[pb + 5] || '') === 'covered' ? 0 : toNum(row[pb]) - OB(rl, name, Y, pm0, toNum(row[pb + 3])), dd0 = toNum(row[pb + 1]) - toNum(row[pb + 4]);   // v7.740
       x.overN += dn0; x.overD += dd0;
       if (dn0 >= BANK_DEBT_MIN) x.overMonths.n.push(String(MONTHS_CAL[pm0 - 1]).toLowerCase() + ' +' + _bankMoney(dn0));
       if (dd0 >= BANK_DEBT_MIN) x.overMonths.d.push(String(MONTHS_CAL[pm0 - 1]).toLowerCase() + ' +' + _bankMoney(dd0));
@@ -11810,7 +11805,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.739', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.740', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -20293,6 +20288,7 @@ function _aggYearLocRows(cfgRow, now, updateStr){
       Logger.log(loc + ' [рік]: віддано блоків під-локаціям — ' + (_yb2 - groups.length));
     }
   }
+  try { _prepayDetSeed(loc, _promoFileYear(ss), data, cpm); } catch(_pd){ Logger.log('[prepayDet] seed %s: %s', loc, _pd && _pd.message); }   // v7.740: передоплата в Payment — без повторного читання
   var nameToRow = {};
   for (var ri = 3; ri < data.length; ri++) {
     var nc = trim(String(data[ri][0] || ''));
@@ -20312,7 +20308,7 @@ function _aggYearLocRows(cfgRow, now, updateStr){
       var factYear  = 0;
       var budYear   = 0;
       var factToday = 0;
-      var factDebt = 0, budDebt = 0, _yY = now.getFullYear();   // v7.415: борг без місяців, покритих передоплатою
+      var factDebt = 0, budDebt = 0, _yY = _promoFileYear(ss);   // v7.415: борг без місяців, покритих передоплатою; v7.740: рік ФАЙЛУ (грудень 2026 у січні 2027 — місяці 2026)
       for (var mi = 0; mi < 12; mi++) {
         var col = 1 + mi * _LOy.cpm;                  // v7.103: старт блоку за cpm локації
         var fs  = rowData ? toNum(rowData[col + _LOy.factNavch]) : 0;  // Факт навч
@@ -35559,6 +35555,7 @@ function _payCompactCore(ss, sh, cpm, opt){
     var plan = [], moves = [];
     blocks.forEach(function(b){
       if (opt.onlyHdr && b.hdr !== opt.onlyHdr) return;
+      if (!b.title){ plan.push({group:'(без назви, рядок ' + b.hdr + ')', rows:b.a + '–' + b.b, moved:0, skipped:'блок без назви — резерв місць («Вільних N»), не ущільнюємо'}); return; }   // v7.740: 228_27 рядки 236/257
       var kinds = []; for (var q = b.a; q <= b.b; q++) kinds.push(isEmpty(q) ? 0 : 1);
       var cnt = 0;
       while (true){
@@ -36395,8 +36392,10 @@ function _autoCreatePaymentForNewCard(data){
     var sum = Number(data.monthlyFee) || 0, budgetMonths = [];
     if (sum > 0){
       var y = (new Date()).getFullYear(), m0 = (new Date()).getMonth() + 1;
-      var regYm = '';
+      var regYm = '', _ms0 = []; for (var _q = m0; _q <= 12; _q++) _ms0.push(_q);
+      var _skip0 = {}; try { _skip0 = _prepaySkipMonths(loc, y, name, _ms0, sum); } catch(_sk){}   // v7.740: передоплата — не писати
       for (var m = m0; m <= 12; m++){
+        if (_skip0[m]) continue;
         var sb = setLocPaymentBudget({loc:loc, name:name, year:y, month:m, value:sum, dryRun:false, registry:true, by:by, reason:'авто-бюджет зі створення картки'});
         if (sb && sb.ok){ budgetMonths.push(m); if (sb.registry && !regYm) regYm = y + '-' + ('0' + m).slice(-2); }
       }
@@ -36434,8 +36433,11 @@ function _paymentOnCardUpdate(data, oldRow){
       return r;
     }
     if (oldFee <= 0 && newFee > 0){
-      var y = (new Date()).getFullYear(), m0 = (new Date()).getMonth() + 1, filled = [], kept = [];
+      var y = (new Date()).getFullYear(), m0 = (new Date()).getMonth() + 1, filled = [], kept = [], prepaid = [];
+      var _ms1 = []; for (var _q1 = m0; _q1 <= 12; _q1++) _ms1.push(_q1);
+      var _skip1 = {}; try { _skip1 = _prepaySkipMonths(loc, y, name, _ms1, newFee); } catch(_sk1){}   // v7.740: передоплата покриває — бюджет не ставимо
       for (var m = m0; m <= 12; m++){
+        if (_skip1[m]){ prepaid.push(m); continue; }
         var pre = setLocPaymentBudget({loc:loc, name:name, year:y, month:m, value:newFee, dryRun:true});
         if (!pre || !pre.ok){ if (m === m0) return {status:'error', error:(pre && pre.error) || 'бюджет не записано', trigger:'fee-added'}; continue; }
         if (Number(pre.before) !== 0){ kept.push(m); continue; }
@@ -36444,7 +36446,7 @@ function _paymentOnCardUpdate(data, oldRow){
       }
       if (data._regYm) _promoSetRegFrom(data.id, data._regYm);   // v7.418: порожні клітинки нової дитини — формула реєстру
       if (filled.length) _aggregateOneLoc(loc);
-      return {status:'budget', budgetMonths:filled, keptMonths:kept, trigger:'fee-added'};
+      return {status:'budget', budgetMonths:filled, keptMonths:kept, prepaidMonths:prepaid, trigger:'fee-added'};
     }
     return null;
   } catch(e){ return {status:'error', error:String(e && e.message || e)}; }
@@ -51447,13 +51449,84 @@ function _coverLocMatch(a, b){
 function _coverFor(ym, cardId, name, loc){
   if (!ym) return null;
   var nk = name ? _normNameVac(name) : '';
-  return _coverList().filter(function(c){
+  var hit = _coverList().filter(function(c){
     if (c.status !== 'діє' || !c.from || !c.to || ym < c.from || ym > c.to) return false;
     if (cardId && c.cardId === cardId) return true;
     return !!nk && _normNameVac(c.name) === nk && (!loc || _coverLocMatch(loc, c.loc));
   })[0] || null;
+  if (hit || !nk || !loc) return hit;
+  // v7.740: передоплата, внесена прямо в Payment року ym (сума покриває накопичені бюджети)
+  var y = Number(String(ym).slice(0, 4)), m = Number(String(ym).slice(5, 7)), sc = y && m ? (_prepayDetMap(loc, y) || {})[nk] : null;
+  if (!sc || !sc.cov[m]) return null;
+  var p2 = function(x){ return y + '-' + ('0' + x).slice(-2); };
+  return {id:'PAY-' + y, name:name, loc:loc, from:p2(sc.from), to:p2(sc.to), amount:sc.credit, promoId:'передоплата в Payment', status:'діє', detected:true};
 }
 function _coverText(c){ return 'покрито передоплатою ' + c.from + '…' + c.to + ' (' + Math.round(c.amount) + ' грн, ' + c.promoId + ')'; }
+// ═══ v7.740: ПЕРЕДОПЛАТА, ВНЕСЕНА ПРЯМО В PAYMENT (річна оплата 228: бюджет = факт місяця оплати, напр. 140 760 у липні) ═══
+//   Правило CFO 16.12: борг = накопичені бюджети навчання з початку року по місяць − уся передоплата (− інші оплати);
+//   поки передоплата покриває — місяць «covered» (💳 Передоплата): не боржник ні на дашборді, ні в «Борги та оплати», ні в рахунку, ні в боті.
+//   Разова оплата = місяць, де факт навчання ≥ PREPAY_LUMP_MIN і ≥ PREPAY_LUMP_X × звичайного бюджету року, а бюджет того місяця = факту (CFO записала
+//   передоплату бюджетом). Реєстр «Покриття» (A3) — як і був; це — для передоплат без запису в реєстрі.
+var PREPAY_LUMP_MIN = 60000, PREPAY_LUMP_X = 5;   // річна/піврічна оплата; погашення боргу за 2–4 місяці — не передоплата
+// B, F — 12 бюджетів / фактів навчання. → null | {credit, lumps:[1..12], cov:{m:true}, from, to}
+function _prepayScan(B, F){
+  var reg = [], lumps = [];
+  for (var i = 0; i < 12; i++){ var b = Number(B[i]) || 0, f = Number(F[i]) || 0;
+    if (f >= PREPAY_LUMP_MIN && Math.abs(b - f) <= 1) lumps.push(i); else if (b > 0) reg.push(b); }
+  if (!lumps.length) return null;
+  reg.sort(function(x, y){ return x - y; });
+  var med = reg.length ? reg[Math.floor(reg.length / 2)] : 0;
+  lumps = lumps.filter(function(i){ return !med || (Number(F[i]) || 0) >= PREPAY_LUMP_X * med; });
+  if (!lumps.length) return null;
+  var credit = 0, isL = {}; lumps.forEach(function(i){ credit += Number(F[i]) || 0; isL[i] = true; });
+  var rem = credit, cov = {}, to = 0;
+  for (var m = lumps[0] + 1; m < 12; m++){
+    if (isL[m]) continue;
+    rem += (Number(F[m]) || 0) - (Number(B[m]) || 0);
+    if (rem < -0.5) break;
+    if ((Number(B[m]) || 0) > (Number(F[m]) || 0) + 0.5){ cov[m + 1] = true; to = m + 1; }   // лише недоплачені місяці (оплачений — і так «paid»)
+  }
+  return {credit:credit, lumps:lumps.map(function(i){ return i + 1; }), cov:cov, from:lumps[0] + 1, to:to};
+}
+var _PREPAY_DET = {};
+function _prepayDetKey(loc, y){ return _nameFold(loc) + '|' + y; }
+// Із даних аркуша Payment (data — getValues, cpm) — {nk → scan}. Без зайвого читання: агрегатор кладе свої дані сюди.
+function _prepayDetSeed(loc, y, data, cpm){
+  var LO = _paymentLayout(cpm || 5), C = cpm || 5, map = {};
+  for (var r = 3; r < (data || []).length; r++){
+    var nm = trim(String(data[r][0] || '')); if (!nm || isGroupHeaderRow(data[r], 1)) continue;
+    var B = [], F = [];
+    for (var m = 0; m < 12; m++){ var c = 1 + m * C; B.push(toNum(data[r][c + LO.budNavch])); F.push(toNum(data[r][c + LO.factNavch])); }
+    var sc = _prepayScan(B, F); if (!sc) continue;
+    sc.B = B; sc.F = F;
+    var nk = _normNameVac(nm), old = map[nk];
+    if (!old || sc.credit > old.credit) map[nk] = sc;
+  }
+  _PREPAY_DET[_prepayDetKey(loc, y)] = map;
+  return map;
+}
+// v7.740: автобюджет (нова картка / дописана сума) — місяці, які передоплата покрила б: туди бюджет НЕ пишемо (CFO 16.12 — «якщо система — зупини»).
+//   Реєстр «Покриття» або передоплата в Payment року y. → {m:true}
+function _prepaySkipMonths(loc, y, name, months, fee){
+  var out = {}, nk = _normNameVac(name);
+  (months || []).forEach(function(m){ try { if (_coverFor(y + '-' + ('0' + m).slice(-2), '', name, loc)) out[m] = true; } catch(_c){} });
+  var sc = (_prepayDetMap(loc, y) || {})[nk];
+  if (sc && sc.B){
+    var B = sc.B.slice(); (months || []).forEach(function(m){ if (!(Number(B[m - 1]) > 0)) B[m - 1] = Number(fee) || 0; });
+    var s2 = _prepayScan(B, sc.F); if (s2) Object.keys(s2.cov).forEach(function(m){ if ((months || []).indexOf(Number(m)) >= 0) out[Number(m)] = true; });
+  }
+  return out;
+}
+function _prepayDetMap(loc, y){
+  var k = _prepayDetKey(loc, y); if (_PREPAY_DET.hasOwnProperty(k)) return _PREPAY_DET[k];
+  _PREPAY_DET[k] = {};
+  try {
+    var reg = (Number(y) === PAY_BASE_YEAR) ? _getLocationPaymentRegistry(loc) : _payRegFor(loc, Number(y));
+    if (!reg || !reg.sheetId) return _PREPAY_DET[k];
+    var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName || 'Payment') || ss.getSheets()[0];
+    return _prepayDetSeed(loc, y, sh.getDataRange().getValues(), reg.colsPerMonth || 5);
+  } catch(e){ Logger.log('[prepayDet] %s %s: %s', loc, y, e && e.message); return _PREPAY_DET[k]; }
+}
 // Статус місяця. Місяць у межах покриття передоплатою — 'covered': борг за нього не рахується і не доганяється.
 function _payStatus(fs, fe, bs, be, covered){
   if (covered) return 'covered';
