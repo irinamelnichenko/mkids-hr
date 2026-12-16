@@ -3451,6 +3451,10 @@ if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
     {nc:/_payPlaceFor\(data, blk, y\)/.test(src), tr:/_payPlaceFor\(data, tgt, y\)/.test(src), notify:/_payGroupFullNotify\(blk\.title/.test(src) && /_payGroupFullNotify\(tgt\.title/.test(src),
      add26:/var _plan = _blk \? _payInsertPlan\(data, _blk\)/.test(src)},
     {nc:true, tr:true, notify:true, add26:true});
+  check('Payment 2027+ v7.737: перехід не лишає пропуску', 'очищений рядок старої групи — одразу в кінець групи ядром pay27Compact (лише ця група, контроль і відкат); pay27Compact — те саме ядро',
+    {tr:/_payCompactCore\(f\.ss, f\.sh, f\.cpm, \{dryRun:false, onlyHdr:sHdr\}\)/.test(src), only:/if \(opt\.onlyHdr && b\.hdr !== opt\.onlyHdr\) return;/.test(src),
+     api:/var res = _payCompactCore\(ss, sh, reg\.colsPerMonth \|\| 5, \{dryRun:dryRun\}\);/.test(src), rollback:/res\.rolledBack = true/.test(fn('_payCompactCore'))},
+    {tr:true, only:true, api:true, rollback:true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

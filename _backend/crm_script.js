@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.736', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.737', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -14433,6 +14433,11 @@ function payGroupTransfer(body){
           f.sh.getRange(sRow2, 1, 1, W).copyTo(f.sh.getRange(r2, 1, 1, W));
           f.sh.getRange(sRow2, 1, 1, monthsCols + 1).clearContent();
           rec.newRow = r2; rec.sourceRowNow = sRow2; rec.sumFixed = plan.full ? _payFixBlockSum(f.sh, tgt.title) : 0;
+          // v7.737: очищений рядок — одразу в кінець своєї (старої) групи, з тим самим контролем підсумків і відкатом
+          try {
+            var sHdr = sb.hdr + (plan.full && r2 <= sb.hdr ? 1 : 0), cmp = _payCompactCore(f.ss, f.sh, f.cpm, {dryRun:false, onlyHdr:sHdr});
+            rec.compact = {ok:cmp.ok, moves:cmp.moves, rolledBack:!!cmp.rolledBack, problems:cmp.problems || [], error:cmp.error || ''};
+          } catch(_cp){ rec.compact = {ok:false, error:String(_cp && _cp.message || _cp)}; }
         } else if (M === 1){
           var dest = plan.after ? plan.after + 1 : plan.before;
           f.sh.moveRows(f.sh.getRange(s1, 1), dest);
@@ -35482,7 +35487,20 @@ function pay27Compact(body){
     var reg = _payRegFor(loc, year); if (!reg || !reg.sheetId) return {ok:false, error:'файлу Payment ' + year + ' для «' + loc + '» немає'};
     var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName('Payment');
     if (!sh) return {ok:false, error:'аркуша Payment немає'};
-    var cpm = reg.colsPerMonth || 5, LO = _paymentLayout(cpm), budCol1 = 1 + LO.budNavch + 1;
+    var res = _payCompactCore(ss, sh, reg.colsPerMonth || 5, {dryRun:dryRun});
+    res.loc = loc; res.year = year; res.file = ss.getName();
+    if (!dryRun && res.moves){
+      try { _moneyJournalLog([{by:body.actorId, route:'pay27Compact', loc:loc, name:'(порожні рядки)', year:year, month:'', col:'рядки', before:'', after:res.moves + ' переміщено' + (res.rolledBack ? ', відкочено' : ''), reason:'порожні рядки в кінець групи'}]); } catch(_l){}
+    }
+    return res;
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+}
+// v7.737 Ядро pay27Compact: порожні рядки в кінець групи + контроль до/після з відкатом. opt.onlyHdr — лише група з цим рядком заголовка.
+function _payCompactCore(ss, sh, cpm, opt){
+  opt = opt || {};
+  var dryRun = opt.dryRun !== false;
+  {
+    var LO = _paymentLayout(cpm), budCol1 = 1 + LO.budNavch + 1;
     var lr = sh.getLastRow(), lc = sh.getLastColumn();
     var Fm = sh.getRange(1, budCol1, lr, 1).getFormulas(), L = _colLetter(budCol1 - 1), blocks = [];
     for (var r = 1; r <= lr; r++){
@@ -35531,6 +35549,7 @@ function pay27Compact(body){
     };
     var plan = [], moves = [];
     blocks.forEach(function(b){
+      if (opt.onlyHdr && b.hdr !== opt.onlyHdr) return;
       var kinds = []; for (var q = b.a; q <= b.b; q++) kinds.push(isEmpty(q) ? 0 : 1);
       var cnt = 0;
       while (true){
@@ -35541,7 +35560,7 @@ function pay27Compact(body){
       }
       plan.push({group:b.title || ('(без назви, рядок ' + b.hdr + ')'), rows:b.a + '–' + b.b, moved:cnt});
     });
-    var res = {ok:true, loc:loc, year:year, file:ss.getName(), dryRun:dryRun, groups:plan, moves:moves.length,
+    var res = {ok:true, dryRun:dryRun, groups:plan, moves:moves.length,
       before:{groups:S0.hdrs, total:S0.tot, errors:S0.errs}};
     if (dryRun || !moves.length) return res;
     moves.forEach(function(mv){ sh.moveRows(sh.getRange(mv.from + ':' + mv.from), mv.dest); });
@@ -35558,9 +35577,8 @@ function pay27Compact(body){
       res.rolledBack = true; res.restored = (S2.rows === S0.rows && S2.outside === S0.outside && JSON.stringify(S2.hdrs) === JSON.stringify(S0.hdrs) && S2.errs === S0.errs);
       res.ok = false; res.error = 'контроль не пройшов — переміщення відкочено';
     }
-    try { _moneyJournalLog([{by:body.actorId, route:'pay27Compact', loc:loc, name:'(порожні рядки)', year:year, month:'', col:'рядки', before:'', after:moves.length + ' переміщено' + (bad.length ? ', відкочено' : ''), reason:'порожні рядки в кінець групи'}]); } catch(_l){}
     return res;
-  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+  }
 }
 
 // v7.57 ТОЧКОВЕ ВІДНОВЛЕННЯ клітинки «Бюджет навч» пер-лок файлу + синхронізація журналу.
