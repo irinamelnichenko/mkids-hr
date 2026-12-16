@@ -11810,7 +11810,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.738', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.739', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -35729,6 +35729,7 @@ function setLocPaymentBudget(body){
     var name=String(body.name||'').trim(); var value=Number(body.value); var disc=Number(body.disc||0);
     if(!loc||!month||!name||isNaN(value)) return {ok:false,error:'loc/month/name/value обовʼязкові'};
     if (_isMonthClosed(year, month)) return _closedMonthError(year, month);   // v7.91
+    if (year !== PAY_BASE_YEAR) return {ok:false, code:'OTHER_YEAR', error:'Payment ' + year + ' — інший файл (рік ' + year + '); цей інструмент пише лише у файли ' + PAY_BASE_YEAR + ', запис у файл ' + year + ' не зроблено'};   // v7.739 setLocPaymentBudget: раніше рік ≠ 2026 писав у файл 2026 (колонка того ж місяця) — тепер відмова
     var reg=_getLocationPaymentRegistry(loc);
     if(!reg||!reg.sheetId) return {ok:false,error:'Локацію не знайдено в реєстрі'};
     var ss=SpreadsheetApp.openById(reg.sheetId);
@@ -35828,6 +35829,7 @@ function addLocPaymentStudyDiscount(body){
     if (!loc || !name || !(month >= 1 && month <= 12) || !(amount > 0)) return {ok:false, error:'потрібні loc, name, month 1–12, amount > 0'};
     if (_isMonthClosed(year, month)) return _closedMonthError(year, month);
     if (PAY_READONLY_YEARS[year]) return {ok:false, error:'Файли ' + year + ' — лише читання'};
+    if (year !== PAY_BASE_YEAR) return {ok:false, code:'OTHER_YEAR', error:'Payment ' + year + ' — інший файл (рік ' + year + '); цей інструмент пише лише у файли ' + PAY_BASE_YEAR + ', запис у файл ' + year + ' не зроблено'};   // v7.739 addLocPaymentStudyDiscount: раніше рік ≠ 2026 писав у файл 2026 (колонка того ж місяця) — тепер відмова
     var ym = year + '-' + ('0' + month).slice(-2);
     var reg = _getLocationPaymentRegistry(loc); if (!reg || !reg.sheetId) return {ok:false, error:'Локацію не знайдено в реєстрі'};
     var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0], data = sh.getDataRange().getValues();
@@ -35886,6 +35888,7 @@ function addLocPaymentDop(body){
     if (!loc || !month || month < 1 || month > 12 || !name || isNaN(delta))
       return {ok:false, error:'loc/month(1-12)/name/delta обовʼязкові'};
     if (_isMonthClosed(year, month)) return _closedMonthError(year, month);   // v7.91
+    if (year !== PAY_BASE_YEAR) return {ok:false, code:'OTHER_YEAR', error:'Payment ' + year + ' — інший файл (рік ' + year + '); цей інструмент пише лише у файли ' + PAY_BASE_YEAR + ', запис у файл ' + year + ' не зроблено'};   // v7.739 addLocPaymentDop: раніше рік ≠ 2026 писав у файл 2026 (колонка того ж місяця) — тепер відмова
     var reg = _getLocationPaymentRegistry(loc);
     if (!reg || !reg.sheetId) return {ok:false, error:'Локацію "' + loc + '" не знайдено в реєстрі'};
     var ss = SpreadsheetApp.openById(reg.sheetId);
@@ -38726,7 +38729,7 @@ function _invMealData(loc, payMonth, payYear, extMonth, extYear){
   if (_INV_MEAL_MEMO.hasOwnProperty(key)) return _INV_MEAL_MEMO[key];
   var out = null;
   try {
-    var reg = _getLocationPaymentRegistry(loc);
+    var reg = (!payYear || Number(payYear) === PAY_BASE_YEAR) ? _getLocationPaymentRegistry(loc) : _payRegFor(loc, Number(payYear));   // v7.739: файл року рахунку (січень 2027 → 228_27), не 2026
     var cpm = reg ? (reg.colsPerMonth || 5) : 5, LO = _paymentLayout(cpm);
     if (reg && reg.sheetId && cpm === 7 && LO.budHarch != null){
       var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];

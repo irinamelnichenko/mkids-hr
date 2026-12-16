@@ -3467,6 +3467,20 @@ if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
     {reg:true, next:true, once:true, filt:true});
 }
 
+// ── v7.739: рік ≠ 2026 — не писати у файл 2026; харчування в рахунку — з файлу року ──
+{
+  const g = /if \(year !== PAY_BASE_YEAR\) return \{ok:false, code:'OTHER_YEAR'/;
+  const sb = fn('setLocPaymentBudget'), sd = fn('addLocPaymentStudyDiscount'), ad = fn('addLocPaymentDop'), im = fn('_invMealData');
+  const before = (src, a, b) => src.indexOf(a) >= 0 && src.indexOf(a) < src.indexOf(b);
+  check('Рік файлу v7.739: ручні інструменти', 'setLocPaymentBudget / addLocPaymentStudyDiscount / addLocPaymentDop — відмова для року ≠ 2026 ДО відкриття реєстру 2026',
+    {sb:g.test(sb) && before(sb, "code:'OTHER_YEAR'", '_getLocationPaymentRegistry(loc)'),
+     sd:g.test(sd) && before(sd, "code:'OTHER_YEAR'", '_getLocationPaymentRegistry(loc)'),
+     ad:g.test(ad) && before(ad, "code:'OTHER_YEAR'", '_getLocationPaymentRegistry(loc)')},
+    {sb:true, sd:true, ad:true});
+  check('Рік файлу v7.739: харчування в рахунку', '_invMealData: рік рахунку ≠ 2026 → _payRegFor(loc, рік), інакше реєстр',
+    /var reg = \(!payYear \|\| Number\(payYear\) === PAY_BASE_YEAR\) \? _getLocationPaymentRegistry\(loc\) : _payRegFor\(loc, Number\(payYear\)\);/.test(im), true);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
