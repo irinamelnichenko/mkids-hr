@@ -15,6 +15,7 @@
  * МАРШРУТИ (шлях вибирає бота, секрет у query лишається як є):
  *   POST /invoice?s=<INVOICE_WEBHOOK_SECRET>  → exec?action=tgInvoiceWebhook&s=…
  *   POST /leads?s=<TG_WEBHOOK_SECRET>         → exec?action=tgWebhook&s=…
+ *   POST /hr?s=<HR_WEBHOOK_SECRET>            → exec?action=tgHrWebhook&s=…   (v7.746 бот «Кадри»)
  *
  * ЗМІННІ (Cloudflare → Worker → Settings → Variables):
  *   EXEC_URL — https://script.google.com/macros/s/<deployment-id>/exec
@@ -29,6 +30,7 @@
 const ROUTES = {
   '/invoice': 'tgInvoiceWebhook',   // бот рахунків
   '/leads':   'tgWebhook',          // бот лідів
+  '/hr':      'tgHrWebhook',        // v7.746 бот «m.kids Кадри» (секрет HR_WEBHOOK_SECRET)
 };
 
 export default {

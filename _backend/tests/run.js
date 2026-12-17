@@ -3585,6 +3585,51 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {pay: true, sal: true, salF: true, pred: true, predF: true, notify: true});
 }
 
+// v7.746: бот «Кадри» — чисті перевірки (дати, дні, перетин заявок, залишок відпустки, ролі, ПІБ, оклад)
+{
+  const names = ['_hrParseDate','_hrIsoToDmy','_hrDays','_hrAddDays','_hrOverlap','_hrConflicts','_hrVacLeft','_hrReviewerRole','_hrSubmitRole','_hrPibOk','_hrSalary','_hrKindOf'];
+  const H = new Function('Utilities', [varBlock('HR_ST'), varBlock('HR_KINDS'), ...names.map(fn), 'return {' + names.join(',') + '};'].join('\n'))({formatDate: () => ''});
+  check('кадри v7.746: дати', 'ДД.ММ.РРРР / ДД.ММ (рік сьогодні) / ДД.ММ.РР; 31.02 і сміття — порожньо',
+    {a: H._hrParseDate('05.01.2027', '2026-12-17'), b: H._hrParseDate('5.1', '2026-12-17'), c: H._hrParseDate('05.01.27', '2026-12-17'),
+     d: H._hrParseDate('31.02.2027', '2026-12-17'), e: H._hrParseDate('завтра', '2026-12-17'), f: H._hrIsoToDmy('2027-01-05')},
+    {a: '2027-01-05', b: '2026-01-05', c: '2027-01-05', d: '', e: '', f: '05.01.2027'});
+  check('кадри v7.746: календарні дні', 'включно; через Новий рік і лютий; кінець раніше — 0',
+    {a: H._hrDays('2027-01-01', '2027-01-14'), b: H._hrDays('2026-12-28', '2027-01-03'), c: H._hrDays('2027-02-27', '2027-03-01'), d: H._hrDays('2027-01-02', '2027-01-01'), e: H._hrAddDays('2026-12-31', 1)},
+    {a: 14, b: 7, c: 3, d: 0, e: '2027-01-01'});
+  const rows = [
+    {id: 'K-1', type: 'Відпустка · щорічна', loc: 'Позняки', emp: 'Коваль Марта', from: '2027-01-05', to: '2027-01-18', status: 'нова'},
+    {id: 'K-2', type: 'Лікарняний', loc: 'Позняки', emp: 'Іваненко Олена', from: '2027-01-10', to: '', status: 'прийнято'},
+    {id: 'K-3', type: 'Відпустка · щорічна', loc: 'Позняки', emp: 'Коваль Марта', from: '2027-02-01', to: '2027-02-05', status: 'відхилено'},
+    {id: 'K-4', type: 'Прийом', loc: 'Позняки', emp: 'Коваль Марта', from: '2027-01-01', to: '', status: 'нова'}];
+  const ids = (r) => r.map((x) => x.id);
+  check('кадри v7.746: перетин заявок', 'той самий працівник і локація; відхилені й прийом не рахуються; відкритий лікарняний блокує все після початку',
+    {overlap: ids(H._hrConflicts(rows, 'Позняки', 'Коваль  Марта', '2027-01-18', '2027-01-20')), edge: ids(H._hrConflicts(rows, 'Позняки', 'Коваль Марта', '2027-01-19', '2027-01-25')),
+     rejected: ids(H._hrConflicts(rows, 'Позняки', 'Коваль Марта', '2027-02-02', '2027-02-03')), otherLoc: ids(H._hrConflicts(rows, 'Оранж', 'Коваль Марта', '2027-01-06', '2027-01-07')),
+     openSick: ids(H._hrConflicts(rows, 'Позняки', 'Іваненко Олена', '2027-03-01', '2027-03-02')), beforeSick: ids(H._hrConflicts(rows, 'Позняки', 'Іваненко Олена', '2027-01-01', '2027-01-09')),
+     closeSelf: ids(H._hrConflicts(rows, 'Позняки', 'Іваненко Олена', '2027-01-10', '2027-01-15', 'K-2'))},
+    {overlap: ['K-1'], edge: [], rejected: [], otherLoc: [], openSick: ['K-2'], beforeSick: [], closeSelf: []});
+  const vr = [['Коваль Марта Іванівна', 'ФОП Мельніченко', '12', '01.12.2026'], ['Коваль Марта', 'ЗО Мандаринка', '20', '01.12.2026'], ['Петренко Ія', '', '', '']];
+  check('кадри v7.746: залишок відпустки', 'ПІБ з по батькові збігається; за юрособою точніше; порожній залишок = не внесено',
+    {any: H._hrVacLeft(vr, 'Коваль Марта', '').left, legal: H._hrVacLeft(vr, 'Коваль Марта', 'ЗО Мандаринка').left, none: H._hrVacLeft(vr, 'Петренко Ія', ''), miss: H._hrVacLeft(vr, 'Сидоренко Ольга', '')},
+    {any: 12, legal: 20, none: null, miss: null});
+  check('кадри v7.746: ролі, ПІБ, оклад, тип', 'рішення — CFO і hr*; подача — директор/CFO/HR; ПІБ 2–4 слова; оклад > 0',
+    {rv: [H._hrReviewerRole('CFO'), H._hrReviewerRole('hr_trainer'), H._hrReviewerRole('director'), H._hrReviewerRole('cco')],
+     sub: [H._hrSubmitRole('director', 7), H._hrSubmitRole('nurse', 9), H._hrSubmitRole('ceo', 1)],
+     pib: [H._hrPibOk("Шевченко Олена Петрівна"), H._hrPibOk("Ім'я"), H._hrPibOk('Коваль 123')],
+     sal: [H._hrSalary('18 000'), H._hrSalary('-5'), H._hrSalary('abc'), H._hrSalary('12500,5')],
+     kind: [H._hrKindOf('Відпустка · без збереження ЗП'), H._hrKindOf('Лікарняний'), H._hrKindOf('Інше')]},
+    {rv: [true, true, false, false], sub: [true, false, true], pib: [true, false, false], sal: [18000, 0, 0, 12500.5], kind: ['vac', 'sick', null]});
+  const wh = fn('tgHrWebhook'), txt = fn('_hrOnPrivateText'), sub = fn('_hrSubmit'), cb = fn('_hrOnCallback'), bind = fn('_hrOnGroupMessage');
+  check('кадри v7.746: безпека', 'секрет перед розбором; антидубль; пароль видаляється і не потрапляє в журнал; запис під замком; кнопки лише hr/CFO; /bind лише CFO і лише з темами',
+    {secret: wh.indexOf("String(e.parameter.s) !== secret") > 0 && wh.indexOf("String(e.parameter.s) !== secret") < wh.indexOf('JSON.parse'),
+     dedup: wh.indexOf('_hrSeen(up.update_id)') > 0, noBodyLog: !/_tgErr\([^)]*(up|contents|text)/.test(wh),
+     delPass: txt.indexOf("'deleteMessage'") > 0 && txt.indexOf("'deleteMessage'") < txt.indexOf('authenticate(login, text)'),
+     lock: sub.indexOf('LockService.getScriptLock()') >= 0 && sub.indexOf('tryLock') < sub.indexOf('setValues'),
+     rvOnly: /_hrReviewerRole\(rv\.role\)/.test(cb), forum: bind.indexOf('is_forum') > 0 && bind.indexOf("Увімкніть Теми в налаштуваннях групи") > 0 && bind.indexOf('is_forum') < bind.indexOf("_hrSetProp('HR_GROUP_CHAT_ID'"),
+     noTabel: !/SHEET_ATTENDANCE|saveAttendance|Оплати-Рік/.test(['_hrSubmit','_hrDecide','_hrCloseSick'].map(fn).join(''))},
+    {secret: true, dedup: true, noBodyLog: true, delPass: true, lock: true, rvOnly: true, forum: true, noTabel: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
