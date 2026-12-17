@@ -11816,7 +11816,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.744', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.745', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -31919,7 +31919,7 @@ function _exportAttendanceToPaymentsCore(params){
     // baseValue = поточне − last_written(журнал(loc,'payment',ПІБ,target)); newCell = base + newSum.
     // Ідемпотентно: повтор дає той самий результат; повний прохід самокоригується.
     var updated = 0, totalAmount = 0, cellsWritten = 0, formulaConverted = 0;
-    var details = [], perMonth = [];
+    var details = [], perMonth = [], protectedCells = [];   // v7.745
     monthList.forEach(function(m){
       var _cpmE = reg.colsPerMonth || 5, _LOe = _paymentLayout(_cpmE);   // v7.103
       var budgetDopCol1 = 1 + (m - 1) * _cpmE + _LOe.budDop + 1;         // «Бюджет доп» місяця m
@@ -31939,6 +31939,14 @@ function _exportAttendanceToPaymentsCore(params){
         // v7.235: у force-режимі клітинка = сума відміток (база ігнорується),
         // але тільки там, де відмітки є.
         var newValue     = (force && newSum !== 0) ? newSum : (baseValue + newSum);
+        // v7.745: файл 2027+ — клітинку з числом/формулою CFO (не від експорту) не перезаписуємо, лише попередження
+        if (_xProtOn(year) && newValue !== currentValue && _xProtForeign(currentValue, lastWritten, wasFormula)){
+          var _pc = _colLetter(budgetDopCol1 - 1) + (rowIdx0 + 1);
+          protectedCells.push({cell:_pc, name:paymentName, month:m, was:(wasFormula ? formulas[rowIdx0][col0] + ' (' + currentValue + ')' : currentValue), would:newValue, sum:newSum, lastWritten:lastWritten});
+          details.push({child: paymentName, month: m, sum: newSum, currentBefore: currentValue, lastWritten: lastWritten, baseValue: baseValue,
+            newCell: currentValue, wouldBe: newValue, row: rowIdx0 + 1, cell:_pc, status: 'protected'});
+          return;
+        }
         if (newValue !== currentValue){
           if (!dryRun) paySh.getRange(rowIdx0 + 1, budgetDopCol1).setValue(newValue);   // формула → число тут же
           cellsWritten++; if (wasFormula) formulaConverted++;
@@ -31968,6 +31976,7 @@ function _exportAttendanceToPaymentsCore(params){
       }
     });
     Logger.log('[exportAttendanceToPayments] DONE: months=%s updated=%s totalAmount=%s notFound=%s', JSON.stringify(monthList), updated, totalAmount, JSON.stringify(notFound));
+    var protectNotify = protectedCells.length ? _xProtNotify('Payment, допи', loc, (function(){ try { return paySh.getParent().getName(); } catch(_n){ return reg.sheetName || ''; } })(), protectedCells, dryRun) : null;   // v7.745
 
     return {
       ok: true,
@@ -31978,6 +31987,7 @@ function _exportAttendanceToPaymentsCore(params){
       cellsWritten: cellsWritten, formulaCellsConverted: formulaConverted,
       notFound: notFound,
       linkedMarks: linkedMarks,                   // v7.612: відмітки → рядок Payment з іншим написанням
+      protectedCells: protectedCells, protectNotify: protectNotify,   // v7.745
       attendanceKeys: Object.keys(buckets),       // сумісність із діагностикою
       srcMonths: Object.keys(srcMonthsSeen),
       sourceMonth: srcMonthOne ? MONTHS_CAL_UA[srcMonthOne-1] : 'усі',
@@ -36980,6 +36990,50 @@ function _salaryFormulaAppend(formula, delta, hasJournal){
   if (!d || d !== Math.round(d)) return '';
   return f + (d > 0 ? '+' + d : '-' + (-d));
 }
+// v7.745: ЗАХИСТ клітинок CFO у файлах 2027+ (Payment «Бюджет доп», Salary допи/предметники). Експорт НЕ перезаписує
+//   клітинку, де вже є число чи формула не від експорту (значення ≠ журнал), якщо нове значення інше: лише попередження
+//   в діагностиці (protected[]) і в Telegram власниці (рядок «*» ТГ_Директори; без user_id — група лідів).
+//   Формула плану CFO (=290*12*OPEX!C37) і далі замінюється фактом (v7.678) — це окреме погоджене правило.
+function _xProtOn(targetYear){ return Number(targetYear) > PAY_BASE_YEAR; }
+// foreign: клітинка має вміст не від експорту. cur — число клітинки, last — сума з журналу, isFormula — є формула.
+function _xProtForeign(cur, last, isFormula){
+  if (isFormula) return true;
+  var c = Number(cur) || 0, l = Number(last) || 0;
+  return c !== 0 && c !== l;
+}
+// Чи належить значення клітинки експорту предметників: у журналі (loc, target) є запис цього предмета з будь-якою ставкою й такою сумою.
+function _predJournalOwns(journal, subjectRaw, cur){
+  var c = Number(cur) || 0; if (!c) return true;
+  var pre = _journalNormName(String(subjectRaw || '')), m = (journal && journal.byNormName) || {};
+  return Object.keys(m).some(function(k){
+    if (k.indexOf(pre) !== 0) return false;
+    var rest = k.slice(pre.length);
+    return /^[0-9]*$/.test(rest) && Number(m[k] && m[k].sum) === c;
+  });
+}
+function _xProtNotify(kind, loc, file, items, dryRun){
+  if (dryRun || !items || !items.length) return {sent:false, why:dryRun ? 'dryRun' : 'порожньо'};
+  try {
+    var props = PropertiesService.getScriptProperties(), raw = props.getProperty('XPROT_SENT') || '{}', seen = {};
+    try { seen = JSON.parse(raw) || {}; } catch(_p){ seen = {}; }
+    var now = Date.now(), keep = {}; Object.keys(seen).forEach(function(k){ if (now - Number(seen[k]) < 30 * 86400000) keep[k] = seen[k]; });
+    var fresh = items.filter(function(it){
+      var sig = [kind, loc, file, it.cell, it.was, it.would].join('|');
+      if (keep[sig]) return false; keep[sig] = now; return true;
+    });
+    props.setProperty('XPROT_SENT', JSON.stringify(keep));
+    if (!fresh.length) return {sent:false, why:'вже надсилалось'};
+    var L = ['🛡 <b>Експорт не перезаписав клітинки CFO</b> · ' + _htmlEsc(loc) + ' · ' + _htmlEsc(file) + ' · ' + _htmlEsc(kind)];
+    fresh.slice(0, 25).forEach(function(it){
+      L.push('• ' + _htmlEsc(it.cell) + ' ' + _htmlEsc(it.name) + ': зараз <b>' + _htmlEsc(String(it.was)) + '</b>, експорт дав би <b>' + _htmlEsc(String(it.would)) + '</b>');
+    });
+    if (fresh.length > 25) L.push('… ще ' + (fresh.length - 25));
+    L.push('Клітинку не змінено. Якщо факт правильний — внесіть вручну або очистіть клітинку.');
+    var uid = ''; try { var st = _tgStarDirector(); if (st && st.user_id) uid = String(st.user_id); } catch(_s){}
+    var r = _tgSend(uid || _leadsChatId(), L.join('\n'), {});
+    return {sent:!!(r && r.ok), to:uid ? 'owner' : 'leads', n:fresh.length};
+  } catch(e){ Logger.log('[_xProtNotify] %s', e && e.message); return {sent:false, why:String(e && e.message || e)}; }
+}
 // Колонка Budget місяця m (1..12) у Salary: 3 колонки на місяць, Budget = 3-тя.
 function _salaryBudgetCol(m){ return (m - 1) * 3 + 3; }
 // План у Budget(N+2): лише порожня клітинка без формули. Повертає статус для details.
@@ -37320,6 +37374,7 @@ function _exportToSalaryExtrasCore(params){
     // Ідемо по всіх АКТИВНИХ заняттях каталогу (а не лише по withRate) —
     // інакше якщо викладача прибрали з активних, попередня сума не очиститься.
     var p7queue = [];                                     // v7.305 (1)
+    var xProtected = [];                                  // v7.745
     var planM = planNext ? _salaryPlanMonth(nextM) : null;   // v7.305 (3)
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
     // v7.678: план N+2 у рядки занять не ставимо, якщо в рядку плану CFO за той місяць уже є план (інакше план + план)
@@ -37357,6 +37412,11 @@ function _exportToSalaryExtrasCore(params){
         var nfF = (factF !== lastF) ? _salaryFormulaAppend(fF, factF - lastF, !!jeF) : '';
         if (!nfF){
           formulaRowsSkipped++;
+          if (factF !== lastF && _xProtOn(nextM.year)){   // v7.745: формула CFO у файлі 2027+ — попередження
+            var _xc = _colLetter(budgetCol - 1) + rowFound;
+            xProtected.push({cell:_xc, name:(infoF ? infoF.name : a.name), was:fF + ' (' + budgetColValues[rowIdx0][0] + ')', would:factF, lastWritten:lastF});
+            details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound, cell:_xc, formula: fF, status: 'protected'});
+          } else
           if (factF !== lastF) details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound, formula: fF, status: 'formula-skipped'});
           Logger.log('[exportToSalaryExtras] skipped formula row %s: %s', rowFound, fF);
           return;
@@ -37384,6 +37444,13 @@ function _exportToSalaryExtrasCore(params){
         details.push({activity:a.name, row:rowFound, currentBefore:currentValue, lastWritten:lastWritten, fact:newFact, status:'manual-kept'}); return;
       }
 
+      // v7.745: файл 2027+ — число CFO (≠ журнал експорту) не перезаписуємо, лише попередження
+      if (_xProtOn(nextM.year) && newValue !== currentValue && _xProtForeign(currentValue, lastWritten, false)){
+        var _xv = _colLetter(budgetCol - 1) + rowFound;
+        xProtected.push({cell:_xv, name:a.name, was:currentValue, would:newValue, lastWritten:lastWritten});
+        details.push({activity:a.name, fact:newFact, currentBefore:currentValue, lastWritten:lastWritten, newCell:currentValue, wouldBe:newValue, row:rowFound, cell:_xv, status:'protected'});
+        return;
+      }
       // Точковий запис лише змінених клітинок.
       if (newValue !== currentValue){
         if (!dryRun) sheet.getRange(rowFound, budgetCol).setValue(newValue);
@@ -37480,10 +37547,12 @@ function _exportToSalaryExtrasCore(params){
 
     Logger.log('[exportToSalaryExtras] DONE%s: updated=%s, totalFact=%s, notFound=%s', (dryRun ? ' DRY-RUN' : ''), updated, totalFact, JSON.stringify(notFound));
     if (!dryRun && cellsWritten) _salaryBump(loc);   // v7.293; v7.331 лише ця локація
+    var xProtNotify = xProtected.length ? _xProtNotify('Salary, допи', loc, locSS.getName(), xProtected, dryRun) : null;   // v7.745
 
     return {
       ok: true,
       dryRun:   dryRun,             // v7.284
+      protectedCells: xProtected, protectNotify: xProtNotify,   // v7.745
       cellsWritten: cellsWritten,   // при dryRun — скільки клітинок ЗМІНИЛОСЬ БИ
       journalOps: journalOps.length,
       updated:  updated,
@@ -49475,7 +49544,7 @@ function exportPredmetnykyToSalary(params){
     var renamed = [], planned = 0;                               // v7.305 (2),(3)
     var planM = planNext ? _salaryPlanMonth(nextM) : null;
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
-    var _pred27 = Number(nextM.year) !== PAY_BASE_YEAR, planReplaced = [];   // v7.678
+    var _pred27 = Number(nextM.year) !== PAY_BASE_YEAR, planReplaced = [], pProtected = [];   // v7.678; v7.745 захист
 
     // 4. Матчинг кожного catalog entry → Salary row.
     // OVERWRITE-логіка: клітинка "<Subject> <Rate>" у Salary належить
@@ -49612,6 +49681,11 @@ function exportPredmetnykyToSalary(params){
         var nfP = (fact !== lastP) ? _salaryFormulaAppend(fP, fact - lastP, !!jeP) : '';
         if (!nfP){
           formulaRowsSkipped++;
+          if (fact !== lastP && _pred27){   // v7.745: формула CFO у файлі 2027+ — попередження
+            var _pc7 = _colLetter(budgetCol - 1) + found.row;
+            pProtected.push({cell:_pc7, name:catName, was:fP + ' (' + budgetColValues[rowIdx0][0] + ')', would:fact, lastWritten:lastP});
+            details.push({subject: catName, fact: fact, lessons: uniq, lastWritten: lastP, row: found.row, cell:_pc7, formula: fP, status: 'protected'});
+          } else
           if (fact !== lastP) details.push({subject: catName, fact: fact, lessons: uniq, lastWritten: lastP, row: found.row, formula: fP, status: 'formula-skipped'});
           Logger.log('[%s] %s → SKIP (формула у Salary row %s)', loc, catName, found.row);
           return;
@@ -49627,6 +49701,17 @@ function exportPredmetnykyToSalary(params){
       }
       var currentValue = Number(budgetColValues[rowIdx0][0]) || 0;
       var newValue    = fact;                  // ← OVERWRITE (не дельта)
+      // v7.745: файл 2027+ — число CFO (≠ журнал експорту) не перезаписуємо, лише попередження
+      var _jeX = journal.byNormName[nk];
+      // журнал шукаємо за ПРЕДМЕТОМ (будь-яка ставка в назві): після зміни ставки ключ «…280» → «…290», а клітинка наша
+      var _ownX = _predJournalOwns(journal, a.subject_raw, currentValue);
+      if (_pred27 && newValue !== currentValue && !_ownX && _xProtForeign(currentValue, _jeX ? _jeX.sum : 0, false)){
+        var _pv7 = _colLetter(budgetCol - 1) + found.row;
+        pProtected.push({cell:_pv7, name:catName, was:currentValue, would:newValue, lastWritten:(_jeX ? _jeX.sum : 0)});
+        details.push({subject:catName, matchedAs:found.matchedAs, priority:found.priority, fact:fact, lessons:uniq, row:found.row, cell:_pv7,
+          oldValue:currentValue, newValue:currentValue, wouldBe:newValue, lastWritten:(_jeX ? _jeX.sum : 0), status:'protected'});
+        return;
+      }
       if (newValue !== currentValue){
         if (!dryRun) sheet.getRange(found.row, budgetCol).setValue(newValue);
         cellsWritten++;
@@ -49719,6 +49804,8 @@ function exportPredmetnykyToSalary(params){
       cellsWritten: cellsWritten,
       formulaRowsSkipped: formulaRowsSkipped,
       planReplaced: planReplaced,                                  // v7.678
+      protectedCells: pProtected,                                  // v7.745
+      protectNotify: (pProtected.length ? _xProtNotify('Salary, предметники', loc, locSS.getName(), pProtected, dryRun) : null),
       rowsAdded: stats.p7,
       renamed: renamed,                                            // v7.305 (2)
       planMonth: planM ? MONTHS_CAL_UA[planM.month - 1] : null,   // v7.305 (3)

@@ -2141,13 +2141,19 @@ if (src.indexOf('\nfunction _exportAttendanceToPaymentsWithNext(') >= 0){
       _journalMonthsForPayment: () => [], _readJournalForTarget: (loc, k, y, m) => ({byNormName: {}, y: y, m: m}),
       _commitJournalUpdates: (j, ops) => ops.forEach((o) => journal.push([o.year, o.month, o.name, o.newSum])),
       _payPickRow: (rows) => rows[0], _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, budDop: 4} : {cpm: 5, budDop: 3}),
+      _colLetter: (i) => 'C' + (i + 1), _xProtNotify: () => null,   // v7.745
     };
+    new Function('env', 'PAY_BASE_YEAR', ['_xProtOn', '_xProtForeign'].map(fn).join('\n') + '\nenv._xProtOn = _xProtOn; env._xProtForeign = _xProtForeign;')(env, 2026);
+    if (opts.cfo) pay[4][4] = 777;   // v7.745: у Марти в «доп бюджет» січня вже є число CFO
     const R = new Function(...Object.keys(env), ['_exportAttendanceToPaymentsCore', '_exportAttendanceToPaymentsWithNext'].map(fn).join('\n') +
       '\nreturn {core:_exportAttendanceToPaymentsCore, withNext:_exportAttendanceToPaymentsWithNext};')(...Object.values(env));
     const res = R.core({loc: 'Тест', year: 2027, srcYear: 2026, month: 12});
     return {res, writes, journal};
   };
-  const a = run(5, {}), b = run(7, {}), c = run(5, {noFile: true});
+  const a = run(5, {}), b = run(7, {}), c = run(5, {noFile: true}), d = run(5, {cfo: true});
+  check('допи → Payment 2027: число CFO v7.745', 'у Марти в E5 вже 777 (не від експорту) → не перезаписано, status protected; Ігоря записано',
+    {w: d.writes.map((w) => w.join(':')), prot: (d.res.protectedCells || []).map((p) => p.name + ':' + p.was + '→' + p.would), st: (d.res.details || []).filter((x) => x.status === 'protected').length},
+    {w: ['6:5:400'], prot: ['Коваль Марта:777→1277'], st: 1});
   check('допи грудня → січень 2027', 'Марта 2×250, Ігор 400 → «доп бюджет» січня: 5 колонок — E (5), 7 колонок (Школа 228) — F (6); листопадові відмітки не беруться; журнал — рік 2027',
     {w5: a.writes.map((w) => w.join(':')), w7: b.writes.map((w) => w.join(':')), j: a.journal.map((x) => x.join(':')), months: a.res.months, noFile: !!c.res.skipped},
     {w5: ['5:5:500', '6:5:400'], w7: ['5:6:500', '6:6:400'], j: ['2027:1:Коваль Марта:500', '2027:1:Коваль Ігор:400'], months: [1], noFile: true});
@@ -3557,6 +3563,26 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const decide = (found, fact) => (!found && !(fact > 0)) ? 'skip' : (!found ? 'p7' : 'row');
   check('предметники v7.744: рішення', 'немає рядка+0 → пропуск; немає рядка+факт → P7; рядок є → запис',
     {a: decide(null, 0), b: decide(null, 2000), c: decide({row:5}, 0)}, {a: 'skip', b: 'p7', c: 'row'});
+}
+
+// ── v7.745: експорти у файли 2027+ не перезаписують клітинки CFO ──
+{
+  const X = new Function('PAY_BASE_YEAR', '_journalNormName', [ '_xProtOn', '_xProtForeign', '_predJournalOwns' ].map(fn).join('\n') + '\nreturn {_xProtOn, _xProtForeign, _predJournalOwns};')(2026, s => String(s).toLowerCase().replace(/\s+/g, ''));
+  const J = {byNormName: {'муз.керівник280': {sum: 3360}, 'психологдіана700': {sum: 7000}, 'психолог300': {sum: 900}}};
+  check('захист CFO v7.745: рішення', '2027 — так, 2026 — ні; формула чи число ≠ журнал — чуже; порожньо чи = журнал — своє; журнал предмета з іншою ставкою — своє',
+    {on27: X._xProtOn(2027), on26: X._xProtOn(2026), formula: X._xProtForeign(4000, 4000, true), diana: X._xProtForeign(16800, 7000, false),
+     own: X._xProtForeign(5800, 5800, false), empty: X._xProtForeign(0, 0, false), kalug: X._xProtForeign(10040, 5020, false),
+     musicOwn: X._predJournalOwns(J, 'Муз.керівник', 3360), dianaOwn: X._predJournalOwns(J, 'Психолог Діана', 16800), genericNotDiana: X._predJournalOwns(J, 'Психолог', 7000)},
+    {on27: true, on26: false, formula: true, diana: true, own: false, empty: false, kalug: true, musicOwn: true, dianaOwn: false, genericNotDiana: false});
+  const fp = fn('_exportAttendanceToPaymentsCore'), fx = fn('_exportToSalaryExtrasCore'), fpr = fn('exportPredmetnykyToSalary');
+  check('захист CFO v7.745: три експорти', 'гард стоїть ПЕРЕД записом setValue у Payment, Salary допи й предметники; формули CFO 2027 — status protected; Telegram лише не в dryRun',
+    {pay: fp.indexOf("_xProtOn(year) && newValue !== currentValue") > 0 && fp.indexOf("_xProtOn(year) && newValue") < fp.indexOf("paySh.getRange(rowIdx0 + 1, budgetDopCol1).setValue(newValue)"),
+     sal: fx.indexOf("_xProtOn(nextM.year) && newValue !== currentValue") > 0 && fx.indexOf("_xProtOn(nextM.year) && newValue !== currentValue") < fx.indexOf("sheet.getRange(rowFound, budgetCol).setValue(newValue)"),
+     salF: /factF !== lastF && _xProtOn\(nextM\.year\)/.test(fx),
+     pred: fpr.indexOf("!_ownX && _xProtForeign") > 0 && fpr.indexOf("!_ownX && _xProtForeign") < fpr.indexOf("var newValue    = fact;") + 2000,
+     predF: /fact !== lastP && _pred27/.test(fpr),
+     notify: /if \(dryRun \|\| !items \|\| !items\.length\) return/.test(fn('_xProtNotify'))},
+    {pay: true, sal: true, salF: true, pred: true, predF: true, notify: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
