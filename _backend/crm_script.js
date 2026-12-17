@@ -11816,7 +11816,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.743', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.744', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -49562,6 +49562,13 @@ function exportPredmetnykyToSalary(params){
       }
 
       var found = _findPredmetnySalaryRow(salaryRows, a.subject_raw, a.rate);
+      // v7.744: рядка немає і занять за місяць нуль → рядок НЕ створюю (як допи v7.305): у Salary 2027 (файл CFO)
+      //   вставлявся порожній рядок «<предмет> <ставка>» з нулем (Школа Осокорки, «Фізкультура 500»). Лише діагностика.
+      if (!found && !(fact > 0)){
+        details.push({subject:catName, fact:0, lessons:uniq, status:'not-in-salary', note:'рядка в Salary немає, занять нуль — рядок не створюю'});
+        Logger.log('[%s] %s → рядка немає, занять нуль — P7 пропущено', loc, catName);
+        return;
+      }
       if (!found){
         stats.p7++;
         p7queue.push({subject:a.subject_raw, rate:a.rate, fact:fact,

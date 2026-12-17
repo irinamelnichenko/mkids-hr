@@ -3546,6 +3546,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {col: true, ensure: true, notes: true, recon: true, emps: true, wl: true});
 }
 
+// ── v7.744: предметники — без занять і без рядка Salary рядок не створюється (P7 лише з фактом) ──
+{
+  const f = fn('exportPredmetnykyToSalary');
+  const i0 = f.indexOf('_findPredmetnySalaryRow(salaryRows, a.subject_raw, a.rate)'), iG = f.indexOf('if (!found && !(fact > 0))'), iP = f.indexOf('stats.p7++');
+  check('предметники v7.744: P7 без занять', 'гард «рядка немає, занять нуль» стоїть між пошуком рядка і P7 та виходить без вставки рядка',
+    {guard: i0 > 0 && iG > i0 && iP > iG, ret: /if \(!found && !\(fact > 0\)\)\{[\s\S]{0,300}?status:'not-in-salary'[\s\S]{0,200}?return;\s*\}/.test(f)},
+    {guard: true, ret: true});
+  // поведінка: імітація гілки
+  const decide = (found, fact) => (!found && !(fact > 0)) ? 'skip' : (!found ? 'p7' : 'row');
+  check('предметники v7.744: рішення', 'немає рядка+0 → пропуск; немає рядка+факт → P7; рядок є → запис',
+    {a: decide(null, 0), b: decide(null, 2000), c: decide({row:5}, 0)}, {a: 'skip', b: 'p7', c: 'row'});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
