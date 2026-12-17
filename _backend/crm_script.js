@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.746
+// m.kids CRM — Google Apps Script v7.747
+// v7.747: бот «Кадри» — причина відхилення: наступне повідомлення того, хто натиснув «Відхилити», у тій самій гілці протягом 10 хв
+//   (reply теж); повторне «Відхилити» не шле новий запит (один запит на заявку); після рішення службові запити причини видаляються,
+//   картка — статус і причина без кнопок. hrPurgeRequest (CFO) — видалити тестову заявку з «Кадри_Заявки» і її повідомлення з групи.
+//   hrBotStatus: чи бачить бот усі повідомлення групи (адмін / privacy).
 // v7.746: бот «m.kids Кадри» (етап 1) — кадрові заявки директорів (відпустка / лікарняний / прийом / звільнення) через окремий бот
 //   HR_BOT_TOKEN і той самий Cloudflare-релей (маршрут /hr → tgHrWebhook). Прив'язка через authenticate → «Кадри_Користувачі»;
 //   група з темами (/bind, /topics — CFO), заявки → «Кадри_Заявки», документи → Drive «Кадри»/<Юрособа>/<ПІБ>; рішення HR/CFO
@@ -11821,7 +11825,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.746', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.747', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12282,6 +12286,7 @@ function doPost(e) {
     else if (body.action === 'tgInvoiceAllowCallbacks')   result = tgInvoiceAllowCallbacks(body || {});   // v7.695 кнопки бота рахунків
     else if (body.action === 'hrBotSetup')                result = _bankCfo(body.actorId) ? hrBotSetup() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.746 бот «Кадри»: вебхук через релей /hr
     else if (body.action === 'hrBotStatus')               result = _bankCfo(body.actorId) ? hrBotStatus() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+    else if (body.action === 'hrPurgeRequest')            result = _bankCfo(body.actorId) ? hrPurgeRequest(body || {}) : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.747 видалити тестову заявку
     else if (body.action === 'tgInvoiceSetWebhook')       result = tgInvoiceSetWebhook(body || {});  // v7.312 бот рахунків: реєстрація вебхука
     else if (body.action === 'processInvoiceQueue')       result = processInvoiceQueue(body || {});  // v7.316 розпізнавання рахунків (dryRun за замовч. false)
     else if (body.action === 'ensureInvoiceTrigger')      result = ensureInvoiceTrigger(body || {}); // v7.316 тригер черги раз на 5 хв
@@ -56526,15 +56531,37 @@ function _hrOnGroupMessage(msg, chat){
   }
   if (String(chat) !== String(_hrProp('HR_GROUP_CHAT_ID'))) return {ok:true, ignored:'chat'};
   var rt = msg.reply_to_message;
-  if (rt && text){
-    var key = 'HRREJ_' + rt.message_id, pend = null; try { pend = JSON.parse(_hrProp(key) || 'null'); } catch(_e){}
+  if (text && text.charAt(0) !== '/'){   // v7.747: причина — reply на запит АБО наступне повідомлення того, хто натиснув «Відхилити»
+    var pend = null;
+    if (rt) pend = _hrJsonProp('HRREJ_' + rt.message_id);
+    if (!pend){
+      var uk = 'HRREJU_' + from.id, pu = _hrJsonProp(uk);
+      if (pu && _hrRejMatch(pu, chat, msg.message_thread_id, Date.now())) pend = pu;
+      else if (pu && !_hrRejFresh(pu, Date.now())) PropertiesService.getScriptProperties().deleteProperty(uk);
+    }
     if (pend){
       var rv = _hrUserByTg(from.id); if (!rv || !_hrReviewerRole(rv.role) && Number(rv.id) !== 1) return {ok:true, ignored:'not-reviewer'};
-      PropertiesService.getScriptProperties().deleteProperty(key);
       return _hrDecide(pend.id, rv, HR_ST.NO, text.slice(0, 500), chat, msg.message_thread_id);
     }
   }
   return {ok:true, ignored:'group-text'};
+}
+// v7.747: запит причини діє 10 хв; «наступне повідомлення» — той самий чат і та сама гілка
+var HR_REJ_TTL_MS = 10 * 60 * 1000;
+function _hrJsonProp(k){ try { return JSON.parse(_hrProp(k) || 'null'); } catch(_e){ return null; } }
+function _hrRejFresh(p, now){ return !!(p && p.at && now - Number(p.at) < HR_REJ_TTL_MS); }
+function _hrRejMatch(p, chat, thread, now){ return _hrRejFresh(p, now) && String(p.chat) === String(chat) && String(p.thread || '') === String(thread || ''); }
+// прибрати все, що стосується запиту причини заявки id: службові повідомлення в групі й ключі очікування
+function _hrRejCleanup(id){
+  var P = PropertiesService.getScriptProperties(), all = P.getProperties(), group = _hrProp('HR_GROUP_CHAT_ID'), gone = [];
+  Object.keys(all).forEach(function(k){
+    if (!/^HRREJ(Q|U)?_/.test(k)) return;
+    var v = null; try { v = JSON.parse(all[k]); } catch(_e){}
+    if (!v || String(v.id) !== String(id)) return;
+    if (/^HRREJ_\d+$/.test(k)){ var mid = Number(k.slice(6)); if (mid && gone.indexOf(mid) < 0){ _hrApi('deleteMessage', {chat_id:v.chat || group, message_id:mid}); gone.push(mid); } }
+    P.deleteProperty(k);
+  });
+  return gone;
 }
 function _hrDecide(id, rv, status, reason, chat, thread){
   var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'lock'};
@@ -56548,6 +56575,7 @@ function _hrDecide(id, rv, status, reason, chat, thread){
     _hrReqSet(r.row, r.H, patch); for (var k in patch) o[k] = patch[k];
   } finally { lock.releaseLock(); }
   _hrRefreshGroupMsg(o);
+  try { _hrRejCleanup(id); } catch(_rc){}   // v7.747: службові запити причини — геть із гілки
   if (o['DirTgId']) _hrSend(o['DirTgId'], (status === HR_ST.OK ? '✅' : '❌') + ' Заявку <b>#' + _hrE(o['ID']) + '</b> (' + _hrE(o['Тип']) + ', ' + _hrE(o['Працівник']) + ') — <b>' + status + '</b>: ' + _hrE(rv.name) + (reason ? '\nПричина: ' + _hrE(reason) : ''));
   return {ok:true, id:id, status:status};
 }
@@ -56571,11 +56599,22 @@ function _hrOnCallback(cq){
   if (r.status !== HR_ST.NEW){ _hrApi('answerCallbackQuery', {callback_query_id:cq.id, text:'Уже опрацьовано: ' + r.status}); return {ok:true, already:true}; }
   if (parts[1] === 'ok'){ _hrApi('answerCallbackQuery', {callback_query_id:cq.id, text:'Прийнято'}); return _hrDecide(id, rv, HR_ST.OK, '', chat); }
   if (parts[1] === 'no'){
-    _hrApi('answerCallbackQuery', {callback_query_id:cq.id, text:'Напишіть причину відповіддю'});
+    var now = Date.now(), thr = msg.message_thread_id || '', mine = {id:id, by:rv.id, chat:chat, thread:thr, at:now};
+    var prev = _hrJsonProp('HRREJQ_' + id);
+    _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // наступне повідомлення цього користувача в гілці = причина
+    if (_hrRejFresh(prev, now)){   // v7.747: один запит на заявку — повторний натиск нового не шле
+      _hrApi('answerCallbackQuery', {callback_query_id:cq.id, text:'Причину вже запитано — напишіть її наступним повідомленням у гілці'});
+      return {ok:true, ask:'already'};
+    }
+    if (prev) _hrRejCleanup(id), _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // старий (прострочений) запит — прибрати
+    _hrApi('answerCallbackQuery', {callback_query_id:cq.id, text:'Напишіть причину наступним повідомленням'});
     var ex = {reply_markup:{force_reply:true, selective:true}, reply_to_message_id:msg.message_id, allow_sending_without_reply:true};
-    if (msg.message_thread_id) ex.message_thread_id = msg.message_thread_id;
-    var q = _hrSend(chat, _hrE(rv.name) + ', причина відхилення #' + _hrE(id) + '? Відповідайте (reply) на це повідомлення.', ex);
-    if (q && q.ok) _hrSetProp('HRREJ_' + q.result.message_id, JSON.stringify({id:id, by:rv.id, at:Date.now()}));
+    if (thr) ex.message_thread_id = thr;
+    var q = _hrSend(chat, _hrE(rv.name) + ', причина відхилення #' + _hrE(id) + '? Напишіть наступним повідомленням у цій гілці (або відповіддю на це) — 10 хв.', ex);
+    if (q && q.ok){
+      _hrSetProp('HRREJ_' + q.result.message_id, JSON.stringify(mine));
+      _hrSetProp('HRREJQ_' + id, JSON.stringify({id:id, by:rv.id, chat:chat, thread:thr, at:now, qmid:q.result.message_id}));
+    }
     return {ok:true, ask:'reason'};
   }
   _hrApi('answerCallbackQuery', {callback_query_id:cq.id}); return {ok:true};
@@ -56641,10 +56680,40 @@ function hrBotSetup(){
   Logger.log(JSON.stringify(out));
   return out;
 }
+// v7.747: POST {action:'hrPurgeRequest', id:'K-1', sweep:true|false, dryRun} (CFO) — тестова/помилкова заявка:
+//   рядок із «Кадри_Заявки», картка і службові запити причини з групи; sweep — ще й усі повідомлення групи ПІСЛЯ картки
+//   (до 60; гілки-теми не чіпаються). Нумерація — max(K-n)+1, тож після видалення останньої заявки номер звільняється.
+//   Табель / Salary / Payment заявки не пишуть — чіпати нічого.
+function hrPurgeRequest(p){
+  var id = String(p.id || '').trim(); if (!/^K-\d+$/.test(id)) return {ok:false, error:'id виду K-1'};
+  var r = _hrReqGet(id); if (!r) return {ok:false, error:'заявки ' + id + ' немає'};
+  var o = _hrReqObj(r), chat = String(o['TgChatId'] || _hrProp('HR_GROUP_CHAT_ID') || ''), card = Number(o['TgMessageId']) || 0, thread = String(o['TgThreadId'] || '');
+  var keep = {}; HR_TOPIC_ORDER.forEach(function(k){ var t = Number(_hrProp(HR_KINDS[k].topic)); if (t) keep[t] = 1; });
+  var out = {ok:true, id:id, row:r.row, chat:chat, card:card, thread:thread, dryRun:!!p.dryRun, deleted:[], failed:[], sweep:[]};
+  if (p.sweep && card && chat){
+    if (p.dryRun) out.sweep = 'після картки ' + card + ' (межа визначиться пробним повідомленням)';
+    else {
+      var probe = _hrSend(chat, '·', thread ? {message_thread_id:Number(thread)} : null), top = probe && probe.ok ? probe.result.message_id : 0;
+      if (top){ for (var m = card + 1; m <= top && m <= card + 60; m++) if (!keep[m]) out.sweep.push(m); }
+    }
+  }
+  if (p.dryRun) return out;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'lock'};
+  try { var rr = _hrReqGet(id); if (rr) _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER).deleteRow(rr.row); } finally { lock.releaseLock(); }
+  out.deleted = out.deleted.concat(_hrRejCleanup(id));
+  [card].concat(out.sweep).forEach(function(m){
+    if (!m || !chat || keep[m] || out.deleted.indexOf(m) >= 0) return;
+    var d = _hrApi('deleteMessage', {chat_id:chat, message_id:m});
+    if (d && d.ok) out.deleted.push(m); else if (!/not found/i.test(String(d && d.description))) out.failed.push(m + ': ' + ((d && d.description) || '?'));
+  });
+  return out;
+}
 // POST {action:'hrBotStatus', actorId} (CFO)
 function hrBotStatus(){
   var info = _hrApi('getWebhookInfo', {}), s = _hrProp('HR_WEBHOOK_SECRET');
+  var me = _hrApi('getMe', {}), g = _hrProp('HR_GROUP_CHAT_ID'), adm = null;   // v7.747: чи бачить бот звичайні повідомлення групи
+  if (g && me && me.ok){ var cm = _hrApi('getChatMember', {chat_id:g, user_id:me.result.id}); if (cm && cm.ok) adm = {status:cm.result.status, canDelete:!!cm.result.can_delete_messages}; }
   var t = {}; HR_TOPIC_ORDER.forEach(function(k){ t[HR_KINDS[k].topic] = _hrProp(HR_KINDS[k].topic) || ''; });
-  return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, driveRoot:_hrProp('HR_DRIVE_ROOT_ID'),
+  return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, readAllGroup:!!(me && me.ok && me.result.can_read_all_group_messages), botInGroup:adm, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, driveRoot:_hrProp('HR_DRIVE_ROOT_ID'),
     webhook:info && info.result ? {url:String(info.result.url || '').replace(s || '@@', '***'), pending:info.result.pending_update_count, lastError:info.result.last_error_message || ''} : info};
 }

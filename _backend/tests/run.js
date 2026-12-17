@@ -3630,6 +3630,26 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {secret: true, dedup: true, noBodyLog: true, delPass: true, lock: true, rvOnly: true, forum: true, noTabel: true});
 }
 
+// v7.747: бот «Кадри» — причина відхилення наступним повідомленням, один запит на заявку, прибирання запитів
+{
+  const R = new Function([varLine('HR_REJ_TTL_MS'), fn('_hrRejFresh'), fn('_hrRejMatch')].join('\n') + '\nreturn {_hrRejFresh, _hrRejMatch};')();
+  const t0 = 1797500000000, p = {id: 'K-1', chat: '-100565', thread: 6, at: t0};
+  check('кадри v7.747: наступне повідомлення = причина', 'та сама група і гілка, до 10 хв; інша гілка / загальна / прострочено — ні',
+    {same: R._hrRejMatch(p, '-100565', 6, t0 + 60000), strThread: R._hrRejMatch(p, '-100565', '6', t0 + 1000), otherThread: R._hrRejMatch(p, '-100565', 8, t0 + 1000),
+     general: R._hrRejMatch(p, '-100565', undefined, t0 + 1000), otherChat: R._hrRejMatch(p, '-100999', 6, t0 + 1000), late: R._hrRejMatch(p, '-100565', 6, t0 + 10 * 60000 + 1),
+     fresh9: R._hrRejFresh(p, t0 + 9 * 60000), none: R._hrRejFresh(null, t0)},
+    {same: true, strThread: true, otherThread: false, general: false, otherChat: false, late: false, fresh9: true, none: false});
+  const cb = fn('_hrOnCallback'), gm = fn('_hrOnGroupMessage'), dc = fn('_hrDecide'), pg = fn('hrPurgeRequest');
+  const noBranch = cb.slice(cb.indexOf("parts[1] === 'no'"));
+  check('кадри v7.747: один запит, прибирання, видалення тесту', 'повторне «Відхилити» — без нового запиту; reply і наступне повідомлення; після рішення запити видаляються; purge лише CFO, теми не чіпає',
+    {oneAsk: noBranch.indexOf("_hrRejFresh(prev, now)") > 0 && noBranch.indexOf("_hrRejFresh(prev, now)") < noBranch.indexOf('_hrSend('),
+     userKey: noBranch.indexOf("'HRREJU_' + from.id") > 0, reply: gm.indexOf("'HRREJ_' + rt.message_id") > 0, next: gm.indexOf('_hrRejMatch(pu') > 0,
+     noCmd: gm.indexOf("text.charAt(0) !== '/'") > 0, cleanup: dc.indexOf('_hrRejCleanup(id)') > dc.indexOf('_hrRefreshGroupMsg(o)'),
+     cfo: /'hrPurgeRequest'\)\s+result = _bankCfo\(body\.actorId\)/.test(src), keepTopics: pg.indexOf('keep[m]') > 0 && pg.indexOf('HR_TOPIC_ORDER') > 0,
+     noTabel: !/SHEET_ATTENDANCE|saveAttendance|Оплати-Рік|Salary/.test(pg + dc)},
+    {oneAsk: true, userKey: true, reply: true, next: true, noCmd: true, cleanup: true, cfo: true, keepTopics: true, noTabel: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
