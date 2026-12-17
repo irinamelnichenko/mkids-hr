@@ -3640,7 +3640,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      fresh9: R._hrRejFresh(p, t0 + 9 * 60000), none: R._hrRejFresh(null, t0)},
     {same: true, strThread: true, otherThread: false, general: false, otherChat: false, late: false, fresh9: true, none: false});
   const cb = fn('_hrOnCallback'), gm = fn('_hrOnGroupMessage'), dc = fn('_hrDecide'), pg = fn('hrPurgeRequest');
-  const noBranch = cb.slice(cb.indexOf("parts[1] === 'no'"));
+  const noBranch = cb.slice(cb.indexOf("if (parts[1] === 'no'){"));
   check('кадри v7.747: один запит, прибирання, видалення тесту', 'повторне «Відхилити» — без нового запиту; reply і наступне повідомлення; після рішення запити видаляються; purge лише CFO, теми не чіпає',
     {oneAsk: noBranch.indexOf("_hrRejFresh(prev, now)") > 0 && noBranch.indexOf("_hrRejFresh(prev, now)") < noBranch.indexOf('_hrSend('),
      userKey: noBranch.indexOf("'HRREJU_' + from.id") > 0, reply: gm.indexOf("'HRREJ_' + rt.message_id") > 0, next: gm.indexOf('_hrRejMatch(pu') > 0,
@@ -3648,6 +3648,41 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      cfo: /'hrPurgeRequest'\)\s+result = _bankCfo\(body\.actorId\)/.test(src), keepTopics: pg.indexOf('keep[m]') > 0 && pg.indexOf('HR_TOPIC_ORDER') > 0,
      noTabel: !/SHEET_ATTENDANCE|saveAttendance|Оплати-Рік|Salary/.test(pg + dc)},
     {oneAsk: true, userKey: true, reply: true, next: true, noCmd: true, cleanup: true, cfo: true, keepTopics: true, noTabel: true});
+}
+
+// v7.748: бот «Кадри» — швидкість: відповідь на кнопку першою, кеш, один запис
+{
+  const cb = fn('_hrOnCallback'), sub = fn('_hrSubmit'), rs = fn('_hrReqSet'), seen = fn('_hrSeen'), ub = fn('_hrUserByTg'), bind = fn('_hrBindUser'), rg = fn('_hrReqGet');
+  const firstWork = Math.min(...['_hrUserByTg', '_hrReqGet', '_hrOnPrivateCb', "_hrProp('HR_GROUP_CHAT_ID')"].map((x) => cb.indexOf(x)).filter((i) => i >= 0));
+  // _hrReqSet: діапазон із пропуском — одна setValues, решта значень збережена
+  const calls = [];
+  const fake = {getRange: (r, c, h, w) => ({getValues: () => [Array.from({length: w}, (_, i) => 'old' + (c + i))], setNumberFormat() { return this; }, setValues: (v) => calls.push({c, w, v: v[0]})})};
+  const RS = new Function('_hrSheet', 'HR_REQ_SHEET', 'HR_REQ_HEADER', rs + '\nreturn _hrReqSet;')(() => fake, '', []);
+  RS(5, ['A', 'B', 'C', 'D', 'E'], {B: 'x', D: 'y'}); RS(5, ['A', 'B', 'C'], {B: 1, C: null});
+  check('кадри v7.748: швидкість', 'answerCallbackQuery до читання аркушів; кеш прив\'язок скидається при /start; рядок заявки одним setValues разом з id картки; антидубль без ScriptLock; рішення — один запис',
+    {answerFirst: cb.indexOf("'answerCallbackQuery'") > 0 && cb.indexOf("'answerCallbackQuery'") < firstWork,
+     cachedUsers: ub.indexOf("_hrCached('tg'") >= 0 && ub.indexOf("_hrCached('actors'") > 0, dropOnBind: bind.indexOf("_hrCacheDrop('tg')") > 0,
+     oneWrite: (sub.match(/\.setValues\(/g) || []).length === 1 && sub.indexOf('_hrReqSet') < 0 && sub.indexOf('_hrPost(') < sub.indexOf('.setValues('),
+     seenNoLock: seen.indexOf('LockService') < 0, findByColA: rg.indexOf('getRange(2, 1, n, 1)') > 0 && rg.indexOf('getDataRange') < 0,
+     reqSet: calls},
+    {answerFirst: true, cachedUsers: true, dropOnBind: true, oneWrite: true, seenNoLock: true, findByColA: true,
+     reqSet: [{c: 2, w: 3, v: ['x', 'old3', 'y']}, {c: 2, w: 2, v: ['1', '']}]});
+}
+
+// v7.748: релей /hr — миттєва відповідь у відповіді на вебхук (без токена)
+{
+  const RL = path.join(__dirname, '..', '..', '_worker', 'tg-relay.js');
+  if (fs.existsSync(RL)){
+    const w = fs.readFileSync(RL, 'utf8'), i = w.indexOf('export function hrInstant(');
+    const HI = new Function(w.slice(i + 7) + '\nreturn hrInstant;')();
+    const g = (data, type) => JSON.stringify({update_id: 1, callback_query: {id: 'q1', data, message: {chat: {id: -100, type}}}});
+    check('реле v7.748: миттєва відповідь «Кадри»', 'кнопка → answerCallbackQuery (у групі — підказка), приват-текст → «друкує», група-текст — нічого; лише маршрут /hr; бекенду acq=1; інші боти — як було',
+      {no: HI(g('h|no|K-1', 'supergroup')), ok: HI(g('h|ok|K-1', 'supergroup')).text, priv: HI(g('h|m|vac', 'private')), txt: HI(JSON.stringify({message: {chat: {id: 5, type: 'private'}, text: 'x'}})),
+       grp: HI(JSON.stringify({message: {chat: {id: -100, type: 'supergroup'}, text: 'тест'}})), bad: HI('{'),
+       onlyHr: /if \(action === 'tgHrWebhook'\) instant = hrInstant\(body\)/.test(w), acq: /'&acq=1'/.test(w), skip: /_HR_ACQ\) \{/.test(fn('_hrOnCallback'))},
+      {no: {method: 'answerCallbackQuery', callback_query_id: 'q1', text: 'Напишіть причину наступним повідомленням у гілці'}, ok: 'Приймаю…', priv: {method: 'answerCallbackQuery', callback_query_id: 'q1'},
+       txt: {method: 'sendChatAction', chat_id: 5, action: 'typing'}, grp: null, bad: null, onlyHr: true, acq: true, skip: true});
+  }
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

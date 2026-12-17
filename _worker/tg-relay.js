@@ -56,7 +56,11 @@ export default {
     const secret = url.searchParams.get('s')
       || request.headers.get('x-telegram-bot-api-secret-token')
       || '';
-    const target = `${env.EXEC_URL}?action=${action}&s=${encodeURIComponent(secret)}`;
+    // v7.748 бот «Кадри»: Apps Script стартує 7–10 с, тому миттєву реакцію даємо тут — методом Bot API у ВІДПОВІДІ на вебхук
+    //   (токен не потрібен): кнопка → answerCallbackQuery (знімає «годинник»), текст у приваті → «друкує…». Бекенд тоді не відповідає вдруге (acq=1).
+    let instant = null;
+    if (action === 'tgHrWebhook') instant = hrInstant(body);
+    const target = `${env.EXEC_URL}?action=${action}&s=${encodeURIComponent(secret)}` + (instant && instant.method === 'answerCallbackQuery' ? '&acq=1' : '');
 
     // Telegram отримує 200 негайно; Apps Script доопрацьовує у фоні.
     // v7.616: збій exec більше не ковтаємо мовчки — статус і текст ідуть у лог воркера
@@ -78,6 +82,21 @@ export default {
       })
     );
 
+    if (instant) return new Response(JSON.stringify(instant), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return new Response('ok', { status: 200 });
   },
 };
+
+// v7.748: миттєва відповідь Telegram для бота «Кадри» (тексти — як у бекенді _hrOnCallback)
+export function hrInstant(body) {
+  let up; try { up = JSON.parse(body); } catch (_) { return null; }
+  const cq = up && up.callback_query;
+  if (cq && cq.id) {
+    const parts = String(cq.data || '').split('|'), priv = cq.message && cq.message.chat && cq.message.chat.type === 'private';
+    const text = parts[0] !== 'h' || priv ? '' : parts[1] === 'ok' ? 'Приймаю…' : parts[1] === 'no' ? 'Напишіть причину наступним повідомленням у гілці' : '';
+    return text ? { method: 'answerCallbackQuery', callback_query_id: cq.id, text } : { method: 'answerCallbackQuery', callback_query_id: cq.id };
+  }
+  const m = up && up.message;
+  if (m && m.chat && m.chat.type === 'private' && (m.text || m.photo || m.document)) return { method: 'sendChatAction', chat_id: m.chat.id, action: 'typing' };
+  return null;
+}
