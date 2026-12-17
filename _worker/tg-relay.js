@@ -19,6 +19,7 @@
  *
  * ЗМІННІ (Cloudflare → Worker → Settings → Variables):
  *   EXEC_URL — https://script.google.com/macros/s/<deployment-id>/exec
+ *   HR_EXEC_URL — exec окремого проєкту бота «Кадри» (v7.749; маршрут /hr). Без неї /hr іде на EXEC_URL.
  *
  * ДЕПЛОЙ: Cloudflare dashboard → Workers & Pages → Create → Worker →
  * вставити цей файл → Deploy. URL виду https://<name>.<subdomain>.workers.dev.
@@ -45,7 +46,9 @@ export default {
 
     const action = ROUTES[url.pathname];
     if (!action) return new Response('unknown route', { status: 404 });
-    if (!env.EXEC_URL) return new Response('EXEC_URL not configured', { status: 500 });
+    // v7.749: бот «Кадри» — окремий проєкт Apps Script (змінна HR_EXEC_URL); /invoice і /leads — як і раніше EXEC_URL (CRM)
+    const execUrl = action === 'tgHrWebhook' && env.HR_EXEC_URL ? env.HR_EXEC_URL : env.EXEC_URL;
+    if (!execUrl) return new Response('EXEC_URL not configured', { status: 500 });
 
     // Тіло читаємо ТУТ: після повернення відповіді стрім запиту вже недоступний.
     const body = await request.text();
@@ -60,7 +63,7 @@ export default {
     //   (токен не потрібен): кнопка → answerCallbackQuery (знімає «годинник»), текст у приваті → «друкує…». Бекенд тоді не відповідає вдруге (acq=1).
     let instant = null;
     if (action === 'tgHrWebhook') instant = hrInstant(body);
-    const target = `${env.EXEC_URL}?action=${action}&s=${encodeURIComponent(secret)}` + (instant && instant.method === 'answerCallbackQuery' ? '&acq=1' : '');
+    const target = `${execUrl}?action=${action}&s=${encodeURIComponent(secret)}` + (instant && instant.method === 'answerCallbackQuery' ? '&acq=1' : '');
 
     // Telegram отримує 200 негайно; Apps Script доопрацьовує у фоні.
     // v7.616: збій exec більше не ковтаємо мовчки — статус і текст ідуть у лог воркера

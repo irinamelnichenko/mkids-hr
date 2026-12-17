@@ -25,6 +25,18 @@ function varBlock(name){   // багаторядкове оголошення va
   const j = src.indexOf(';\n', i);
   return src.slice(i + 1, j + 1);
 }
+// v7.749: тести бота «Кадри» — з окремого проєкту _hrbot/Code.js
+const HSRC_PATH = path.join(__dirname, '..', '..', '_hrbot', 'Code.js');
+const HSRC = fs.existsSync(HSRC_PATH) ? fs.readFileSync(HSRC_PATH, 'utf8') : '';
+function fnFrom(text){ return function(name){
+  const i = text.indexOf('\nfunction ' + name + '(');
+  if (i < 0) throw new Error('функцію ' + name + ' не знайдено в _hrbot/Code.js');
+  let d = 0;
+  for (let k = text.indexOf('{', i); k < text.length; k++){ if (text[k] === '{') d++; else if (text[k] === '}' && --d === 0) return text.slice(i, k + 1); }
+  throw new Error('не вдалося виділити ' + name);
+}; }
+function varBlockFrom(text){ return function(name){ const i = text.indexOf('\nvar ' + name + ' '); if (i < 0) throw new Error('змінну ' + name + ' не знайдено'); return text.slice(i + 1, text.indexOf(';\n', i) + 1); }; }
+function varLineFrom(text){ return function(name){ const m = new RegExp('\\nvar ' + name + '\\s*=\\s*([^\\n]*);').exec(text); if (!m) throw new Error('змінну ' + name + ' не знайдено'); return 'var ' + name + ' = ' + m[1] + ';'; }; }
 function varLine(name){
   const m = new RegExp('\\nvar ' + name + '\\s*=\\s*([^\\n]*);').exec(src);
   if (!m) throw new Error('змінну ' + name + ' не знайдено');
@@ -3587,6 +3599,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 
 // v7.746: бот «Кадри» — чисті перевірки (дати, дні, перетин заявок, залишок відпустки, ролі, ПІБ, оклад)
 {
+  const src = HSRC, fn = fnFrom(HSRC), varBlock = varBlockFrom(HSRC), varLine = varLineFrom(HSRC);   // v7.749: код бота — _hrbot/Code.js
   const names = ['_hrParseDate','_hrIsoToDmy','_hrDays','_hrAddDays','_hrOverlap','_hrConflicts','_hrVacLeft','_hrReviewerRole','_hrSubmitRole','_hrPibOk','_hrSalary','_hrKindOf'];
   const H = new Function('Utilities', [varBlock('HR_ST'), varBlock('HR_KINDS'), ...names.map(fn), 'return {' + names.join(',') + '};'].join('\n'))({formatDate: () => ''});
   check('кадри v7.746: дати', 'ДД.ММ.РРРР / ДД.ММ (рік сьогодні) / ДД.ММ.РР; 31.02 і сміття — порожньо',
@@ -3623,7 +3636,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('кадри v7.746: безпека', 'секрет перед розбором; антидубль; пароль видаляється і не потрапляє в журнал; запис під замком; кнопки лише hr/CFO; /bind лише CFO і лише з темами',
     {secret: wh.indexOf("String(e.parameter.s) !== secret") > 0 && wh.indexOf("String(e.parameter.s) !== secret") < wh.indexOf('JSON.parse'),
      dedup: wh.indexOf('_hrSeen(up.update_id)') > 0, noBodyLog: !/_tgErr\([^)]*(up|contents|text)/.test(wh),
-     delPass: txt.indexOf("'deleteMessage'") > 0 && txt.indexOf("'deleteMessage'") < txt.indexOf('authenticate(login, text)'),
+     delPass: txt.indexOf("'deleteMessage'") > 0 && txt.indexOf("'deleteMessage'") < txt.indexOf('_hrCrmAuth(login, text)'),
      lock: sub.indexOf('LockService.getScriptLock()') >= 0 && sub.indexOf('tryLock') < sub.indexOf('setValues'),
      rvOnly: /_hrReviewerRole\(rv\.role\)/.test(cb), forum: bind.indexOf('is_forum') > 0 && bind.indexOf("Увімкніть Теми в налаштуваннях групи") > 0 && bind.indexOf('is_forum') < bind.indexOf("_hrSetProp('HR_GROUP_CHAT_ID'"),
      noTabel: !/SHEET_ATTENDANCE|saveAttendance|Оплати-Рік/.test(['_hrSubmit','_hrDecide','_hrCloseSick'].map(fn).join(''))},
@@ -3632,6 +3645,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 
 // v7.747: бот «Кадри» — причина відхилення наступним повідомленням, один запит на заявку, прибирання запитів
 {
+  const src = HSRC, fn = fnFrom(HSRC), varBlock = varBlockFrom(HSRC), varLine = varLineFrom(HSRC);   // v7.749: код бота — _hrbot/Code.js
   const R = new Function([varLine('HR_REJ_TTL_MS'), fn('_hrRejFresh'), fn('_hrRejMatch')].join('\n') + '\nreturn {_hrRejFresh, _hrRejMatch};')();
   const t0 = 1797500000000, p = {id: 'K-1', chat: '-100565', thread: 6, at: t0};
   check('кадри v7.747: наступне повідомлення = причина', 'та сама група і гілка, до 10 хв; інша гілка / загальна / прострочено — ні',
@@ -3645,13 +3659,14 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {oneAsk: noBranch.indexOf("_hrRejFresh(prev, now)") > 0 && noBranch.indexOf("_hrRejFresh(prev, now)") < noBranch.indexOf('_hrSend('),
      userKey: noBranch.indexOf("'HRREJU_' + from.id") > 0, reply: gm.indexOf("'HRREJ_' + rt.message_id") > 0, next: gm.indexOf('_hrRejMatch(pu') > 0,
      noCmd: gm.indexOf("text.charAt(0) !== '/'") > 0, cleanup: dc.indexOf('_hrRejCleanup(id)') > dc.indexOf('_hrRefreshGroupMsg(o)'),
-     cfo: /'hrPurgeRequest'\)\s+result = _bankCfo\(body\.actorId\)/.test(src), keepTopics: pg.indexOf('keep[m]') > 0 && pg.indexOf('HR_TOPIC_ORDER') > 0,
+     cfo: /if \(!key \|\| String\(b\.key \|\| ''\) !== key\) return/.test(fn('doPost')) && fn('doPost').indexOf('hrBootstrap(b)') < fn('doPost').indexOf("'hrPurgeRequest'"), keepTopics: pg.indexOf('keep[m]') > 0 && pg.indexOf('HR_TOPIC_ORDER') > 0,
      noTabel: !/SHEET_ATTENDANCE|saveAttendance|Оплати-Рік|Salary/.test(pg + dc)},
     {oneAsk: true, userKey: true, reply: true, next: true, noCmd: true, cleanup: true, cfo: true, keepTopics: true, noTabel: true});
 }
 
 // v7.748: бот «Кадри» — швидкість: відповідь на кнопку першою, кеш, один запис
 {
+  const src = HSRC, fn = fnFrom(HSRC), varBlock = varBlockFrom(HSRC), varLine = varLineFrom(HSRC);   // v7.749: код бота — _hrbot/Code.js
   const cb = fn('_hrOnCallback'), sub = fn('_hrSubmit'), rs = fn('_hrReqSet'), seen = fn('_hrSeen'), ub = fn('_hrUserByTg'), bind = fn('_hrBindUser'), rg = fn('_hrReqGet');
   const firstWork = Math.min(...['_hrUserByTg', '_hrReqGet', '_hrOnPrivateCb', "_hrProp('HR_GROUP_CHAT_ID')"].map((x) => cb.indexOf(x)).filter((i) => i >= 0));
   // _hrReqSet: діапазон із пропуском — одна setValues, решта значень збережена
@@ -3671,6 +3686,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 
 // v7.748: релей /hr — миттєва відповідь у відповіді на вебхук (без токена)
 {
+  const src = HSRC, fn = fnFrom(HSRC), varBlock = varBlockFrom(HSRC), varLine = varLineFrom(HSRC);   // v7.749: код бота — _hrbot/Code.js
   const RL = path.join(__dirname, '..', '..', '_worker', 'tg-relay.js');
   if (fs.existsSync(RL)){
     const w = fs.readFileSync(RL, 'utf8'), i = w.indexOf('export function hrInstant(');
@@ -3683,6 +3699,21 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
       {no: {method: 'answerCallbackQuery', callback_query_id: 'q1', text: 'Напишіть причину наступним повідомленням у гілці'}, ok: 'Приймаю…', priv: {method: 'answerCallbackQuery', callback_query_id: 'q1'},
        txt: {method: 'sendChatAction', chat_id: 5, action: 'typing'}, grp: null, bad: null, onlyHr: true, acq: true, skip: true});
   }
+}
+
+// v7.749: бот «Кадри» винесено — у CRM лише заглушки; новий проєкт не ходить у CRM, крім логіну
+{
+  const H = fnFrom(HSRC);
+  const crmHr = ['_hrOnCallback', '_hrSubmit', '_hrDecide', '_hrApi'].filter((n) => src.indexOf('\nfunction ' + n + '(') >= 0);
+  const sub = ['_hrOnCallback', '_hrOnPrivateCb', '_hrSubmit', '_hrDecide', '_hrOnGroupMessage', '_hrAskLoc', '_hrAskEmp', '_hrEmployees', '_hrUserByTg'].map(H).join('\n');
+  const boot = H('hrBootstrap');
+  check('кадри v7.749: окремий проєкт', 'у CRM — лише заглушки (вебхук не падає); у боті кроки заявки без CRM_EXEC_URL; логін — authenticate CRM; одноразовий bootstrap не повертає токен; адмін-маршрути лише з ключем; локації без getLocations CRM',
+    {crmHr, stub: new Function(fn('tgHrWebhook') + '\nreturn tgHrWebhook;')()({}), noCrmInSteps: !/CRM_EXEC_URL|_hrCrmAuth/.test(sub),
+     login: /_hrCrmAuth\(login, text\)/.test(H('_hrOnPrivateText')) && /action:'authenticate'/.test(H('_hrCrmAuth')),
+     bootOnce: /getProperty\('HR_BOT_TOKEN'\) \|\| P\.getProperty\('HR_ADMIN_KEY'\)/.test(boot), noTokenOut: !/token:tok\b|tok\s*}/.test(boot.slice(boot.lastIndexOf('return'))),
+     noGetLoc: !/getLocations|_dirCanonLoc/.test(HSRC), size: HSRC.length < 150000,
+     canon: new Function(['trim', '_nameFold', '_hrCanonLoc'].map(H).join('\n') + '\nvar _APOSTROPHES = /[\'"]/g; return _hrCanonLoc;')()('позняки', ['Позняки', 'Оранж'])},
+    {crmHr: [], stub: {ok: true, moved: true, note: 'hrbot'}, noCrmInSteps: true, login: true, bootOnce: true, noTokenOut: true, noGetLoc: true, size: true, canon: 'Позняки'});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

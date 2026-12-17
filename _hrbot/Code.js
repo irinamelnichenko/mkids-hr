@@ -1,0 +1,1084 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// mkids HR bot — окремий Apps Script проєкт бота «m.kids Кадри» (@mkids_hr_bot). Версія — HRB_VER.
+// Винесено з crm_script.js v7.748: бекенд CRM — 4,2 МБ коду і 7–10 с на запуск кожного виклику; тут ~100 КБ.
+// Дані ті самі: CONFIG («Кадри_Користувачі», «Кадри_Заявки», «Кадри_Залишки_Відпусток», «Користувачі», «Реквізити_Локацій»),
+// HR «2025-2026» (колонка AC «Юрособа»), Drive «Кадри». Логін/пароль при /start перевіряє бекенд CRM (action=authenticate,
+// CRM_EXEC_URL) — раз на людину; усі інші кроки CRM не викликають.
+// Script Properties: HR_BOT_TOKEN, HR_WEBHOOK_SECRET, HR_GROUP_CHAT_ID, HR_TOPIC_*, HR_HOOK_URL, CRM_EXEC_URL, HR_ADMIN_KEY,
+//   HR_DRIVE_ROOT_ID, стан діалогів HRST_<tgId>, запити причини HRREJ*_.
+// Маршрути: POST ?action=tgHrWebhook&s=<секрет> (Cloudflare-релей /hr → HR_EXEC_URL) · GET ?action=ping ·
+//   POST {action, key:<HR_ADMIN_KEY>} — hrBotSetup / hrBotStatus / hrPurgeRequest / hrBotBench / hrSetConfig ·
+//   POST {action:'hrBootstrap', token} — лише поки HR_BOT_TOKEN і HR_ADMIN_KEY порожні (одноразово).
+// Проєкт Apps Script: «MKids Vacation Bot» (уже авторизований; scriptId у .clasp.json), Web app — деплой
+//   AKfycbzSuG-e27Va70xD_lzy_KwunRpG_8hLFk3PwASU1aCuFProaB3f2HIqhLKLkI8tjzIz (= HR_EXEC_URL воркера). Скоупи: spreadsheets, drive.file, script.external_request.
+// Деплой: cd _hrbot && clasp push --force && clasp update-deployment <той самий id> (URL не змінюється).
+//   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
+// ═══════════════════════════════════════════════════════════════════════════
+var _HRB_T0 = Date.now();
+var HRB_VER = 'hrbot v1.0';
+var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
+var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
+var HR_TAB_NAME = '2025-2026';
+var HR_RATE_HIST_COL = 28;   // AB — історія ставок (AA = UID); «Юрособа» — після неї (AC)
+var USERS_SHEET_NAME = 'Користувачі';
+var RETIRED_ROLES = ['coo'];
+var HR_CONFIG_KEYS = ['HR_GROUP_CHAT_ID', 'HR_TOPIC_HIRE', 'HR_TOPIC_FIRE', 'HR_TOPIC_VAC', 'HR_TOPIC_SICK', 'HR_TOPICS_CHAT', 'HR_HOOK_URL', 'CRM_EXEC_URL', 'HR_DRIVE_ROOT_ID'];
+
+// ── вхід ──────────────────────────────────────────────────────────────────
+function doGet(e){
+  var a = (e && e.parameter && e.parameter.action) || '';
+  return _hrJson(a === 'ping' ? {ok:true, msg:'pong ' + HRB_VER} : {ok:false, error:'Unknown action'});
+}
+function doPost(e){
+  try {
+    if (e && e.parameter && e.parameter.action === 'tgHrWebhook') return _hrJson(tgHrWebhook(e));
+    var b = {}; try { b = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch(_j){ return _hrJson({ok:false, error:'bad json'}); }
+    if (b.action === 'hrBootstrap') return _hrJson(hrBootstrap(b));
+    var key = _hrProp('HR_ADMIN_KEY');
+    if (!key || String(b.key || '') !== key) return _hrJson({ok:false, code:'PERM_DENIED', error:'потрібен ключ адміністратора'});
+    var r;
+    if      (b.action === 'hrBotSetup')     r = hrBotSetup();
+    else if (b.action === 'hrBotStatus')    r = hrBotStatus();
+    else if (b.action === 'hrPurgeRequest') r = hrPurgeRequest(b);
+    else if (b.action === 'hrBotBench')     r = hrBotBench(b);
+    else if (b.action === 'hrSetConfig')    r = hrSetConfig(b);
+    else if (b.action === 'hrCrmCheck')     r = (function(){ var t = Date.now(), x = _hrCrmAuth('__hrbot_probe__', 'x'); return {ok:true, crmReachable:!!(x && x.error && !/недоступна|не задано/.test(x.error)), answer:x.error, ms:Date.now() - t}; })();   // зв'язок із CRM (неіснуючий логін)
+    else r = {ok:false, error:'Unknown action'};
+    return _hrJson(r);
+  } catch(err){ try { _hrLogErr(String(err && err.message || err).slice(0, 300)); } catch(_l){} return _hrJson({ok:false, error:'hrbot error'}); }
+}
+function _hrJson(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+// один раз у редакторі: Run → authorize → Allow (таблиці, лише власні файли Диска, зовнішні запити)
+function authorize(){
+  SpreadsheetApp.openById(CONFIG_SHEET_ID).getName(); SpreadsheetApp.openById(HR_SHEET_ID).getName();
+  _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)'); UrlFetchApp.fetch('https://api.telegram.org', {muteHttpExceptions:true});
+  CacheService.getScriptCache().put('auth_ok', '1', 60); LockService.getScriptLock();
+  Logger.log('✅ авторизовано');
+}
+// одноразово: токен приходить лише POST-тілом (приховане вікно → curl stdin), назад — лише довжина, 4 символи і @username
+function hrBootstrap(b){
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('HR_BOT_TOKEN') || P.getProperty('HR_ADMIN_KEY')) return {ok:false, error:'вже налаштовано'};
+  var tok = String(b.token || '').trim();
+  if (!/^\d{6,12}:[A-Za-z0-9_-]{30,50}$/.test(tok)) return {ok:false, error:'формат токена'};
+  var me = null; try { me = JSON.parse(UrlFetchApp.fetch('https://api.telegram.org/bot' + tok + '/getMe', {muteHttpExceptions:true}).getContentText()); } catch(_e){}
+  if (!(me && me.ok && me.result && me.result.username === 'mkids_hr_bot')) return {ok:false, error:'getMe: не @mkids_hr_bot'};
+  var key = 'hra_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+  P.setProperty('HR_BOT_TOKEN', tok); P.setProperty('HR_ADMIN_KEY', key);
+  return {ok:true, bot:'@' + me.result.username, tokenLen:tok.length, tokenHead4:tok.slice(0, 4), adminKey:key};
+}
+// несекретні налаштування (група, гілки, URL релею і CRM) — білий список
+function hrSetConfig(b){
+  var set = [], P = PropertiesService.getScriptProperties();
+  Object.keys(b.values || {}).forEach(function(k){ if (HR_CONFIG_KEYS.indexOf(k) >= 0){ var v = String(b.values[k] == null ? '' : b.values[k]); if (v) P.setProperty(k, v); else P.deleteProperty(k); set.push(k); } });
+  _HR_PROPS = null; return {ok:true, set:set};
+}
+function _hrLogErr(msg){
+  try { var P = PropertiesService.getScriptProperties(), a = []; try { a = JSON.parse(P.getProperty('HR_ERRLOG') || '[]'); } catch(_j){}
+    a.unshift(Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM HH:mm') + ' ' + msg); P.setProperty('HR_ERRLOG', JSON.stringify(a.slice(0, 20))); } catch(_e){}
+  console.error(msg);
+}
+// логін/пароль — бекенд CRM (той самий authenticate, що й вхід у CRM); пароль нікуди не пишемо
+function _hrCrmAuth(login, pass){
+  var url = _hrProp('CRM_EXEC_URL'); if (!url) return {ok:false, error:'CRM_EXEC_URL не задано'};
+  var j = null;
+  try {
+    var r = UrlFetchApp.fetch(url, {method:'post', contentType:'application/json', muteHttpExceptions:true, followRedirects:true,
+      payload:JSON.stringify({action:'authenticate', login:String(login), password:String(pass)})});
+    j = JSON.parse(r.getContentText());
+  } catch(_e){ return {ok:false, error:'CRM недоступна — спробуйте за хвилину'}; }
+  if (j && j.ok && j.user) return {ok:true, user:{id:Number(j.user.id) || 0, name:String(j.user.name || ''), role:String(j.user.role || ''), loc:String(j.user.loc || '')}};
+  return {ok:false, error:(j && (j.message || j.error)) || 'вхід не вдався'};
+}
+
+// ── мінімум хелперів CRM (копії, без змін логіки) ─────────────────────────
+function trim(s){ return String(s || '').trim(); }
+function _htmlEsc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+var _APOSTROPHES = /["'‘’‚‛“”„‟ʼʹʻ`´′″«»]/g;
+function _nameFold(s){
+  return String(s == null ? '' : s).replace(/[​‌‍﻿‎‏]/g, '').replace(_APOSTROPHES, "'")
+    .replace(/[‐-―−]/g, '-').replace(/[\s ]+/g, ' ').trim().toLowerCase();
+}
+function _nameFoldTight(s){ return _nameFold(s).replace(/\s+/g, ''); }
+function _roleKey(r){ return String(r == null ? '' : r).trim().toLowerCase(); }
+function _roleRetired(r){ return RETIRED_ROLES.indexOf(_roleKey(r)) !== -1; }
+function _actorLocList(actor){ return String((actor && actor.loc) || '').split(/\s*[,;]\s*/).map(function(x){ return trim(x); }).filter(Boolean); }
+// канонізація локації, як у CRM, але звіряємо з локаціями з HR (без довідника локацій CRM)
+function _hrCanonLoc(loc, names){
+  loc = trim(loc); if (!loc) return '';
+  var f = _nameFold(loc), tok = function(x){ return _nameFold(x).replace(/['’ʼ`.,()]/g, ' ').split(/\s+/).filter(Boolean); }, ut = tok(loc), best = '', bn = 0;
+  for (var i = 0; i < names.length; i++){ if (_nameFold(names[i]) === f) return names[i]; }
+  names.forEach(function(n){ var nt = tok(n); if (nt.length > bn && nt.every(function(t){ return ut.indexOf(t) >= 0; })){ best = n; bn = nt.length; } });
+  return best || loc;
+}
+function _hrFiredPast(firedStr){   // = _empIsArchived CRM
+  if (!firedStr) return false;
+  var iso = null, dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(firedStr);
+  if (dmy) iso = dmy[3] + '-' + ('0' + dmy[2]).slice(-2) + '-' + ('0' + dmy[1]).slice(-2);
+  else { var m2 = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(firedStr); if (m2) iso = m2[1] + '-' + ('0' + m2[2]).slice(-2) + '-' + ('0' + m2[3]).slice(-2); }
+  if (!iso) return true;
+  return iso <= Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
+}
+function _getHrSheet(){
+  var sh = SpreadsheetApp.openById(HR_SHEET_ID).getSheetByName(HR_TAB_NAME);
+  if (!sh) throw new Error('HR sheet tab "' + HR_TAB_NAME + '" not found');
+  return sh;
+}
+function _getUsersSheet(){
+  var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(USERS_SHEET_NAME);
+  if (!sh) throw new Error('Users sheet "' + USERS_SHEET_NAME + '" not found in CONFIG');
+  return sh;
+}
+function _parseUserRow(row){   // без пароля
+  return {id:Number(row[0]) || 0, name:String(row[1] || '').trim(), role:String(row[4] || '').trim(), loc:String(row[5] || '').trim(),
+    active:row[7] === true || /^(true|так|y|1|active|активний)$/i.test(String(row[7]))};
+}
+
+// v7.746: TELEGRAM-БОТ «m.kids Кадри» (етап 1) — кадрові заявки директорів.
+// Механізм той самий, що в бота рахунків: Telegram → Cloudflare-релей (_worker/tg-relay.js, маршрут /hr)
+//   → exec?action=tgHrWebhook&s=<HR_WEBHOOK_SECRET> (повз _authGate, перевірка — секрет). Свій токен HR_BOT_TOKEN.
+// Прив'язка: /start у приваті → логін → пароль (повідомлення видаляється) → authenticate → «Кадри_Користувачі».
+// Група «m.kids Кадри» з темами: /bind (CFO) → HR_GROUP_CHAT_ID + 4 гілки HR_TOPIC_HIRE/FIRE/VAC/SICK; /topics — перевірка.
+// Заявки → «Кадри_Заявки» (CONFIG), документи → Drive «Кадри»/<Юрособа>/<ПІБ> (без шарингу).
+// Накази не генеруються (етап 2): поле «Наказ» = «очікує шаблон».
+// НЕ чіпає Payment / Salary / OPEX / Оплати-Рік / Табель (окремого роуту відсутності персоналу немає).
+// ═══════════════════════════════════════════════════════════════════════════
+var HR_USERS_SHEET = 'Кадри_Користувачі';
+var HR_USERS_HEADER = ['TgId','UserId','ПІБ','Роль','Локація','Коли'];
+var HR_REQ_SHEET = 'Кадри_Заявки';
+var HR_REQ_HEADER = ['ID','Коли','Директор','Локація','Юрособа','Тип','Працівник','Дата з','Дата по','Днів','Оклад','Посада',
+  'Статус','Ким опрацьовано','Коли опрацьовано','Попередження','Папка документів','Наказ','TgChatId','TgThreadId','TgMessageId',
+  'DirTgId','Причина відхилення','Документи'];
+var HR_VAC_SHEET = 'Кадри_Залишки_Відпусток';
+var HR_VAC_HEADER = ['ПІБ','Юрособа','Залишок днів','Станом на'];
+var HR_LEGAL_HEADER = 'Юрособа';          // колонка HR «2025-2026» (AC), заповнюється вручну
+var HR_ST = {NEW:'нова', OK:'прийнято', NO:'відхилено'};
+var HR_KINDS = {
+  vac:  {title:'Відпустка',  icon:'🏖', topic:'HR_TOPIC_VAC',  topicName:'Відпустки'},
+  sick: {title:'Лікарняний', icon:'🤒', topic:'HR_TOPIC_SICK', topicName:'Лікарняні'},
+  hire: {title:'Прийом',     icon:'🆕', topic:'HR_TOPIC_HIRE', topicName:'Прийом'},
+  fire: {title:'Звільнення', icon:'🚪', topic:'HR_TOPIC_FIRE', topicName:'Звільнення'}
+};
+var HR_TOPIC_ORDER = ['hire','fire','vac','sick'];
+var HR_HIRE_DOCS = [
+  {k:'pass', n:'Паспорт/ID'}, {k:'ipn', n:'ІПН'}, {k:'app', n:'Заява про прийом'}, {k:'dipl', n:'Диплом', skip:true},
+  {k:'pol', n:'Довідка з поліції'}, {k:'crim', n:'Витяг про несудимість'}, {k:'psy', n:'Довідка від психіатра'},
+  {k:'med', n:'Медична книжка'}, {k:'card', n:'Реквізити картки'}
+];
+var HR_VAC_TYPES = {a:'щорічна', u:'без збереження ЗП'};
+var HR_DPS_WARN = '⚠️ Повідомлення про прийом у ДПС має бути подане ДО першого робочого дня';
+var HR_PAGE = 40;
+
+// v7.748: швидкість — Script Properties читаємо ОДИН раз на виконання; довідники — CacheService (HR_CACHE_TTL)
+var _HR_ACQ = false;   // v7.748: релей /hr уже відповів на callback (answerCallbackQuery у відповіді на вебхук)
+var HR_CACHE_TTL = 600, _HR_PROPS = null, _HR_MEMO = {}, _HR_NOCACHE = false, _HR_STUB = null;
+function _hrProp(k){
+  if (_HR_NOCACHE) return PropertiesService.getScriptProperties().getProperty(k) || '';
+  if (!_HR_PROPS) _HR_PROPS = PropertiesService.getScriptProperties().getProperties();
+  return _HR_PROPS[k] == null ? '' : String(_HR_PROPS[k]);
+}
+function _hrSetProp(k, v){ PropertiesService.getScriptProperties().setProperty(k, String(v)); if (_HR_PROPS) _HR_PROPS[k] = String(v); }
+function _hrDelProp(k){ PropertiesService.getScriptProperties().deleteProperty(k); if (_HR_PROPS) delete _HR_PROPS[k]; }
+// значення з кешу (JSON, частинами по 40k символів — ліміт CacheService 100 КБ на ключ), інакше loader() і в кеш
+function _hrCached(key, loader){
+  if (_HR_NOCACHE) return loader();
+  if (Object.prototype.hasOwnProperty.call(_HR_MEMO, key)) return _HR_MEMO[key];
+  var c = CacheService.getScriptCache(), v, hit = false;
+  try {
+    var head = c.get('hrc_' + key);
+    if (head && head.charAt(0) === '0'){ v = JSON.parse(head.slice(1)); hit = true; }
+    else if (head && head.charAt(0) === 'N'){
+      var n = Number(head.slice(1)), ks = []; for (var i = 0; i < n; i++) ks.push('hrc_' + key + '_' + i);
+      var got = c.getAll(ks), str = '', okAll = true;
+      ks.forEach(function(k){ if (got[k] == null) okAll = false; else str += got[k]; });
+      if (okAll){ v = JSON.parse(str); hit = true; }
+    }
+  } catch(_c){ hit = false; }
+  if (!hit){
+    v = loader();
+    try {
+      var js = JSON.stringify(v), CH = 40000;
+      if (js.length <= CH) c.put('hrc_' + key, '0' + js, HR_CACHE_TTL);
+      else { var put = {}, m = Math.ceil(js.length / CH); for (var j = 0; j < m; j++) put['hrc_' + key + '_' + j] = js.slice(j * CH, (j + 1) * CH);
+        c.putAll(put, HR_CACHE_TTL); c.put('hrc_' + key, 'N' + m, HR_CACHE_TTL); }
+    } catch(_p){}
+  }
+  _HR_MEMO[key] = v; return v;
+}
+function _hrCacheDrop(key){ delete _HR_MEMO[key]; try { CacheService.getScriptCache().remove('hrc_' + key); } catch(_e){} }
+// кілька викликів Telegram паралельно (UrlFetchApp.fetchAll) — напр. answerCallbackQuery + прибрати кнопки
+function _hrApiAll(calls){
+  var tok = _hrProp('HR_BOT_TOKEN'); if (!tok) return calls.map(function(){ return {ok:false, description:'no HR_BOT_TOKEN'}; });
+  if (_HR_STUB) return calls.map(function(c){ _HR_STUB.push(c[0]); return {ok:true, result:{message_id:0}}; });
+  try {
+    return UrlFetchApp.fetchAll(calls.map(function(c){ return {url:'https://api.telegram.org/bot' + tok + '/' + c[0], method:'post', contentType:'application/json',
+      payload:JSON.stringify(c[1] || {}), muteHttpExceptions:true}; })).map(function(r){ try { return JSON.parse(r.getContentText()); } catch(_j){ return {ok:false}; } });
+  } catch(e){ return calls.map(function(){ return {ok:false, description:String(e && e.message || e)}; }); }
+}
+function _hrApi(method, payload){
+  var tok = _hrProp('HR_BOT_TOKEN');
+  if (!tok) return {ok:false, description:'no HR_BOT_TOKEN'};
+  if (_HR_STUB && method !== 'getMe'){ _HR_STUB.push(method); return {ok:true, result:{message_id:0}}; }   // hrBotBench: без надсилання
+  try {
+    var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + tok + '/' + method, {
+      method:'post', contentType:'application/json', payload:JSON.stringify(payload || {}), muteHttpExceptions:true});
+    return JSON.parse(res.getContentText());
+  } catch(e){ return {ok:false, description:String(e && e.message || e)}; }
+}
+function _hrSend(chatId, text, extra){
+  var p = {chat_id:chatId, text:String(text), parse_mode:'HTML', disable_web_page_preview:true};
+  if (extra) for (var k in extra) p[k] = extra[k];
+  return _hrApi('sendMessage', p);
+}
+function _hrE(s){ return _htmlEsc(s); }
+
+// ── чисті помічники (тести) ────────────────────────────────────────────────
+// «ДД.ММ.РРРР» / «ДД.ММ.РР» / «ДД.ММ» (рік — todayIso) → 'yyyy-MM-dd' або ''.
+function _hrParseDate(s, todayIso){
+  var m = /^\s*(\d{1,2})[.\/\-](\d{1,2})(?:[.\/\-](\d{2}|\d{4}))?\s*$/.exec(String(s || ''));
+  if (!m) return '';
+  var d = Number(m[1]), mo = Number(m[2]), y = m[3] ? Number(m[3]) : Number(String(todayIso || '').slice(0, 4));
+  if (y < 100) y += 2000;
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+  var dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+  return y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
+}
+function _hrIsoToDmy(iso){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(iso || ''); }
+function _hrDmyToIso(s){
+  if (s instanceof Date) return Utilities.formatDate(s, 'Europe/Kiev', 'yyyy-MM-dd');
+  var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(s || '').trim()); return m ? m[3] + '-' + m[2] + '-' + m[1] : '';
+}
+// календарні дні включно
+function _hrDays(fromIso, toIso){
+  var a = Date.parse(fromIso + 'T00:00:00Z'), b = Date.parse(toIso + 'T00:00:00Z');
+  if (isNaN(a) || isNaN(b) || b < a) return 0;
+  return Math.round((b - a) / 86400000) + 1;
+}
+function _hrAddDays(iso, n){ var t = new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000); return t.toISOString().slice(0, 10); }
+// перетин [a1,a2] і [b1,b2]; порожній кінець = відкритий (лікарняний не закрито)
+function _hrOverlap(a1, a2, b1, b2){
+  var E = '9999-12-31';
+  return a1 <= (b2 || E) && b1 <= (a2 || E);
+}
+// заявки того ж працівника (локація+ПІБ), відпустка/лікарняний, не відхилені, що перетинаються з [from,to]
+function _hrConflicts(rows, loc, emp, fromIso, toIso, skipId){
+  var f = function(x){ return typeof _nameFoldTight === 'function' ? _nameFoldTight(x) : String(x || '').toLowerCase().replace(/\s+/g, ''); };
+  return (rows || []).filter(function(r){
+    if (skipId && r.id === skipId) return false;
+    if (r.status === HR_ST.NO) return false;
+    if (String(r.type).indexOf(HR_KINDS.vac.title) !== 0 && String(r.type).indexOf(HR_KINDS.sick.title) !== 0) return false;
+    if (String(r.loc) !== String(loc) || f(r.emp) !== f(emp)) return false;
+    return !!r.from && _hrOverlap(fromIso, toIso, r.from, r.to);
+  });
+}
+// залишок відпустки за ПІБ (рядки [ПІБ, Юрособа, Залишок, Станом на]); null — не внесено
+function _hrVacLeft(rows, emp, legal){
+  var f = function(x){ return String(x || '').toLowerCase().replace(/[’ʼ`]/g, "'").replace(/\s+/g, ' ').trim(); };
+  var e = f(emp), hit = null;
+  (rows || []).forEach(function(r){
+    var n = f(r[0]); if (!n || String(r[2]).trim() === '') return;
+    if (n === e || n.indexOf(e + ' ') === 0){
+      if (!hit || (legal && f(r[1]) === f(legal))) hit = {left:Number(String(r[2]).replace(',', '.')), asOf:r[3], legal:String(r[1] || '')};
+    }
+  });
+  return hit && !isNaN(hit.left) ? hit : null;
+}
+function _hrReviewerRole(role){ var r = String(role || '').trim().toLowerCase(); return r === 'cfo' || /(^|_)hr(_|$)/.test(r); }
+function _hrSubmitRole(role, uid){ var r = String(role || '').trim().toLowerCase(); return Number(uid) === 1 || r === 'cfo' || r === 'director' || _hrReviewerRole(r); }
+function _hrPibOk(s){ var p = String(s || '').trim().split(/\s+/); return p.length >= 2 && p.length <= 4 && p.every(function(w){ return /^[A-Za-zА-Яа-яІіЇїЄєҐґ'’ʼ\-]{2,}$/.test(w); }); }
+function _hrSalary(s){ var n = Number(String(s || '').replace(/\s+/g, '').replace(',', '.')); return isFinite(n) && n > 0 && n < 10000000 ? Math.round(n * 100) / 100 : 0; }
+
+// ── аркуші ─────────────────────────────────────────────────────────────────
+function _hrSheet(name, header){
+  var mk = 'sh:' + name; if (!_HR_NOCACHE && _HR_MEMO[mk]) return _HR_MEMO[mk];   // v7.748: один openById/перевірка шапки на виконання
+  var sh = _hrSheetOpen(name, header); if (!_HR_NOCACHE) _HR_MEMO[mk] = sh; return sh;
+}
+function _hrSheetOpen(name, header){
+  var ss = SpreadsheetApp.openById(CONFIG_SHEET_ID), sh = ss.getSheetByName(name);
+  if (!sh){ sh = ss.insertSheet(name); sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange(1, 1, sh.getMaxRows(), header.length).setNumberFormat('@'); }
+  else if (sh.getLastColumn() < header.length){ sh.getRange(1, 1, 1, header.length).setValues([header]); }
+  return sh;
+}
+function _hrHrLegalCol(create){
+  var sh = _getHrSheet(), w = sh.getLastColumn(), hd = sh.getRange(1, 1, 1, Math.max(w, 1)).getValues()[0].map(function(x){ return String(x).trim(); });
+  var i = hd.indexOf(HR_LEGAL_HEADER); if (i >= 0) return i + 1;
+  if (!create) return 0;
+  var col = Math.max(w + 1, HR_RATE_HIST_COL + 1);   // після AB (AA = UID, AB = історія ставок) → AC
+  if (sh.getMaxColumns() < col) sh.insertColumnsAfter(sh.getMaxColumns(), col - sh.getMaxColumns());
+  sh.getRange(1, col).setValue(HR_LEGAL_HEADER);
+  return col;
+}
+
+// ── користувачі ────────────────────────────────────────────────────────────
+function _hrUserByTg(tgId){
+  // v7.748: прив'язки (лише A:B «Кадри_Користувачі») і активні користувачі — з кешу 10 хв
+  var map = _hrCached('tg', function(){
+    var sh = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), n = sh.getLastRow() - 1, m = {};
+    if (n > 0) sh.getRange(2, 1, n, 2).getValues().forEach(function(r){ if (r[0] !== '') m[String(r[0])] = Number(r[1]) || 0; });
+    return m;
+  });
+  var uid = map[String(tgId)]; if (!uid) return null;
+  var u = _hrCached('actors', _hrActorsLoad)[String(uid)];
+  if (!u) return null;   // деактивовано / видалено
+  return {tgId:String(tgId), id:uid, name:u.name, role:u.role, loc:u.loc};
+}
+function _hrActorsLoad(){
+  var sh = _getUsersSheet(), n = sh.getLastRow() - 1, out = {}; if (n < 1) return out;
+  sh.getRange(2, 1, n, sh.getLastColumn()).getValues().forEach(function(r){
+    var u = _parseUserRow(r); if (!u.id || !u.active || _roleRetired(u.role)) return;
+    out[String(u.id)] = {name:u.name, role:u.role, loc:u.loc};
+  });
+  return out;
+}
+// без _resolveActorId (у вебхуку немає токена) — пряме читання «Користувачів», лише активні
+function _getActorRaw_(uid){
+  var v = _getUsersSheet().getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === Number(uid)){
+    var u = _parseUserRow(v[i]); if (!u.active || _roleRetired(u.role)) return null; delete u.password; return u;
+  }
+  return null;
+}
+function _hrBindUser(tgId, u){
+  var lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    var sh = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), v = sh.getDataRange().getValues(), row = -1;
+    for (var i = 1; i < v.length; i++) if (String(v[i][0]) === String(tgId)){ row = i + 1; break; }
+    var rec = [String(tgId), Number(u.id), u.name, u.role, u.loc, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm')];
+    if (row < 0) row = sh.getLastRow() + 1;
+    sh.getRange(row, 1, 1, rec.length).setNumberFormat('@').setValues([rec.map(String)]);
+  } finally { lock.releaseLock(); }
+  _hrCacheDrop('tg'); _hrCacheDrop('actors');   // v7.748: нова прив'язка видна одразу
+}
+function _hrCfoTgIds(){
+  var sh = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), v = sh.getDataRange().getValues(), out = [];
+  for (var i = 1; i < v.length; i++) if (Number(v[i][1]) === 1 || String(v[i][3]).toLowerCase().trim() === 'cfo') out.push(String(v[i][0]));
+  return out;
+}
+function _hrNotifyCfo(text){ _hrCfoTgIds().forEach(function(id){ _hrSend(id, text); }); }
+
+// ── стан діалогу (приват) ─────────────────────────────────────────────────
+function _hrState(tgId){ try { return JSON.parse(_hrProp('HRST_' + tgId) || 'null'); } catch(_e){ return null; } }
+function _hrStateSet(tgId, st){ if (st) _hrSetProp('HRST_' + tgId, JSON.stringify(st)); else _hrDelProp('HRST_' + tgId); }
+
+// ── працівники / локації / юрособи ─────────────────────────────────────────
+function _hrEmployees(){
+  // v7.748: кеш 10 хв, лише поля, потрібні боту (рядок, ПІБ, локація, посада, юрособа)
+  return _hrCached('emps', function(){
+    return _hrEmployeesRead().map(function(e){ return {rowNum:e.rowNum, last:e.last, first:e.first, loc:e.loc, pos:e.pos, legal:e.legal}; });
+  });
+}
+function _hrEmployeesRead(){
+  // лише A..O (локація C, прізвище E, ім'я F, посада H, статус I, звільнення O) + колонка «Юрособа» (AC)
+  var sh = _getHrSheet(), n = sh.getLastRow() - 1; if (n < 1) return [];
+  var lc = _hrHrLegalCol(false), v = sh.getRange(2, 1, n, 15).getValues(), lg = lc ? sh.getRange(2, lc, n, 1).getValues() : null;
+  var s = function(x){ return String(x == null ? '' : x).trim(); }, out = [];
+  for (var i = 0; i < v.length; i++){
+    var r = v[i], fired = r[14] instanceof Date ? Utilities.formatDate(r[14], 'Europe/Kiev', 'dd.MM.yyyy') : s(r[14]);
+    var e = {rowNum:i + 2, loc:s(r[2]), last:s(r[4]), first:s(r[5]), pos:s(r[7]), stat:s(r[8]), legal:lg ? s(lg[i][0]) : ''};
+    if ((e.last || e.first) && !_hrFiredPast(fired) && !/звільн/i.test(e.stat)) out.push(e);
+  }
+  return out;
+}
+function _hrUserLocs(u, emps){
+  var all = []; emps.forEach(function(e){ var l = String(e.loc || '').trim(); if (l && all.indexOf(l) < 0) all.push(l); }); all.sort();
+  if (Number(u.id) === 1 || _hrReviewerRole(u.role) || String(u.role).toLowerCase().trim() === 'cfo') return all;
+  var own = _actorLocList(u).map(function(l){ return _hrCanonLoc(l, all); });
+  return all.filter(function(l){ return own.indexOf(l) >= 0; });
+}
+function _hrLegalsForLoc(loc){
+  var rows = _hrCached('legals', function(){   // v7.748: лише A:C, кеш 10 хв
+    var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'); if (!sh || sh.getLastRow() < 2) return [];
+    return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().map(function(r){ return [String(r[0] || ''), String(r[1] || ''), String(r[2] || '')]; });
+  }), out = [];
+  rows.forEach(function(r){
+    if (String(r[0] || '').trim() !== loc || /лише фінанси/i.test(String(r[1] || ''))) return;
+    var n = String(r[2] || '').replace(/\s+/g, ' ').trim(); if (n && out.indexOf(n) < 0) out.push(n);
+  });
+  return out;
+}
+function _hrPositions(emps){
+  var cnt = {};
+  emps.forEach(function(e){ var p = String(e.pos || '').replace(/\s+/g, ' ').trim(); if (!p) return; p = p.charAt(0).toUpperCase() + p.slice(1).toLowerCase(); cnt[p] = (cnt[p] || 0) + 1; });
+  return Object.keys(cnt).sort(function(a, b){ return cnt[b] - cnt[a] || (a < b ? -1 : 1); }).slice(0, 30);
+}
+function _hrEmpName(e){ return (String(e.last || '') + ' ' + String(e.first || '')).trim(); }
+
+// ── заявки ─────────────────────────────────────────────────────────────────
+function _hrReqRows(){
+  var sh = _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER), v = sh.getDataRange().getValues(), H = v[0].map(String), out = [];
+  var g = function(r, n){ var i = H.indexOf(n); return i >= 0 ? r[i] : ''; };
+  for (var i = 1; i < v.length; i++){
+    if (!v[i][0]) continue;
+    out.push({row:i + 1, id:String(g(v[i], 'ID')), type:String(g(v[i], 'Тип')), loc:String(g(v[i], 'Локація')), emp:String(g(v[i], 'Працівник')),
+      from:_hrDmyToIso(g(v[i], 'Дата з')), to:_hrDmyToIso(g(v[i], 'Дата по')), status:String(g(v[i], 'Статус')), raw:v[i], H:H});
+  }
+  return out;
+}
+function _hrReqGet(id){
+  // v7.748: шукаємо по колонці A і читаємо лише шапку та знайдений рядок
+  var sh = _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER), n = sh.getLastRow() - 1; if (n < 1) return null;
+  var ids = sh.getRange(2, 1, n, 1).getValues(), k = -1;
+  for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)){ k = i; break; }
+  if (k < 0) return null;
+  var w = Math.max(sh.getLastColumn(), HR_REQ_HEADER.length), two = [sh.getRange(1, 1, 1, w).getValues()[0], sh.getRange(k + 2, 1, 1, w).getValues()[0]];
+  var H = two[0].map(String), raw = two[1], g = function(nm){ var j = H.indexOf(nm); return j >= 0 ? raw[j] : ''; };
+  return {row:k + 2, id:String(g('ID')), type:String(g('Тип')), loc:String(g('Локація')), emp:String(g('Працівник')),
+    from:_hrDmyToIso(g('Дата з')), to:_hrDmyToIso(g('Дата по')), status:String(g('Статус')), raw:raw, H:H};
+}
+function _hrReqObj(r){ var o = {}; r.H.forEach(function(h, i){ o[h] = r.raw[i]; }); o._row = r.row; return o; }
+function _hrReqSet(row, H, patch){
+  // v7.748: один setValues на діапазон від першої до останньої зміненої колонки (решту колонок діапазону — як були)
+  var sh = _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER), idx = [];
+  Object.keys(patch).forEach(function(k){ var i = H.indexOf(k); if (i >= 0) idx.push(i); });
+  if (!idx.length) return;
+  var a = Math.min.apply(null, idx), b = Math.max.apply(null, idx), contiguous = (b - a + 1) === idx.length;
+  var rg = sh.getRange(row, a + 1, 1, b - a + 1), vals = contiguous ? new Array(b - a + 1) : rg.getValues()[0].map(function(x){ return String(x == null ? '' : x); });
+  Object.keys(patch).forEach(function(k){ var i = H.indexOf(k); if (i >= 0) vals[i - a] = String(patch[k] == null ? '' : patch[k]); });
+  rg.setNumberFormat('@').setValues([vals]);
+}
+function _hrNow(){ return Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'); }
+function _hrToday(){ return Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'); }
+
+// ── Drive ──────────────────────────────────────────────────────────────────
+// Drive — REST API зі скоупом drive.file (не restricted: бот бачить лише свої папки/файли, верифікація Google не потрібна)
+function _hrDrive(method, url, payload, ctype){
+  var o = {method:method, muteHttpExceptions:true, headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}};
+  if (payload != null){ o.payload = payload; o.contentType = ctype || 'application/json'; }
+  var r = UrlFetchApp.fetch(url, o), code = r.getResponseCode(), j = null; try { j = JSON.parse(r.getContentText() || '{}'); } catch(_e){}
+  if (code >= 300) throw new Error('Drive ' + code + ': ' + ((j && j.error && j.error.message) || '').slice(0, 120));
+  return j || {};
+}
+var HR_FOLDER_MIME = 'application/vnd.google-apps.folder';
+function _hrDriveQ(v){ return String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+function _hrFindOrMakeFolder(parentId, name){
+  var q = "name = '" + _hrDriveQ(name) + "' and mimeType = '" + HR_FOLDER_MIME + "' and '" + parentId + "' in parents and trashed = false";
+  var l = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?fields=files(id)&pageSize=1&q=' + encodeURIComponent(q));
+  if (l.files && l.files.length) return l.files[0].id;
+  return _hrDrive('post', 'https://www.googleapis.com/drive/v3/files?fields=id', JSON.stringify({name:name, mimeType:HR_FOLDER_MIME, parents:[parentId]})).id;
+}
+function _hrDriveRoot(){
+  var id = _hrProp('HR_DRIVE_ROOT_ID');
+  if (id){ try { var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id,trashed'); if (f.id && !f.trashed) return id; } catch(_e){} }
+  id = _hrFindOrMakeFolder('root', 'Кадри');   // папка «Кадри» в корені Диска
+  _hrSetProp('HR_DRIVE_ROOT_ID', id); return id;
+}
+function _hrChildFolder(parentId, name){
+  name = String(name || '').replace(/[\/\\]/g, '-').trim() || 'без назви';
+  return _hrFindOrMakeFolder(parentId, name);
+}
+function _hrEmpFolder(legal, pib){ return _hrChildFolder(_hrChildFolder(_hrDriveRoot(), legal || 'Юрособа не внесено'), pib); }
+function _hrFolderUrl(id){ return 'https://drive.google.com/drive/folders/' + id; }
+// файл з Telegram → папка працівника; {id, url, name} або {error}
+function _hrSaveTgFile(fileId, ext, docName, legal, pib){
+  var gf = _hrApi('getFile', {file_id:fileId});
+  if (!gf || !gf.ok || !gf.result || !gf.result.file_path) return {error:'Telegram не віддав файл: ' + ((gf && gf.description) || '?')};
+  var resp = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + _hrProp('HR_BOT_TOKEN') + '/' + gf.result.file_path, {muteHttpExceptions:true});
+  if (resp.getResponseCode() !== 200) return {error:'завантаження: HTTP ' + resp.getResponseCode()};
+  if (!ext){ var m = /\.([A-Za-z0-9]{2,5})$/.exec(gf.result.file_path); ext = m ? m[1].toLowerCase() : 'jpg'; }
+  var nm = docName.replace(/[\/\\]/g, '-') + '_' + pib + '_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy') + '.' + ext;
+  var folder, file;
+  try {
+    folder = _hrEmpFolder(legal, pib);
+    var blob = resp.getBlob(), bd = 'hrb' + Utilities.getUuid().replace(/-/g, ''), mime = blob.getContentType() || 'application/octet-stream';
+    var body = Utilities.newBlob('--' + bd + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({name:nm, parents:[folder]}) + '\r\n--' + bd + '\r\nContent-Type: ' + mime + '\r\n\r\n').getBytes()
+      .concat(blob.getBytes()).concat(Utilities.newBlob('\r\n--' + bd + '--').getBytes());
+    file = _hrDrive('post', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', body, 'multipart/related; boundary=' + bd);
+  } catch(e){ return {error:'Диск: ' + String(e && e.message || e).slice(0, 150)}; }
+  return {id:file.id, url:file.webViewLink || ('https://drive.google.com/file/d/' + file.id + '/view'), name:nm, folderUrl:_hrFolderUrl(folder)};
+}
+function _hrTrashFiles(st){ ((st && st.docs) || []).forEach(function(d){ if (d.fid) try { _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + d.fid + '?fields=id', JSON.stringify({trashed:true})); } catch(_e){} }); }
+
+// ── група і гілки ──────────────────────────────────────────────────────────
+function _hrTopicAlive(chatId, threadId, name){
+  var r = _hrApi('editForumTopic', {chat_id:chatId, message_thread_id:Number(threadId), name:name});
+  if (r && r.ok) return true;
+  var d = String((r && r.description) || '');
+  if (/TOPIC_NOT_MODIFIED/i.test(d)) return true;
+  if (/TOPIC_ID_INVALID|thread not found|TOPIC_DELETED|TOPIC_CLOSED/i.test(d)) return false;
+  return null;   // невідомо (права тощо) — не створюємо
+}
+// verify=true — перевіряє наявні; повертає {kind:{id, created, status}}
+function _hrEnsureTopics(chatId, verify){
+  var P = PropertiesService.getScriptProperties(), out = {};
+  if (_hrProp('HR_TOPICS_CHAT') && _hrProp('HR_TOPICS_CHAT') !== String(chatId)) HR_TOPIC_ORDER.forEach(function(k){ _hrDelProp(HR_KINDS[k].topic); });
+  _hrSetProp('HR_TOPICS_CHAT', String(chatId));
+  HR_TOPIC_ORDER.forEach(function(k){
+    var K = HR_KINDS[k], id = _hrProp(K.topic), status = 'збережено';
+    if (id && verify){ var alive = _hrTopicAlive(chatId, id, K.topicName); if (alive === false){ id = ''; status = 'видалено → створюю'; } else if (alive === null) status = 'не вдалося перевірити'; else status = 'є'; }
+    if (!id){
+      var r = _hrApi('createForumTopic', {chat_id:chatId, name:K.topicName});
+      if (r && r.ok && r.result){ id = String(r.result.message_thread_id); _hrSetProp(K.topic, id); status = (status === 'збережено' ? '' : status + ' · ') + 'створено'; }
+      else status = 'помилка: ' + ((r && r.description) || '?');
+    }
+    out[k] = {name:K.topicName, id:id, status:status};
+  });
+  return out;
+}
+// публікація в гілку; без гілки — загальна гілка з позначкою + CFO в приват
+function _hrPost(kind, text, markup, replyTo){
+  var chat = _hrProp('HR_GROUP_CHAT_ID');
+  if (!chat){ _hrNotifyCfo('⚠️ Кадри: група не прив\'язана (/bind) — заявку не опубліковано.\n\n' + text); return {ok:false, error:'група не прив\'язана'}; }
+  var K = HR_KINDS[kind], thread = _hrProp(K.topic), extra = {};
+  if (markup) extra.reply_markup = markup;
+  if (replyTo){ extra.reply_to_message_id = Number(replyTo); extra.allow_sending_without_reply = true; }
+  var r = null;
+  if (thread){ extra.message_thread_id = Number(thread); r = _hrSend(chat, text, extra); if (r && r.ok) return {ok:true, chat:chat, thread:thread, mid:r.result.message_id}; }
+  var why = thread ? String((r && r.description) || '?') : 'id гілки не збережено';
+  delete extra.message_thread_id; delete extra.reply_to_message_id;
+  var r2 = _hrSend(chat, '⚠️ гілку «' + K.topicName + '» не знайдено\n\n' + text, extra);
+  _hrNotifyCfo('⚠️ Кадри: гілку «' + _hrE(K.topicName) + '» не знайдено (' + _hrE(why) + '). Заявку опубліковано в загальній гілці. Перевірте /topics у групі.');
+  return r2 && r2.ok ? {ok:true, chat:chat, thread:'', mid:r2.result.message_id, fallback:true} : {ok:false, error:(r2 && r2.description) || '?'};
+}
+
+// ── текст заявки ───────────────────────────────────────────────────────────
+function _hrReqText(o){
+  var kind = _hrKindOf(o['Тип']), K = HR_KINDS[kind] || {icon:'📄', title:o['Тип']};
+  var L = [K.icon + ' <b>' + _hrE(K.title) + '</b> · #' + _hrE(o['ID'])];
+  L.push('Локація: ' + _hrE(o['Локація'] || 'не внесено'));
+  L.push('Юрособа: ' + _hrE(o['Юрособа'] || 'не внесено'));
+  L.push((kind === 'hire' ? 'Новий працівник: ' : 'Працівник: ') + '<b>' + _hrE(o['Працівник']) + '</b>');
+  if (o['Посада']) L.push('Посада: ' + _hrE(o['Посада']));
+  if (kind === 'vac' && String(o['Тип']).indexOf('·') > 0) L.push('Вид: ' + _hrE(String(o['Тип']).split('·')[1].trim()));
+  if (kind === 'vac') L.push('Дати: ' + _hrE(o['Дата з']) + ' – ' + _hrE(o['Дата по']) + ' (' + _hrE(o['Днів']) + ' кал. дн.)');
+  else if (kind === 'sick') L.push('Початок: ' + _hrE(o['Дата з']) + (o['Дата по'] ? ' · закрито: ' + _hrE(o['Дата по']) + ' (' + _hrE(o['Днів']) + ' дн.)' : ' · відкритий'));
+  else if (kind === 'hire') L.push('Дата виходу: ' + _hrE(o['Дата з']));
+  else if (kind === 'fire') L.push('Останній робочий день: ' + _hrE(o['Дата з']));
+  if (o['Оклад']) L.push('Оклад: ' + _hrE(o['Оклад']) + ' ₴');
+  if (o['Попередження']) L.push(_hrE(o['Попередження']));
+  if (o['Папка документів']) L.push('📁 <a href="' + _hrE(o['Папка документів']) + '">Документи</a>' + (o['Документи'] ? ': ' + _hrE(o['Документи']) : ''));
+  L.push('📄 Наказ: ' + _hrE(o['Наказ'] || 'очікує шаблон'));
+  L.push('Подав(ла): ' + _hrE(o['Директор']) + ', ' + _hrE(o['Коли']));
+  var st = String(o['Статус'] || HR_ST.NEW);
+  if (st === HR_ST.OK) L.push('\n✅ <b>Прийнято</b> — ' + _hrE(o['Ким опрацьовано']) + ', ' + _hrE(o['Коли опрацьовано']));
+  else if (st === HR_ST.NO) L.push('\n❌ <b>Відхилено</b> — ' + _hrE(o['Ким опрацьовано']) + ', ' + _hrE(o['Коли опрацьовано']) + (o['Причина відхилення'] ? '\nПричина: ' + _hrE(o['Причина відхилення']) : ''));
+  else L.push('\nСтатус: 🆕 нова');
+  return L.join('\n');
+}
+function _hrKindOf(type){ for (var k in HR_KINDS) if (String(type || '').indexOf(HR_KINDS[k].title) === 0) return k; return null; }
+function _hrReqKb(o){ return String(o['Статус'] || HR_ST.NEW) === HR_ST.NEW ? {inline_keyboard:[[{text:'✅ Прийнято', callback_data:'h|ok|' + o['ID']}, {text:'❌ Відхилити', callback_data:'h|no|' + o['ID']}]]} : {inline_keyboard:[]}; }
+function _hrRefreshGroupMsg(o){
+  if (!o['TgChatId'] || !o['TgMessageId']) return null;
+  return _hrApi('editMessageText', {chat_id:o['TgChatId'], message_id:Number(o['TgMessageId']), text:_hrReqText(o), parse_mode:'HTML',
+    disable_web_page_preview:true, reply_markup:_hrReqKb(o)});
+}
+
+// ── запис заявки (LockService) ─────────────────────────────────────────────
+function _hrSubmit(st, u, tgId){
+  var kind = st.kind, K = HR_KINDS[kind];
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'система зайнята — спробуйте ще раз'};
+  var o, sh, rowNum;
+  try {
+    if (kind === 'vac' || kind === 'sick'){   // повторна перевірка перетину під замком
+      var cf = _hrConflicts(_hrReqRows(), st.loc, st.emp, st.from, kind === 'vac' ? st.to : '', '');
+      if (cf.length) return {ok:false, error:'перетин із заявкою #' + cf[0].id + ' (' + cf[0].type + ', ' + _hrIsoToDmy(cf[0].from) + (cf[0].to ? '–' + _hrIsoToDmy(cf[0].to) : ', відкритий') + ')'};
+    }
+    sh = _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER);
+    var v = sh.getDataRange().getValues(), mx = 0;
+    for (var i = 1; i < v.length; i++){ var m = /^K-(\d+)$/.exec(String(v[i][0])); if (m) mx = Math.max(mx, Number(m[1])); }
+    o = {};
+    o['ID'] = 'K-' + (mx + 1); o['Коли'] = _hrNow(); o['Директор'] = u.name; o['Локація'] = st.loc; o['Юрособа'] = st.legal || 'не внесено';
+    o['Тип'] = K.title + (kind === 'vac' ? ' · ' + (HR_VAC_TYPES[st.vtype] || '') : ''); o['Працівник'] = st.emp;
+    o['Дата з'] = _hrIsoToDmy(st.from); o['Дата по'] = st.to ? _hrIsoToDmy(st.to) : ''; o['Днів'] = st.to ? _hrDays(st.from, st.to) : '';
+    o['Оклад'] = st.salary || ''; o['Посада'] = st.pos || '';
+    o['Статус'] = HR_ST.NEW; o['Ким опрацьовано'] = ''; o['Коли опрацьовано'] = '';
+    o['Попередження'] = (st.warns || []).join('\n'); o['Папка документів'] = st.folderUrl || ''; o['Наказ'] = 'очікує шаблон';
+    o['DirTgId'] = String(tgId); o['Причина відхилення'] = '';
+    o['Документи'] = (st.docs || []).map(function(d){ return d.n + (d.skip ? ' — не потрібно' : ' ✓'); }).join(', ');
+    rowNum = sh.getLastRow() + 1;
+    var p = _hrPost(kind, _hrReqText(o), _hrReqKb(o));   // v7.748: спершу картка, потім ОДИН setValues рядка разом з її id
+    if (p.ok){ o['TgChatId'] = p.chat; o['TgThreadId'] = p.thread; o['TgMessageId'] = p.mid; }
+    sh.getRange(rowNum, 1, 1, HR_REQ_HEADER.length).setNumberFormat('@').setValues([HR_REQ_HEADER.map(function(h){ return String(o[h] == null ? '' : o[h]); })]);
+  } finally { lock.releaseLock(); }
+  return {ok:true, id:o['ID'], posted:p.ok, fallback:!!p.fallback, postErr:p.ok ? '' : p.error};
+}
+
+// ── меню / кроки (приват) ──────────────────────────────────────────────────
+function _hrMenuKb(){
+  return {inline_keyboard:[
+    [{text:'🏖 Відпустка', callback_data:'h|m|vac'}, {text:'🤒 Лікарняний', callback_data:'h|m|sick'}],
+    [{text:'✅ Закрити лікарняний', callback_data:'h|m|sickc'}],
+    [{text:'🆕 Прийом', callback_data:'h|m|hire'}, {text:'🚪 Звільнення', callback_data:'h|m|fire'}]
+  ]};
+}
+var HR_CANCEL_BTN = [{text:'✖ Скасувати', callback_data:'h|x|'}];
+function _hrShowMenu(chat, u){ return _hrSend(chat, '👋 ' + _hrE(u.name) + ', оберіть кадрову заявку:', {reply_markup:_hrMenuKb()}); }
+function _hrAsk(chat, text, rows){ return _hrSend(chat, text, {reply_markup:{inline_keyboard:(rows || []).concat([HR_CANCEL_BTN])}}); }
+function _hrGrid(btns, per){ var out = []; for (var i = 0; i < btns.length; i += per) out.push(btns.slice(i, i + per)); return out; }
+
+function _hrAskLoc(chat, st, u){
+  var emps = _hrEmployees(), locs = _hrUserLocs(u, emps);
+  if (!locs.length){ _hrStateSet(st.tg, null); return _hrSend(chat, 'Немає локацій із працівниками для вашого профілю (локація в «Користувачах»: ' + _hrE(u.loc || 'не внесено') + ').'); }
+  st.locs = locs;
+  if (locs.length === 1){ st.loc = locs[0]; return _hrAfterLoc(chat, st, u); }
+  st.step = 'loc'; _hrStateSet(st.tg, st);
+  return _hrAsk(chat, 'Локація:', _hrGrid(locs.map(function(l, i){ return {text:l, callback_data:'h|l|' + i}; }), 2));
+}
+function _hrAfterLoc(chat, st, u){
+  if (st.kind === 'hire'){ st.step = 'pib'; _hrStateSet(st.tg, st); return _hrAsk(chat, '🆕 Прийом · ' + _hrE(st.loc) + '\nНапишіть <b>ПІБ нового працівника</b> (Прізвище Ім\'я По батькові):'); }
+  return _hrAskEmp(chat, st, 0);
+}
+function _hrAskEmp(chat, st, page){
+  var emps = _hrEmployees().filter(function(e){ return e.loc === st.loc; }).sort(function(a, b){ return _hrEmpName(a) < _hrEmpName(b) ? -1 : 1; });
+  if (!emps.length){ _hrStateSet(st.tg, null); return _hrSend(chat, 'У локації ' + _hrE(st.loc) + ' немає активних працівників у HR.'); }
+  st.step = 'emp'; _hrStateSet(st.tg, st);
+  var pg = emps.slice(page * HR_PAGE, (page + 1) * HR_PAGE), rows = _hrGrid(pg.map(function(e){ return {text:_hrEmpName(e) + (e.pos ? ' · ' + e.pos : ''), callback_data:'h|e|' + e.rowNum}; }), 1);
+  var nav = []; if (page > 0) nav.push({text:'◀', callback_data:'h|p|' + (page - 1)}); if ((page + 1) * HR_PAGE < emps.length) nav.push({text:'▶', callback_data:'h|p|' + (page + 1)});
+  if (nav.length) rows.push(nav);
+  return _hrAsk(chat, HR_KINDS[st.kind === 'sickc' ? 'sick' : st.kind].icon + ' ' + _hrE(st.loc) + ' — оберіть працівника:', rows);
+}
+function _hrSummary(chat, st){
+  var K = HR_KINDS[st.kind], L = ['<b>Перевірте заявку</b>', K.icon + ' ' + K.title + ' · ' + _hrE(st.loc), 'Юрособа: ' + _hrE(st.legal || 'не внесено'), 'Працівник: ' + _hrE(st.emp)];
+  if (st.kind === 'vac') L.push('Вид: ' + HR_VAC_TYPES[st.vtype], 'Дати: ' + _hrIsoToDmy(st.from) + ' – ' + _hrIsoToDmy(st.to) + ' (' + _hrDays(st.from, st.to) + ' кал. дн.)');
+  if (st.kind === 'sick') L.push('Початок: ' + _hrIsoToDmy(st.from));
+  if (st.kind === 'hire') L.push('Посада: ' + _hrE(st.pos), 'Дата виходу: ' + _hrIsoToDmy(st.from), 'Оклад: ' + st.salary + ' ₴', 'Документи: ' + st.docs.map(function(d){ return d.n + (d.skip ? ' — не потрібно' : ' ✓'); }).join(', '));
+  if (st.kind === 'fire') L.push('Останній робочий день: ' + _hrIsoToDmy(st.from), 'Заява: ✓');
+  (st.warns || []).forEach(function(w){ L.push(_hrE(w)); });
+  st.step = 'confirm'; _hrStateSet(st.tg, st);
+  return _hrAsk(chat, L.join('\n'), [[{text:'📤 Надіслати', callback_data:'h|s|'}]]);
+}
+function _hrNextDoc(chat, st){
+  var have = (st.docs || []).length;
+  if (have >= HR_HIRE_DOCS.length) return _hrSummary(chat, st);
+  var d = HR_HIRE_DOCS[have]; st.step = 'doc'; _hrStateSet(st.tg, st);
+  return _hrAsk(chat, '📎 Документ ' + (have + 1) + '/' + HR_HIRE_DOCS.length + ': надішліть фото або файл — <b>' + _hrE(d.n) + '</b>',
+    d.skip ? [[{text:'⏭ пропустити (не потрібно)', callback_data:'h|k|'}]] : []);
+}
+function _hrVacChecks(st){
+  var warns = [], rows = _hrReqRows();
+  var cf = _hrConflicts(rows, st.loc, st.emp, st.from, st.kind === 'vac' ? st.to : '', '');
+  if (cf.length) return {block:'Перетин із заявкою #' + cf[0].id + ' (' + cf[0].type + ', ' + _hrIsoToDmy(cf[0].from) + (cf[0].to ? ' – ' + _hrIsoToDmy(cf[0].to) : ', не закрито') + '). Змініть дати.'};
+  if (!st.legalHr) warns.push('⚠️ юрособу працівника не внесено в HR');
+  if (st.kind === 'vac' && st.vtype === 'a'){
+    var sh = _hrSheet(HR_VAC_SHEET, HR_VAC_HEADER), left = _hrVacLeft(sh.getDataRange().getValues().slice(1), st.emp, st.legal);
+    var days = _hrDays(st.from, st.to);
+    if (!left) warns.push('⚠️ залишок не внесено');
+    else {
+      var asOf = left.asOf instanceof Date ? Utilities.formatDate(left.asOf, 'Europe/Kiev', 'dd.MM.yyyy') : String(left.asOf || '');
+      warns.push('Залишок: ' + left.left + ' дн.' + (asOf ? ' станом на ' + asOf : ''));
+      if (days > left.left) warns.push('⚠️ запитано ' + days + ' дн. — більше за залишок ' + left.left);
+    }
+  }
+  return {warns:warns};
+}
+
+// текст у приваті
+function _hrOnPrivateText(msg, chat, tgId){
+  var text = String(msg.text || '').trim(), st = _hrState(tgId);
+  if (/^\/(start|menu)\b/.test(text) || /^\/cancel\b/.test(text)){
+    if (st && st.docs) _hrTrashFiles(st);
+    _hrStateSet(tgId, null);
+    var u0 = _hrUserByTg(tgId);
+    if (u0) return _hrShowMenu(chat, u0);
+    if (/^\/cancel/.test(text)) return _hrSend(chat, 'Скасовано.');
+    _hrStateSet(tgId, {tg:tgId, step:'login'});
+    return _hrSend(chat, '🔐 Прив\'язка до системи m.kids.\nВведіть <b>логін</b>:');
+  }
+  if (/^\/logout\b/.test(text)){
+    var shU = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), vU = shU.getDataRange().getValues();
+    for (var i = vU.length - 1; i >= 1; i--) if (String(vU[i][0]) === String(tgId)) shU.deleteRow(i + 1);
+    _hrStateSet(tgId, null); return _hrSend(chat, 'Прив\'язку знято.');
+  }
+  if (!st){ var u1 = _hrUserByTg(tgId); return u1 ? _hrShowMenu(chat, u1) : _hrSend(chat, 'Надішліть /start для прив\'язки.'); }
+  if (st.step === 'login'){
+    if (!text || text.length > 100) return _hrSend(chat, 'Введіть логін:');
+    _hrStateSet(tgId, {tg:tgId, step:'pass', login:text});
+    return _hrSend(chat, 'Введіть <b>пароль</b> (повідомлення з паролем буде видалено):');
+  }
+  if (st.step === 'pass'){
+    _hrApi('deleteMessage', {chat_id:chat, message_id:msg.message_id});   // пароль не лишається в чаті
+    var login = st.login; _hrStateSet(tgId, null);
+    var a = _hrCrmAuth(login, text); text = '';
+    if (!a || !a.ok){ _hrStateSet(tgId, {tg:tgId, step:'login'}); return _hrSend(chat, '❌ ' + _hrE((a && (a.message || a.error)) || 'не вдалося') + '\nВведіть логін ще раз:'); }
+    _hrBindUser(tgId, a.user);
+    _hrSend(chat, '✅ Прив\'язано: <b>' + _hrE(a.user.name) + '</b> · ' + _hrE(a.user.role) + ' · ' + _hrE(a.user.loc || '—'));
+    return _hrSubmitRole(a.user.role, a.user.id) ? _hrShowMenu(chat, {name:a.user.name}) : null;
+  }
+  var u = _hrUserByTg(tgId);
+  if (!u){ _hrStateSet(tgId, null); return _hrSend(chat, 'Прив\'язка не дійсна. Надішліть /start.'); }
+  var today = _hrToday();
+  if (st.step === 'pib'){
+    if (!_hrPibOk(text)) return _hrSend(chat, 'ПІБ: 2–4 слова літерами, напр. «Шевченко Олена Петрівна». Ще раз:');
+    st.emp = text.replace(/\s+/g, ' '); st.step = 'pos'; _hrStateSet(tgId, st);
+    st.posList = _hrPositions(_hrEmployees()); _hrStateSet(tgId, st);
+    return _hrAsk(chat, 'Посада:', _hrGrid(st.posList.map(function(p, i){ return {text:p, callback_data:'h|o|' + i}; }), 2).concat([[{text:'іншої немає в списку', callback_data:'h|o|-1'}]]));
+  }
+  if (st.step === 'from' || st.step === 'to' || st.step === 'start' || st.step === 'hdate' || st.step === 'last' || st.step === 'end'){
+    var iso = _hrParseDate(text, today);
+    if (!iso) return _hrSend(chat, 'Дата у форматі ДД.ММ.РРРР, напр. ' + _hrIsoToDmy(today) + '. Ще раз:');
+    if (st.step === 'from'){ st.from = iso; st.step = 'to'; _hrStateSet(tgId, st); return _hrAsk(chat, 'Дата <b>по</b> (ДД.ММ.РРРР, включно):'); }
+    if (st.step === 'to'){
+      if (iso < st.from) return _hrSend(chat, '«Дата по» не може бути раніше за «дату з» (' + _hrIsoToDmy(st.from) + '). Ще раз:');
+      st.to = iso; var c = _hrVacChecks(st);
+      if (c.block){ st.step = 'from'; delete st.from; delete st.to; _hrStateSet(tgId, st); return _hrSend(chat, '⛔ ' + _hrE(c.block) + '\nДата <b>з</b>:'); }
+      st.warns = c.warns; return _hrSummary(chat, st);
+    }
+    if (st.step === 'start'){
+      st.from = iso; var c2 = _hrVacChecks(st);
+      if (c2.block){ delete st.from; _hrStateSet(tgId, st); return _hrSend(chat, '⛔ ' + _hrE(c2.block) + '\nДата початку:'); }
+      st.warns = c2.warns; return _hrSummary(chat, st);
+    }
+    if (st.step === 'hdate'){
+      if (iso <= today) return _hrSend(chat, 'Дата виходу — не раніше ніж завтра (' + _hrIsoToDmy(_hrAddDays(today, 1)) + '). Ще раз:');
+      st.from = iso; st.step = 'salary'; _hrStateSet(tgId, st);
+      return _hrAsk(chat, HR_DPS_WARN + '\n\nОклад, ₴ (число):');
+    }
+    if (st.step === 'last'){
+      st.from = iso; st.step = 'fdoc'; _hrStateSet(tgId, st);
+      return _hrAsk(chat, '📎 Надішліть фото або файл <b>заяви про звільнення</b>:');
+    }
+    if (st.step === 'end'){
+      var r = _hrReqGet(st.reqId); if (!r){ _hrStateSet(tgId, null); return _hrSend(chat, 'Заявку не знайдено.'); }
+      if (iso < r.from) return _hrSend(chat, 'Дата закінчення не раніше за початок (' + _hrIsoToDmy(r.from) + '). Ще раз:');
+      return _hrCloseSick(chat, tgId, u, r, iso);
+    }
+  }
+  if (st.step === 'salary'){
+    var sal = _hrSalary(text); if (!sal) return _hrSend(chat, 'Оклад — додатне число, напр. 18000. Ще раз:');
+    st.salary = sal; st.docs = []; st.warns = [HR_DPS_WARN]; if (!st.legal || st.legal === 'не внесено') st.warns.push('⚠️ юрособу не внесено');
+    return _hrNextDoc(chat, st);
+  }
+  if (st.step === 'doc' || st.step === 'fdoc') return _hrSend(chat, 'Потрібне фото або файл документа (або «Скасувати»).');
+  return _hrSend(chat, 'Оберіть кнопкою вище або /menu.');
+}
+// фото/файл у приваті
+function _hrOnPrivateFile(msg, chat, tgId){
+  var st = _hrState(tgId); if (!st || (st.step !== 'doc' && st.step !== 'fdoc')) return _hrSend(chat, 'Зараз документ не очікується. /menu');
+  var fid = '', ext = '';
+  if (msg.photo && msg.photo.length){ fid = msg.photo[msg.photo.length - 1].file_id; ext = 'jpg'; }
+  else if (msg.document){ fid = msg.document.file_id; var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(msg.document.file_name || '')); ext = m ? m[1].toLowerCase() : ''; }
+  if (!fid) return _hrSend(chat, 'Не бачу файлу — надішліть фото або документ.');
+  var dn = st.step === 'fdoc' ? 'Заява про звільнення' : HR_HIRE_DOCS[(st.docs || []).length].n;
+  var s = _hrSaveTgFile(fid, ext, dn, st.legal && st.legal !== 'не внесено' ? st.legal : '', st.emp);
+  if (s.error) return _hrSend(chat, '❌ Не збережено: ' + _hrE(s.error) + '\nСпробуйте ще раз.');
+  st.folderUrl = s.folderUrl; st.docs = st.docs || [];
+  st.docs.push({n:dn, fid:s.id});
+  if (st.step === 'fdoc'){ st.warns = st.legalHr ? [] : ['⚠️ юрособу працівника не внесено в HR']; return _hrSummary(chat, st); }
+  return _hrNextDoc(chat, st);
+}
+function _hrCloseSick(chat, tgId, u, r, iso){
+  var o = _hrReqObj(r), lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return _hrSend(chat, 'Система зайнята — спробуйте ще раз.');
+  try {
+    var cf = _hrConflicts(_hrReqRows(), r.loc, r.emp, r.from, iso, r.id);
+    if (cf.length){ return _hrSend(chat, '⛔ Перетин із #' + _hrE(cf[0].id) + ' (' + _hrE(cf[0].type) + '). Вкажіть іншу дату закінчення:'); }
+    var days = _hrDays(r.from, iso);
+    _hrReqSet(r.row, r.H, {'Дата по':_hrIsoToDmy(iso), 'Днів':days});
+    o['Дата по'] = _hrIsoToDmy(iso); o['Днів'] = days;
+  } finally { lock.releaseLock(); }
+  _hrStateSet(tgId, null);
+  _hrRefreshGroupMsg(o);
+  var p = _hrPost('sick', '🤒 Лікарняний #' + _hrE(o['ID']) + ' <b>закрито</b>: ' + _hrE(o['Працівник']) + ' · ' + _hrE(o['Дата з']) + ' – ' + _hrIsoToDmy(iso) + ' (' + days + ' дн.)\nЗакрив(ла): ' + _hrE(u.name) + ', ' + _hrNow(), null, o['TgMessageId']);
+  return _hrSend(chat, '✅ Лікарняний #' + _hrE(o['ID']) + ' закрито: ' + days + ' дн.' + (p.ok ? '' : '\n⚠️ у групу не опубліковано: ' + _hrE(p.error)));
+}
+
+// кнопки в приваті
+function _hrOnPrivateCb(cq, chat, tgId, parts){
+  var a = parts[1], arg = parts.slice(2).join('|'), st = _hrState(tgId);
+  if (a === 'x'){ if (st) _hrTrashFiles(st); _hrStateSet(tgId, null); return _hrSend(chat, 'Скасовано. /menu — нова заявка.'); }
+  var u = _hrUserByTg(tgId);
+  if (!u){ _hrStateSet(tgId, null); return _hrSend(chat, 'Спершу прив\'язка: /start'); }
+  if (a === 'm'){
+    if (!_hrSubmitRole(u.role, u.id)) return _hrSend(chat, 'Подавати заявки можуть директори, HR і CFO.');
+    if (st) _hrTrashFiles(st);
+    if (arg === 'sickc') return _hrAskOpenSick(chat, tgId, u);
+    if (!HR_KINDS[arg]) return null;
+    return _hrAskLoc(chat, {tg:tgId, kind:arg}, u);
+  }
+  if (!st) return _hrSend(chat, 'Сесію завершено. /menu');
+  if (a === 'l' && st.step === 'loc'){ st.loc = st.locs[Number(arg)]; if (!st.loc) return null; return _hrAfterLoc(chat, st, u); }
+  if (a === 'p' && st.step === 'emp') return _hrAskEmp(chat, st, Number(arg) || 0);
+  if (a === 'e' && st.step === 'emp'){
+    var e = _hrEmployees().filter(function(x){ return String(x.rowNum) === String(arg) && x.loc === st.loc; })[0];
+    if (!e) return _hrSend(chat, 'Працівника не знайдено — /menu');
+    st.emp = _hrEmpName(e); st.legalHr = e.legal; st.legal = e.legal || 'не внесено'; st.pos = e.pos;
+    if (st.kind === 'vac'){ st.step = 'vtype'; _hrStateSet(tgId, st); return _hrAsk(chat, 'Вид відпустки:', [[{text:'щорічна', callback_data:'h|t|a'}, {text:'без збереження ЗП', callback_data:'h|t|u'}]]); }
+    if (st.kind === 'sick'){ st.step = 'start'; _hrStateSet(tgId, st); return _hrAsk(chat, 'Дата <b>початку</b> лікарняного (ДД.ММ.РРРР):'); }
+    if (st.kind === 'fire'){ st.step = 'last'; _hrStateSet(tgId, st); return _hrAsk(chat, '<b>Останній робочий день</b> (ДД.ММ.РРРР):'); }
+  }
+  if (a === 't' && st.step === 'vtype' && HR_VAC_TYPES[arg]){ st.vtype = arg; st.step = 'from'; _hrStateSet(tgId, st); return _hrAsk(chat, 'Дата <b>з</b> (ДД.ММ.РРРР):'); }
+  if (a === 'o' && st.step === 'pos'){
+    st.pos = Number(arg) >= 0 ? (st.posList || [])[Number(arg)] : 'не внесено (уточнить HR)'; if (!st.pos) return null;
+    delete st.posList;
+    var legals = _hrLegalsForLoc(st.loc); st.legals = legals; st.step = 'legal'; _hrStateSet(tgId, st);
+    if (!legals.length) return _hrAsk(chat, 'Юрособу для ' + _hrE(st.loc) + ' не внесено в «Реквізити_Локацій».', [[{text:'продовжити — «не внесено»', callback_data:'h|j|-1'}]]);
+    return _hrAsk(chat, 'Юрособа:', _hrGrid(legals.map(function(n, i){ return {text:n, callback_data:'h|j|' + i}; }), 1));
+  }
+  if (a === 'j' && st.step === 'legal'){
+    st.legal = Number(arg) >= 0 ? (st.legals || [])[Number(arg)] : 'не внесено'; if (!st.legal) return null;
+    delete st.legals; st.step = 'hdate'; _hrStateSet(tgId, st);
+    return _hrAsk(chat, 'Дата <b>виходу</b> на роботу (ДД.ММ.РРРР, не раніше ніж завтра):\n\n' + HR_DPS_WARN);
+  }
+  if (a === 'k' && st.step === 'doc'){
+    var d = HR_HIRE_DOCS[(st.docs || []).length]; if (!d || !d.skip) return _hrSend(chat, 'Цей документ обов\'язковий.');
+    st.docs.push({n:d.n, skip:true}); return _hrNextDoc(chat, st);
+  }
+  if (a === 'c' && st.step === 'sickpick'){
+    var r = _hrReqGet(arg); if (!r) return _hrSend(chat, 'Заявку не знайдено.');
+    st.reqId = r.id; st.step = 'end'; _hrStateSet(tgId, st);
+    return _hrAsk(chat, '🤒 #' + _hrE(r.id) + ' ' + _hrE(r.emp) + ' з ' + _hrIsoToDmy(r.from) + '\nДата <b>закінчення</b> (ДД.ММ.РРРР):');
+  }
+  if (a === 's' && st.step === 'confirm'){
+    if (st.kind === 'hire'){
+      var miss = HR_HIRE_DOCS.filter(function(d, i){ return !d.skip && !(st.docs[i] && st.docs[i].fid); });
+      if (miss.length) return _hrSend(chat, '⛔ Бракує документів: ' + _hrE(miss.map(function(d){ return d.n; }).join(', ')));
+      if (st.from <= _hrToday()) return _hrSend(chat, '⛔ Дата виходу вже не пізніше сьогодні — почніть заново /menu');
+    }
+    if (st.kind === 'fire' && !(st.docs && st.docs[0] && st.docs[0].fid)) return _hrSend(chat, '⛔ Немає заяви.');
+    var res = _hrSubmit(st, u, tgId);
+    if (!res.ok) return _hrSend(chat, '⛔ Не подано: ' + _hrE(res.error));
+    _hrStateSet(tgId, null);
+    return _hrSend(chat, '📤 Заявку <b>#' + _hrE(res.id) + '</b> подано' + (res.posted ? (res.fallback ? ' (⚠️ у загальну гілку — гілку не знайдено)' : '') : ' — ⚠️ у групу не опубліковано: ' + _hrE(res.postErr)) + '. Статус надійде сюди.', {reply_markup:_hrMenuKb()});
+  }
+  return _hrSend(chat, 'Ця кнопка вже не актуальна. /menu');
+}
+function _hrAskOpenSick(chat, tgId, u){
+  var locs = _hrUserLocs(u, _hrEmployees());
+  var open = _hrReqRows().filter(function(r){ return _hrKindOf(r.type) === 'sick' && !r.to && r.status !== HR_ST.NO && locs.indexOf(r.loc) >= 0; });
+  if (!open.length) return _hrSend(chat, 'Відкритих лікарняних немає.', {reply_markup:_hrMenuKb()});
+  _hrStateSet(tgId, {tg:tgId, kind:'sickc', step:'sickpick'});
+  return _hrAsk(chat, 'Який лікарняний закрити?', open.slice(0, 50).map(function(r){ return [{text:r.emp + ' · ' + r.loc + ' · з ' + _hrIsoToDmy(r.from), callback_data:'h|c|' + r.id}]; }));
+}
+
+// ── група: команди, рішення, причина відхилення ───────────────────────────
+function _hrOnGroupMessage(msg, chat){
+  var text = String(msg.text || '').trim(), from = msg.from || {};
+  var cmd = /^\/(bind|topics)(@\w+)?\b/.exec(text);
+  if (cmd){
+    var u = _hrUserByTg(from.id);
+    var reply = function(t){ return _hrSend(chat, t, msg.message_thread_id ? {message_thread_id:msg.message_thread_id} : null); };
+    if (!u || !(Number(u.id) === 1 || String(u.role).toLowerCase().trim() === 'cfo')) return reply('Команда лише для CFO (прив\'язка в приваті з ботом: /start).');
+    var gc = _hrApi('getChat', {chat_id:chat});
+    if (!(gc && gc.ok && gc.result && gc.result.is_forum)) return reply('Увімкніть Теми в налаштуваннях групи');
+    if (cmd[1] === 'bind'){ _hrSetProp('HR_GROUP_CHAT_ID', chat); }
+    else if (String(_hrProp('HR_GROUP_CHAT_ID')) !== String(chat)) return reply('Ця група не прив\'язана. Спершу /bind');
+    var t = _hrEnsureTopics(chat, cmd[1] === 'topics');
+    return reply((cmd[1] === 'bind' ? '✅ Групу прив\'язано.\n' : '') + 'Гілки:\n' + HR_TOPIC_ORDER.map(function(k){ return '• ' + t[k].name + ' — id ' + (t[k].id || '—') + ' (' + _hrE(t[k].status) + ')'; }).join('\n'));
+  }
+  if (String(chat) !== String(_hrProp('HR_GROUP_CHAT_ID'))) return {ok:true, ignored:'chat'};
+  var rt = msg.reply_to_message;
+  if (text && text.charAt(0) !== '/'){   // v7.747: причина — reply на запит АБО наступне повідомлення того, хто натиснув «Відхилити»
+    var pend = null;
+    if (rt) pend = _hrJsonProp('HRREJ_' + rt.message_id);
+    if (!pend){
+      var uk = 'HRREJU_' + from.id, pu = _hrJsonProp(uk);
+      if (pu && _hrRejMatch(pu, chat, msg.message_thread_id, Date.now())) pend = pu;
+      else if (pu && !_hrRejFresh(pu, Date.now())) _hrDelProp(uk);
+    }
+    if (pend){
+      var rv = _hrUserByTg(from.id); if (!rv || !_hrReviewerRole(rv.role) && Number(rv.id) !== 1) return {ok:true, ignored:'not-reviewer'};
+      return _hrDecide(pend.id, rv, HR_ST.NO, text.slice(0, 500), chat, msg.message_thread_id);
+    }
+  }
+  return {ok:true, ignored:'group-text'};
+}
+// v7.747: запит причини діє 10 хв; «наступне повідомлення» — той самий чат і та сама гілка
+var HR_REJ_TTL_MS = 10 * 60 * 1000;
+function _hrJsonProp(k){ try { return JSON.parse(_hrProp(k) || 'null'); } catch(_e){ return null; } }
+function _hrRejFresh(p, now){ return !!(p && p.at && now - Number(p.at) < HR_REJ_TTL_MS); }
+function _hrRejMatch(p, chat, thread, now){ return _hrRejFresh(p, now) && String(p.chat) === String(chat) && String(p.thread || '') === String(thread || ''); }
+// прибрати все, що стосується запиту причини заявки id: службові повідомлення в групі й ключі очікування
+function _hrRejCleanup(id){
+  var P = PropertiesService.getScriptProperties(), all = P.getProperties(), group = _hrProp('HR_GROUP_CHAT_ID'), gone = [];
+  Object.keys(all).forEach(function(k){
+    if (!/^HRREJ(Q|U)?_/.test(k)) return;
+    var v = null; try { v = JSON.parse(all[k]); } catch(_e){}
+    if (!v || String(v.id) !== String(id)) return;
+    if (/^HRREJ_\d+$/.test(k)){ var mid = Number(k.slice(6)); if (mid && gone.indexOf(mid) < 0){ _hrApi('deleteMessage', {chat_id:v.chat || group, message_id:mid}); gone.push(mid); } }
+    _hrDelProp(k);
+  });
+  return gone;
+}
+function _hrDecide(id, rv, status, reason, chat, thread){
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'lock'};
+  var o;
+  try {
+    var r = _hrReqGet(id); if (!r) return {ok:false, error:'нема ' + id};
+    if (r.status !== HR_ST.NEW) return {ok:true, already:r.status};
+    o = _hrReqObj(r);
+    var patch = {'Статус':status, 'Ким опрацьовано':rv.name, 'Коли опрацьовано':_hrNow()};
+    if (status === HR_ST.NO) patch['Причина відхилення'] = reason || '';
+    _hrReqSet(r.row, r.H, patch); for (var k in patch) o[k] = patch[k];
+  } finally { lock.releaseLock(); }
+  _hrRefreshGroupMsg(o);
+  try { _hrRejCleanup(id); } catch(_rc){}   // v7.747: службові запити причини — геть із гілки
+  if (o['DirTgId']) _hrSend(o['DirTgId'], (status === HR_ST.OK ? '✅' : '❌') + ' Заявку <b>#' + _hrE(o['ID']) + '</b> (' + _hrE(o['Тип']) + ', ' + _hrE(o['Працівник']) + ') — <b>' + status + '</b>: ' + _hrE(rv.name) + (reason ? '\nПричина: ' + _hrE(reason) : ''));
+  return {ok:true, id:id, status:status};
+}
+function _hrOnCallback(cq){
+  var data = String(cq.data || ''), parts = data.split('|'), msg = cq.message || {}, chat = String((msg.chat && msg.chat.id) || ''), from = cq.from || {};
+  var isPriv = !!(msg.chat && msg.chat.type === 'private');
+  // v7.748: answerCallbackQuery — ПЕРШИМ, до читання аркушів (у приваті паралельно з прибиранням кнопок)
+  var toast = parts[0] !== 'h' || isPriv ? '' : parts[1] === 'ok' ? 'Приймаю…' : parts[1] === 'no' ? 'Напишіть причину наступним повідомленням у гілці' : '';
+  var ans = toast ? {callback_query_id:cq.id, text:toast} : {callback_query_id:cq.id};
+  if (_HR_ACQ) { if (isPriv && parts[0] === 'h') _hrApi('editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:{inline_keyboard:[]}}); }   // релей уже відповів (acq=1)
+  else if (isPriv && parts[0] === 'h') _hrApiAll([['answerCallbackQuery', ans], ['editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:{inline_keyboard:[]}}]]);
+  else _hrApi('answerCallbackQuery', ans);
+  if (parts[0] !== 'h') return {ok:true, ignored:'cb'};
+  if (isPriv){
+    _hrOnPrivateCb(cq, chat, String(from.id), parts);
+    return {ok:true, kind:'private-cb'};
+  }
+  if (chat !== String(_hrProp('HR_GROUP_CHAT_ID'))) return {ok:true, ignored:'chat'};
+  var rv = _hrUserByTg(from.id);
+  if (!rv || !(_hrReviewerRole(rv.role) || Number(rv.id) === 1)){
+    _hrSend(String(from.id), 'Рішення по заявках — лише HR або CFO, прив\'язані в боті (/start тут).');   // спливне вже відповіли — пояснення в приват (якщо бот у нього є)
+    return {ok:true, denied:true};
+  }
+  var id = parts[2], r = _hrReqGet(id);
+  if (!r) return {ok:true, notFound:true};
+  if (r.status !== HR_ST.NEW){ try { _hrRefreshGroupMsg(_hrReqObj(r)); } catch(_rf){} return {ok:true, already:true}; }
+  if (parts[1] === 'ok') return _hrDecide(id, rv, HR_ST.OK, '', chat);
+  if (parts[1] === 'no'){
+    var now = Date.now(), thr = msg.message_thread_id || '', mine = {id:id, by:rv.id, chat:chat, thread:thr, at:now};
+    var prev = _hrJsonProp('HRREJQ_' + id);
+    _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // наступне повідомлення цього користувача в гілці = причина
+    if (_hrRejFresh(prev, now)) return {ok:true, ask:'already'};   // v7.747: один запит на заявку — повторний натиск нового не шле
+    if (prev) _hrRejCleanup(id), _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // старий (прострочений) запит — прибрати
+    var ex = {reply_markup:{force_reply:true, selective:true}, reply_to_message_id:msg.message_id, allow_sending_without_reply:true};
+    if (thr) ex.message_thread_id = thr;
+    var q = _hrSend(chat, _hrE(rv.name) + ', причина відхилення #' + _hrE(id) + '? Напишіть наступним повідомленням у цій гілці (або відповіддю на це) — 10 хв.', ex);
+    if (q && q.ok){
+      _hrSetProp('HRREJ_' + q.result.message_id, JSON.stringify(mine));
+      _hrSetProp('HRREJQ_' + id, JSON.stringify({id:id, by:rv.id, chat:chat, thread:thr, at:now, qmid:q.result.message_id}));
+    }
+    return {ok:true, ask:'reason'};
+  }
+  return {ok:true};
+}
+
+// ── антидубль і вебхук ────────────────────────────────────────────────────
+function _hrSeen(updateId){
+  if (updateId == null) return false;
+  // v7.748: без ScriptLock (його тримають і банк/рахунки — чекали до 8 с); релей відповідає 200 одразу, повтори Telegram рідкісні
+  var cache = CacheService.getScriptCache(), key = 'hru_' + updateId;
+  if (cache.get(key)) return true; cache.put(key, '1', 21600); return false;
+}
+// POST exec?action=tgHrWebhook&s=<HR_WEBHOOK_SECRET> (через релей /hr)
+function tgHrWebhook(e){
+  try {
+    var secret = _hrProp('HR_WEBHOOK_SECRET');
+    if (!secret || !e || !e.parameter || String(e.parameter.s) !== secret) return {ok:false, error:'bad secret'};
+    var up = {}; try { up = JSON.parse(e.postData.contents); } catch(_p){ return {ok:true, note:'no body'}; }
+    if (_hrSeen(up.update_id)) return {ok:true, dup:true};
+    _HR_ACQ = String(e.parameter.acq || '') === '1';
+    if (up.callback_query) return _hrOnCallback(up.callback_query);
+    var msg = up.message; if (!msg || !msg.chat) return {ok:true, kind:'other'};
+    var chat = String(msg.chat.id);
+    if (msg.migrate_to_chat_id && chat === String(_hrProp('HR_GROUP_CHAT_ID'))){ _hrSetProp('HR_GROUP_CHAT_ID', String(msg.migrate_to_chat_id)); return {ok:true, migrated:true}; }
+    if (msg.chat.type === 'private'){
+      var tgId = String((msg.from && msg.from.id) || chat);
+      if (msg.photo || msg.document) { _hrOnPrivateFile(msg, chat, tgId); return {ok:true, kind:'file'}; }
+      if (msg.text){ _hrOnPrivateText(msg, chat, tgId); return {ok:true, kind:'text'}; }   // текст (можливо пароль) нікуди не пишемо
+      return {ok:true, kind:'ignored'};
+    }
+    return _hrOnGroupMessage(msg, chat);
+  } catch(err){
+    try { _hrLogErr(String(err && err.message || err).slice(0, 300)); } catch(_l){}   // без тіла апдейту (може бути пароль)
+    return {ok:false, error:'hrbot error'};
+  }
+}
+
+// ── налаштування: ЗАПУСТИТИ ОДИН РАЗ у редакторі (або POST {action:'hrBotSetup'} від CFO) ───
+// Потрібно: HR_BOT_TOKEN у Script Properties; релей з маршрутом /hr. URL релею береться з вебхука бота рахунків
+// (…/invoice → …/hr) або з властивості HR_HOOK_URL (повний https://<worker>/hr).
+function hrBotSetup(){
+  var me = _hrApi('getMe', {});
+  if (!me || !me.ok){ var r0 = {ok:false, error:'Telegram не приймає HR_BOT_TOKEN: ' + ((me && me.description) || '?')}; Logger.log(JSON.stringify(r0)); return r0; }
+  var secret = _hrProp('HR_WEBHOOK_SECRET');
+  if (!secret){ secret = 'hr_' + Utilities.getUuid().replace(/-/g, '').slice(0, 24); _hrSetProp('HR_WEBHOOK_SECRET', secret); }
+  _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER); _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER); _hrSheet(HR_VAC_SHEET, HR_VAC_HEADER);
+  var legalCol = _hrHrLegalCol(true);
+  var base = _hrProp('HR_HOOK_URL');
+  if (!base){ var r1 = {ok:false, error:'URL релею не знайдено: задайте HR_HOOK_URL = https://<worker>/hr', bot:'@' + me.result.username}; Logger.log(JSON.stringify(r1)); return r1; }
+  var hook = base.replace(/[?&]s=[^&]*/, '') + (base.indexOf('?') >= 0 ? '&' : '?') + 's=' + encodeURIComponent(secret);
+  var sw = _hrApi('setWebhook', {url:hook, allowed_updates:['message', 'callback_query'], drop_pending_updates:false, secret_token:secret});
+  _hrApi('setMyCommands', {commands:[{command:'start', description:'Прив\'язка / меню'}, {command:'menu', description:'Нова заявка'}, {command:'cancel', description:'Скасувати'}, {command:'logout', description:'Зняти прив\'язку'}], scope:{type:'all_private_chats'}});
+  _hrApi('setMyCommands', {commands:[{command:'bind', description:'Прив\'язати групу (CFO)'}, {command:'topics', description:'Гілки (CFO)'}], scope:{type:'all_group_chats'}});
+  var info = _hrApi('getWebhookInfo', {});
+  var out = {ok:!!(sw && sw.ok), bot:'@' + me.result.username, webhook:hook.replace(secret, '***'), telegram:sw && sw.description,
+    pending:info && info.result && info.result.pending_update_count, lastError:info && info.result && info.result.last_error_message || '',
+    hrLegalCol:legalCol, group:_hrProp('HR_GROUP_CHAT_ID') || '(не прив\'язано — /bind у групі)', driveRoot:_hrProp('HR_DRIVE_ROOT_ID') || '(створиться з першим документом)'};
+  Logger.log(JSON.stringify(out));
+  return out;
+}
+// v7.747: POST {action:'hrPurgeRequest', id:'K-1', sweep:true|false, dryRun} (CFO) — тестова/помилкова заявка:
+//   рядок із «Кадри_Заявки», картка і службові запити причини з групи; sweep — ще й усі повідомлення групи ПІСЛЯ картки
+//   (до 60; гілки-теми не чіпаються). Нумерація — max(K-n)+1, тож після видалення останньої заявки номер звільняється.
+//   Табель / Salary / Payment заявки не пишуть — чіпати нічого.
+function hrPurgeRequest(p){
+  var id = String(p.id || '').trim(); if (!/^K-\d+$/.test(id)) return {ok:false, error:'id виду K-1'};
+  var r = _hrReqGet(id); if (!r) return {ok:false, error:'заявки ' + id + ' немає'};
+  var o = _hrReqObj(r), chat = String(o['TgChatId'] || _hrProp('HR_GROUP_CHAT_ID') || ''), card = Number(o['TgMessageId']) || 0, thread = String(o['TgThreadId'] || '');
+  var keep = {}; HR_TOPIC_ORDER.forEach(function(k){ var t = Number(_hrProp(HR_KINDS[k].topic)); if (t) keep[t] = 1; });
+  var out = {ok:true, id:id, row:r.row, chat:chat, card:card, thread:thread, dryRun:!!p.dryRun, deleted:[], failed:[], sweep:[]};
+  if (p.sweep && card && chat){
+    if (p.dryRun) out.sweep = 'після картки ' + card + ' (межа визначиться пробним повідомленням)';
+    else {
+      var probe = _hrSend(chat, '·', thread ? {message_thread_id:Number(thread)} : null), top = probe && probe.ok ? probe.result.message_id : 0;
+      if (top){ for (var m = card + 1; m <= top && m <= card + 60; m++) if (!keep[m]) out.sweep.push(m); }
+    }
+  }
+  if (p.dryRun) return out;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'lock'};
+  try { var rr = _hrReqGet(id); if (rr) _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER).deleteRow(rr.row); } finally { lock.releaseLock(); }
+  out.deleted = out.deleted.concat(_hrRejCleanup(id));
+  [card].concat(out.sweep).forEach(function(m){
+    if (!m || !chat || keep[m] || out.deleted.indexOf(m) >= 0) return;
+    var d = _hrApi('deleteMessage', {chat_id:chat, message_id:m});
+    if (d && d.ok) out.deleted.push(m); else if (/not found/i.test(String(d && d.description))) (out.alreadyGone = out.alreadyGone || []).push(m); else out.failed.push(m + ': ' + ((d && d.description) || '?'));
+  });
+  return out;
+}
+// v7.748: POST {action:'hrBotBench', tgId} (CFO) — час кроків бота: як було (без кешу) і тепер (кеш прогрітий).
+//   Telegram замінено заглушкою (нічого не надсилається), крім getMe; стан діалогу користувача зберігається і відновлюється.
+function hrBotBench(p){
+  var _entered = Date.now(), tg = String(p.tgId || ''), P = PropertiesService.getScriptProperties();
+  if (!tg){ var ids = _hrCfoTgIds(); tg = ids[0] || ''; }
+  if (!tg) return {ok:false, error:'немає прив\'язаного CFO'};
+  var saved = P.getProperty('HRST_' + tg), res = {};
+  P.deleteProperty('HRST_' + tg);   // без поточного діалогу: «m» не викидає його файли в кошик
+  var t = function(f){ var a = Date.now(); f(); return Date.now() - a; };
+  var flow = function(){
+    var r = {}, u, e0, loc;
+    _HR_STUB = [];
+    r.props = t(function(){ _hrProp('HR_BOT_TOKEN'); _hrProp('HR_GROUP_CHAT_ID'); _hrProp('HR_TOPIC_VAC'); _hrState(tg); });
+    r.user = t(function(){ u = _hrUserByTg(tg); });
+    r.employees = t(function(){ _hrEmployees(); });
+    r.clickMenu = t(function(){ _hrOnPrivateCb({id:'0', from:{id:tg}}, tg, tg, ['h', 'm', 'vac']); });
+    var st = _hrState(tg) || {}; loc = (st.locs || [st.loc])[0];
+    r.clickLoc = t(function(){ if (st.step === 'loc') _hrOnPrivateCb({id:'0', from:{id:tg}}, tg, tg, ['h', 'l', '0']); });
+    e0 = _hrEmployees().filter(function(e){ return e.loc === (_hrState(tg) || {}).loc; })[0];
+    r.clickEmp = t(function(){ if (e0) _hrOnPrivateCb({id:'0', from:{id:tg}}, tg, tg, ['h', 'e', String(e0.rowNum)]); });
+    r.reqFind = t(function(){ _hrReqGet('K-999999'); });
+    r.tgCalls = _HR_STUB.length; _HR_STUB = null;
+    return r;
+  };
+  try {
+    _HR_NOCACHE = true; _HR_PROPS = null; _HR_MEMO = {};
+    res.before = flow();
+    P.deleteProperty('HRST_' + tg);
+    _HR_NOCACHE = false; _HR_PROPS = null; _HR_MEMO = {};
+    flow();                                    // прогрів кешу
+    P.deleteProperty('HRST_' + tg);
+    _HR_PROPS = null; _HR_MEMO = {};           // нове виконання: пам'ять порожня, CacheService теплий
+    res.after = flow();
+    res.telegram = {getMe:t(function(){ _hrApi('getMe', {}); })};
+    var c3 = t(function(){ _hrApiAll([['getMe', {}], ['getMe', {}], ['getMe', {}]]); }), s3 = t(function(){ _hrApi('getMe', {}); _hrApi('getMe', {}); _hrApi('getMe', {}); });
+    res.telegram.three_parallel = c3; res.telegram.three_serial = s3;
+    res.lock = t(function(){ var l = LockService.getScriptLock(); if (l.tryLock(10000)) l.releaseLock(); });
+  } finally {
+    _HR_STUB = null; _HR_NOCACHE = false;
+    if (saved) P.setProperty('HRST_' + tg, saved); else P.deleteProperty('HRST_' + tg);
+  }
+  res.start = {loadT0:_HRB_T0, enteredAt:_entered, initMs:_entered - _HRB_T0};
+  return {ok:true, ms:res};
+}
+// POST {action:'hrBotStatus', actorId} (CFO)
+function hrBotStatus(){
+  var info = _hrApi('getWebhookInfo', {}), s = _hrProp('HR_WEBHOOK_SECRET');
+  var me = _hrApi('getMe', {}), g = _hrProp('HR_GROUP_CHAT_ID'), adm = null;   // v7.747: чи бачить бот звичайні повідомлення групи
+  if (g && me && me.ok){ var cm = _hrApi('getChatMember', {chat_id:g, user_id:me.result.id}); if (cm && cm.ok) adm = {status:cm.result.status, canDelete:!!cm.result.can_delete_messages}; }
+  var t = {}; HR_TOPIC_ORDER.forEach(function(k){ t[HR_KINDS[k].topic] = _hrProp(HR_KINDS[k].topic) || ''; });
+  return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, readAllGroup:!!(me && me.ok && me.result.can_read_all_group_messages), botInGroup:adm, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, driveRoot:_hrProp('HR_DRIVE_ROOT_ID'),
+    webhook:info && info.result ? {url:String(info.result.url || '').replace(s || '@@', '***'), pending:info.result.pending_update_count, lastError:info.result.last_error_message || ''} : info};
+}
