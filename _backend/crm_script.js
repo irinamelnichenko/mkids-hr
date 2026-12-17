@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.749
+// m.kids CRM — Google Apps Script v7.750
+// v7.750: hrLegacyCleanup (CFO, dryRun за замовч.) — прибирає зі Script Properties CRM старі ключі бота «Кадри» (HR_BOT_TOKEN, секрет,
+//   група, гілки, стани HRST_/HRREJ*) — бот живе в окремому проєкті; значення не повертає, лише імена й кількість.
 // v7.749: бот «Кадри» винесено в окремий проєкт Apps Script «mkids HR bot» (_hrbot/) — кожен крок ~1–2 с замість 7–10 с;
 //   тут лишились заглушки tgHrWebhook / hrBotSetup / hrBotStatus / hrPurgeRequest / hrBotBench (старі виклики не падають).
 // v7.748: бот «Кадри» — швидкість: answerCallbackQuery першим (паралельно з прибиранням кнопок), Script Properties одним читанням
@@ -11830,7 +11832,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.749', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.750', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12292,6 +12294,7 @@ function doPost(e) {
     else if (body.action === 'hrBotSetup')                result = _bankCfo(body.actorId) ? hrBotSetup() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.746 бот «Кадри»: вебхук через релей /hr
     else if (body.action === 'hrBotStatus')               result = _bankCfo(body.actorId) ? hrBotStatus() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
     else if (body.action === 'hrBotBench')                result = _bankCfo(body.actorId) ? hrBotBench(body || {}) : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.748 заміри
+    else if (body.action === 'hrLegacyCleanup')           result = _bankCfo(body.actorId) ? hrLegacyCleanup(body || {}) : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.750 старі ключі бота «Кадри»
     else if (body.action === 'hrPurgeRequest')            result = _bankCfo(body.actorId) ? hrPurgeRequest(body || {}) : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.747 видалити тестову заявку
     else if (body.action === 'tgInvoiceSetWebhook')       result = tgInvoiceSetWebhook(body || {});  // v7.312 бот рахунків: реєстрація вебхука
     else if (body.action === 'processInvoiceQueue')       result = processInvoiceQueue(body || {});  // v7.316 розпізнавання рахунків (dryRun за замовч. false)
@@ -55939,3 +55942,12 @@ function hrBotSetup(){ return {ok:false, moved:true, error:HR_BOT_MOVED}; }
 function hrBotStatus(){ return {ok:false, moved:true, error:HR_BOT_MOVED}; }
 function hrPurgeRequest(p){ return {ok:false, moved:true, error:HR_BOT_MOVED}; }
 function hrBotBench(p){ return {ok:false, moved:true, error:HR_BOT_MOVED}; }
+// v7.750: старі ключі бота «Кадри» в Script Properties CRM — точні імена + префікси станів; значення не віддаємо
+var HR_LEGACY_KEYS = ['HR_BOT_TOKEN', 'HR_WEBHOOK_SECRET', 'HR_GROUP_CHAT_ID', 'HR_TOPIC_HIRE', 'HR_TOPIC_FIRE', 'HR_TOPIC_VAC', 'HR_TOPIC_SICK', 'HR_TOPICS_CHAT', 'HR_DRIVE_ROOT_ID', 'HR_HOOK_URL'];
+function _hrLegacyKey(k){ return HR_LEGACY_KEYS.indexOf(k) >= 0 || /^HRST_\d+$/.test(k) || /^HRREJ(Q|U)?_/.test(k); }
+function hrLegacyCleanup(p){
+  var P = PropertiesService.getScriptProperties(), keys = Object.keys(P.getProperties()).filter(_hrLegacyKey).sort(), dry = !(p && (p.dryRun === false || p.dryRun === 'false'));
+  if (!dry) keys.forEach(function(k){ P.deleteProperty(k); });
+  var left = dry ? keys.length : Object.keys(P.getProperties()).filter(_hrLegacyKey).length;
+  return {ok:true, dryRun:dry, keys:keys, count:keys.length, left:left};
+}

@@ -3716,6 +3716,15 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {crmHr: [], stub: {ok: true, moved: true, note: 'hrbot'}, noCrmInSteps: true, login: true, bootOnce: true, noTokenOut: true, noGetLoc: true, size: true, canon: 'Позняки'});
 }
 
+// v7.750: прибирання старих ключів бота «Кадри» в CRM
+{
+  const L = new Function(varLine('HR_LEGACY_KEYS') + '\n' + fn('_hrLegacyKey') + '\nreturn _hrLegacyKey;')();
+  const keys = ['HR_BOT_TOKEN', 'HR_WEBHOOK_SECRET', 'HR_TOPIC_VAC', 'HRST_525469018', 'HRREJ_18', 'HRREJU_525469018', 'HRREJQ_K-1', 'HR_SHEET_X', 'INVOICE_BOT_TOKEN', 'BANK_LIVE_Оранж', 'HRSTAT'];
+  check('кадри v7.750: старі ключі', 'лише ключі бота «Кадри» (точні імена + стани HRST_/HRREJ*); інших ботів і чужі HR* не чіпає; лише CFO; dryRun за замовч.; значення не повертає',
+    {del: keys.filter(L), cfo: /'hrLegacyCleanup'\)\s+result = _bankCfo\(body\.actorId\)/.test(src), dry: /dry = !\(p && \(p\.dryRun === false/.test(fn('hrLegacyCleanup')), noVals: !/getProperty\(k\)|\[k\]/.test(fn('hrLegacyCleanup'))},
+    {del: ['HR_BOT_TOKEN', 'HR_WEBHOOK_SECRET', 'HR_TOPIC_VAC', 'HRST_525469018', 'HRREJ_18', 'HRREJU_525469018', 'HRREJQ_K-1'], cfo: true, dry: true, noVals: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
