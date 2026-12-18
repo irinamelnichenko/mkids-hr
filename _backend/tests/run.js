@@ -3018,7 +3018,7 @@ if (src.indexOf('function _dopSchedRec(') >= 0){
 if (src.indexOf('function _opxClassify(') >= 0){
   const O = new Function('Utilities', [varLine('RC_NET_RE'), varLine('OPEX_TAX_MONTHS'), varLine('OPX_AUTO_BY'), varLine('OPX_PEND_FROM_DEF'), varLine('OPX_NET_SPEND_RE'),
     varLine('OPX_NONOPEX_RE'), varLine('OPX_PAYROLL_RE'), varLine('OPX_SAL_PURPOSE_RE'),
-    ...['_opexContractorKey', '_opexTaxFold', '_opexTaxInfo', '_opxMs', '_opxNum', '_opxRefBase', '_opxHistBuild', '_opxShape', '_opxSameShape', '_opxSplitBy', '_opxCapSplit', '_opxMedian', '_opxClassify'].map(fn),
+    ...['_opexContractorKey', '_opexTaxFold', '_opexTaxInfo', '_opxMs', '_opxNum', '_opxRefBase', '_opexLogNotApplied', '_opxHistBuild', '_opxShape', '_opxSameShape', '_opxSplitBy', '_opxCapSplit', '_opxMedian', '_opxClassify'].map(fn),
     'return {cls:_opxClassify, hist:_opxHistBuild};'].join('\n'))({formatDate: () => ''});
   const hd = ['Локація','IBAN','Дата платежу','Референс','ЄДРПОУ','Сума','Категорія','Місяць','Коли','Ким','Статус','Причина','Контрагент','Призначення'];
   const L = (loc, date, ref, edr, amt, cat, st, name) => [loc, 'UA1', date, ref, edr, amt, cat, Number(date.slice(3, 5)), date, 'Тест', st || 'внесено', '', name || 'ТОВ Тест', 'тест'];
@@ -3156,22 +3156,22 @@ if (src.indexOf('function flushLog()') >= 0){
       getRange: (r, c, nr, nc) => {
         if (nr){ const out = []; for (let i = 0; i < nr; i++){ const row = []; for (let j = 0; j < nc; j++) row.push(c + j === 1 ? (A[r + i - 1] || '') : ''); out.push(row); } return {getValues: () => out}; }
         const k = key(r, c); cells[k] = cells[k] || {f: '', v: ''};
-        return {getFormula: () => cells[k].f, getValue: () => cells[k].v, setValue: (v) => { cells[k] = {f: '', v}; }, setFormula: (f) => { cells[k] = {f, v: cells[k].v}; }, _k: k};
+        return {getFormula: () => cells[k].f, getValue: () => cells[k].v, setValue: (v) => { cells[k] = {f: '', v}; }, setFormula: (f) => { if (noop) return; cells[k] = {f, v: String(f).replace(/^=/, '').split('+').reduce((s, x) => s + (Number(String(x).replace(',', '.')) || 0), 0)}; }, _k: k};
       }};
     const log = [OPEX_HDR.slice()];
     const logSh = {getLastColumn: () => OPEX_HDR.length, getLastRow: () => log.length, getDataRange: () => ({getValues: () => log.map((r) => r.slice())}),
       getRange: (r, c, nr) => ({setValues: (rows) => { rows.forEach((x) => log.push(x.slice())); }})};
-    let closedThrow = false;
-    const envO = {trim: env.trim, Logger: {log(){}}, LockService: {getScriptLock: () => ({waitLock(){}, releaseLock(){}})},
+    let closedThrow = false, noop = false;
+    const envO = {trim: env.trim, SpreadsheetApp: {flush(){}}, Logger: {log(){}}, LockService: {getScriptLock: () => ({waitLock(){}, releaseLock(){}})},
       _opexLocSheet: () => ({sheet}), _opexEnsureCfgSheet: () => logSh, _entryAuthor: (b) => b || 'тест', getSalaryFopMap: () => ({items: []}),
       _opYear: (y, d, def) => def, _isMonthClosed: () => { if (closedThrow) throw new Error('salRow is not defined'); return false; }, _isFrozenMonth: () => false,
       _fxAddCell: (cell, amt) => { const f = cell.getFormula(); cell.setFormula((f || '=0') + '+' + amt); return true; },
       _opexLogExtra: () => ['', ''], _catLearnFromAlloc: () => {}, _cacheBump: () => {}, _nameFold: (x) => x, _tgErr: () => {}, _noteEntryCell: () => true, _noteEntryLine: () => '', saveOpexContractor: () => ({ok: true}),
       _catHistIndex: () => ({}), _catHistRows: () => [], _catLocMix: () => ({mixed: false}), _salRowsByNameLoc: () => [], _salSplitByAccrual: () => null};
-    const O = new Function(...Object.keys(envO), ['var OPEX_EXP_LOG_HEADER = ' + JSON.stringify(OPEX_HDR) + ';', varLine('OPEX_EXP_LOG_SHEET'), varLine('OPEX_SKIP_CAT'), varLine('PAY_BASE_YEAR'),
+    const O = new Function(...Object.keys(envO), ['var OPEX_EXP_LOG_HEADER = ' + JSON.stringify(OPEX_HDR) + ';', varLine('OPEX_EXP_LOG_SHEET'), varLine('OPEX_SKIP_CAT'), varLine('PAY_BASE_YEAR'), varLine('OPEX_LOG_NOT_APPLIED'), fn('_opexLogNotApplied'), fn('_opexRefLegacy'), fn('_opexWriteOk'),
       fn('_opexIsSkippedCategory'), fn('_opexNormalizeCategoryName'), fn('_opexNum'), fn('_opexDedupKey'), fn('_colLetter'), fn('opexAddExpenses'),
       'return {opexAddExpenses};'].join('\n'))(...Object.values(envO));
-    return {O, cells, log, setThrow: (v) => { closedThrow = v; }};
+    return {O, cells, log, setThrow: (v) => { closedThrow = v; }, setNoop: (v) => { noop = v; }};
   };
   const OPEX_HDR = JSON.parse(/var OPEX_EXP_LOG_HEADER\s*=\s*(\[[^\]]*\])/.exec(src)[1].replace(/'/g, '"'));
   const rent = {loc: 'Оранж', category: 'ОРЕНДА', amount: 216271.5, month: 12, edrpou: '2895704765', ref: 'JBKLQCAOFDE77R.1', date: '10.12.2026'};
@@ -3198,6 +3198,18 @@ if (src.indexOf('function flushLog()') >= 0){
   check('OPEX v7.711: «+ salRow» прибрано', 'у opexAddExpenses немає змінної salRow; журнал — до запису клітинки й у catch',
     {salRow: /\+ salRow;/.test(fn('opexAddExpenses')), flushInCatch: /catch\(e\)\{[\s\S]{0,200}flushLog\(\)/.test(fn('opexAddExpenses')), noBackfill: src.indexOf('opexLogBackfill(') < 0 && src.indexOf('_opxBackfillOnce') < 0},
     {salRow: false, flushInCatch: true, noBackfill: true});
+  // 3) v7.751: клітинка не змінилась → «не застосовано (помилка запису)», повтор записує; старий «ЄДРПОУ-split-N» не блокує новий платіж
+  const c = mk(); c.setNoop(true);
+  const bf = {loc: 'Оранж', category: 'ОРЕНДА', amount: 155, month: 12, edrpou: '43890867', ref: 'JBKLQCHOFF9DNO.1-split-2', date: '17.12.2026'};
+  const n1 = c.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [bf]}); c.setNoop(false);
+  const n2 = c.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [bf]});
+  const old = {loc: 'Оранж', category: 'КОМУНАЛЬНІ ПОСЛУГИ', amount: 229, month: 12, edrpou: '43890867', ref: '43890867-split-1', date: '02.12.2026'};
+  const o1 = c.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [old]});
+  const o2 = c.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [Object.assign({}, old, {amount: 300, date: '09.12.2026'})]});
+  const o3 = c.O.opexAddExpenses({loc: 'Оранж', year: 2026, dryRun: false, items: [old]});
+  check('OPEX v7.751: помилка запису не блокує', 'клітинка не змінилась → пропуск «не застосовано», журнал зі статусом; повтор пише раз; старий референс-ЄДРПОУ: інша сума/дата пишеться, точний дубль — ні',
+    {s1: n1.results[0].skipped, why1: n1.results[0].reason, st1: c.log[1][10], w2: n2.written, st2: c.log[2][10], f: c.cells['3:35'].f, w3: [o1.written, o2.written, o3.written], why3: o3.results[0].reason},
+    {s1: true, why1: 'не застосовано (помилка запису)', st1: 'не застосовано (помилка запису)', w2: 1, st2: 'внесено', f: '=0+155', w3: [1, 1, 0], why3: 'уже застосовано (дубль)'});
 }
 
 // ── v7.716: внесення в Salary з «Витрат» — «fopMap is not defined» (з v7.699) ──
@@ -3723,6 +3735,25 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('кадри v7.750: старі ключі', 'лише ключі бота «Кадри» (точні імена + стани HRST_/HRREJ*); інших ботів і чужі HR* не чіпає; лише CFO; dryRun за замовч.; значення не повертає',
     {del: keys.filter(L), cfo: /'hrLegacyCleanup'\)\s+result = _bankCfo\(body\.actorId\)/.test(src), dry: /dry = !\(p && \(p\.dryRun === false/.test(fn('hrLegacyCleanup')), noVals: !/getProperty\(k\)|\[k\]/.test(fn('hrLegacyCleanup'))},
     {del: ['HR_BOT_TOKEN', 'HR_WEBHOOK_SECRET', 'HR_TOPIC_VAC', 'HRST_525469018', 'HRREJ_18', 'HRREJU_525469018', 'HRREJQ_K-1'], cfo: true, dry: true, noVals: true});
+}
+
+// v7.751: розбиття з референсом-ЄДРПОУ блокувало нові платежі того ж контрагента; запис перевіряється, невдалий — «не застосовано»
+{
+  const H = new Function(varLine('OPEX_LOG_NOT_APPLIED') + '\n' + ['_opexLogNotApplied', '_opexRefLegacy', '_opexWriteOk'].map(fn).join('\n') + '\nreturn {na:_opexLogNotApplied, leg:_opexRefLegacy, ok:_opexWriteOk, NA:OPEX_LOG_NOT_APPLIED};')();
+  const add = fn('opexAddExpenses'), hist = fn('_opxHistBuild');
+  const rc = fs.readFileSync(path.join(__dirname, '..', '..', 'reconcile.html'), 'utf8');
+  const m = rc.match(/function _rcSplitBase\(g\)\{[^\n]*\}/);
+  const base = m ? new Function(m[0] + '\nreturn _rcSplitBase;')() : () => '';
+  check('звірка v7.751: референс розбиття', 'старі «ЄДРПОУ-split-N» не блокують; клітинка не змінилась → «не застосовано», повтор дозволений; нове розбиття — від референсу банку',
+    {leg: ['43890867-split-0', '3484413826-salsplit-1', 'JBKLQCHOFF9DNO.1-split-0', '43890867', ''].map(H.leg), na: [H.NA, 'внесено', 'пропущено', ''].map(H.na),
+     ok: [H.ok(10312.91, 10312.91), H.ok(10312.91, 7768.7), H.ok(229, null), H.ok(229, 229.004)],
+     guard: /ref && !_opexRefLegacy\(ref\) && seenRef\[ref\]/.test(add) && /_opexLogNotApplied\(lst\)\) continue/.test(add) && /if \(lref && !_opexRefLegacy\(lref\)\) seenRef/.test(add),
+     verify: /SpreadsheetApp\.flush\(\); got = _opexNum\(cell\.getValue\(\)\)/.test(add) && /logRow\[10\] = OPEX_LOG_NOT_APPLIED/.test(add) && add.indexOf('_opexWriteOk(after, got)') < add.indexOf('_noteEntryCell(cell, [_noteEntryLine(logRow)])'),
+     hist: /if \(_opexLogNotApplied\(r\[10\]\)\) continue/.test(hist),
+     ui: [base({pays: [{ref: 'JBKLQCHOFF9DNO.1', date: '17.12.2026'}], edrpou: '43890867', sum: 2928.21}), base({pays: [{ref: '', date: '17.12.2026'}], edrpou: '43890867', sum: 2928.21})],
+     noEdrSplit: !/\(g\.edrpou\|\|g\.key\)\)?\+'-(?:sal)?split-'/.test(rc)},
+    {leg: [true, true, false, false, false], na: [true, false, false, false], ok: [true, false, false, true], guard: true, verify: true, hist: true,
+     ui: ['JBKLQCHOFF9DNO.1', '43890867|17.12.2026|2928.21'], noEdrSplit: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

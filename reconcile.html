@@ -2859,6 +2859,8 @@ function rcExpSplitDel(key,i){ var s=_rcSel(key); s.splits.splice(i,1); if(!s.sp
 function rcExpSplitCat(key,i,v){ _rcSel(key).splits[i].category=v; RC.opex.preview=null; }
 function rcExpSplitAmt(key,i,v){ _rcSel(key).splits[i].amount=Number(v)||0; RC.opex.preview=null; rcRenderAll(); }
 
+// v7.751: база референсу розбиття — референс банку першого платежу групи; ЄДРПОУ (не унікальний: той самий контрагент щотижня) лише як запас із датою й сумою
+function _rcSplitBase(g){ var p0=(g.pays||[])[0]||{}; return String(p0.ref||'').trim() || ((g.edrpou||g.key)+'|'+(p0.date||'')+'|'+g.sum); }
 // Побудова items + remember для бекенду. Повертає {items, remember, salItems, salRemember, errors}.
 // items/remember — для opexAddExpenses (OPEX-статті); salItems/salRemember — для salaryAddExtrasPayments.
 function rcExpBuildItems(){
@@ -2880,7 +2882,7 @@ function rcExpBuildItems(){
         sel.salSplits.forEach(function(sp,si){
           if(!sp.row){ errors.push('«'+g.name+'» (Salary): частина '+(si+1)+' без рядка'); return; }
           salItems.push({salaryRowNum:sp.row, salaryRowName:_rcSalRowName(iloc,sp.row), amount:Number(sp.amount)||0, month:mon, loc:iloc, edrpou:g.edrpou,
-            ref:(g.edrpou||g.key)+'-salsplit-'+si, note:g.name});   /* v7.699: бекенд шукає рядок за назвою */
+            ref:_rcSplitBase(g)+'-salsplit-'+si, date:(g.pays[0]||{}).date, note:g.name});   /* v7.699: бекенд шукає рядок за назвою; v7.751 база — референс банку */
           if(remS) salRemember.push({edrpou:g.edrpou, name:g.name, loc:iloc, salaryRowNum:sp.row, activityName:_rcSalRowName(iloc,sp.row), rule:'split'});
         });
         return;
@@ -2910,7 +2912,7 @@ function rcExpBuildItems(){
       sel.splits.forEach(function(sp,si){
         if(!sp.category){ errors.push('«'+g.name+'»: частина '+(si+1)+' без статті'); return; }
         items.push({category:sp.category, amount:Number(sp.amount)||0, month:mon, loc:iloc, edrpou:g.edrpou,
-          ref:(g.inv&&g.pays[0]?g.pays[0].ref:(g.edrpou||g.key))+'-split-'+si, date:(g.pays[0]||{}).date, note:g.name, purpose:(g.pays[0]||{}).purpose||''});
+          ref:_rcSplitBase(g)+'-split-'+si, date:(g.pays[0]||{}).date, note:g.name, purpose:(g.pays[0]||{}).purpose||''});
       });
       return;
     }

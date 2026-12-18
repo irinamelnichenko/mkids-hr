@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.750
+// m.kids CRM — Google Apps Script v7.751
+// v7.751: OPEX — старі референси розбиття «<ЄДРПОУ>-split-N» (не унікальні) більше не блокують нові платежі того ж контрагента; після запису
+//         клітинка перевіряється — не змінилась → рядок журналу «не застосовано (помилка запису)», референс не блокує повтор. Звірка: база розбиття — референс банку.
 // v7.750: hrLegacyCleanup (CFO, dryRun за замовч.) — прибирає зі Script Properties CRM старі ключі бота «Кадри» (HR_BOT_TOKEN, секрет,
 //   група, гілки, стани HRST_/HRREJ*) — бот живе в окремому проєкті; значення не повертає, лише імена й кількість.
 // v7.749: бот «Кадри» винесено в окремий проєкт Apps Script «mkids HR bot» (_hrbot/) — кожен крок ~1–2 с замість 7–10 с;
@@ -11832,7 +11834,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.750', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.751', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24790,6 +24792,11 @@ function _opxMs(v){
   var iso = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return iso ? Date.UTC(+iso[1], +iso[2] - 1, +iso[3]) : 0;
 }
 function _opxNum(v){ return typeof v === 'number' ? v : (parseFloat(String(v == null ? '' : v).replace(/[\s ]/g, '').replace(',', '.')) || 0); }
+// v7.751: старі референси розбиття «<ЄДРПОУ>-split-N» не унікальні (той самий контрагент щотижня) → не блокують запис за референсом (лише дедуп дата+сума)
+var OPEX_LOG_NOT_APPLIED = 'не застосовано (помилка запису)';
+function _opexLogNotApplied(st){ return /^не застосовано/.test(String(st || '').trim()); }
+function _opexRefLegacy(ref){ return /^\d{6,12}-(?:sal)?split-\d+$/.test(String(ref || '').trim()); }
+function _opexWriteOk(after, got){ return got != null && isFinite(got) && Math.abs(Number(got) - Number(after)) < 0.015; }
 function _opxRefBase(r){ return String(r || '').trim().replace(/-(?:sal)?split-\d+$/, ''); }
 // Чиста (тест): журнал OPEX_Витрати_Лог (з шапкою) → платежі за базовим референсом; cutoff — лише рядки, внесені не пізніше (мс; 0 — усі)
 function _opxHistBuild(v, cutoff){
@@ -24797,6 +24804,7 @@ function _opxHistBuild(v, cutoff){
   for (var i = 1; i < (v || []).length; i++){
     var r = v[i]; if (!r || !String(r[0] || '').trim()) continue;
     if (cutoff && _opxMs(r[8]) > cutoff) continue;
+    if (_opexLogNotApplied(r[10])) continue;   // v7.751: запис не вдався — платіж не внесено
     var ref = _opxRefBase(r[3]), st = String(r[10] || '').trim() === 'пропущено' ? 'skip' : 'in', amt = _opxNum(r[5]);
     var date = r[2] instanceof Date ? Utilities.formatDate(r[2], 'Europe/Kiev', 'dd.MM.yyyy') : String(r[2] || '').trim();
     if (ref) done[ref] = 1; else noRef[date + '|' + String(r[4] || '').replace(/\D/g, '') + '|' + amt] = 1;
@@ -25722,8 +25730,10 @@ function opexAddExpenses(body){
         if (!lloc) continue;
         // лог 0-based: 2=Дата, 3=Референс, 4=ЄДРПОУ, 5=Сума, 7=Місяць, 10=Статус
         var k = _opexDedupKey(ld[li][3], ld[li][2], ld[li][4], ld[li][5], ld[li][7]);
-        if (String(ld[li][10] || '').trim() === 'пропущено'){ (seenSkip[lloc] = seenSkip[lloc] || {})[k] = true; }
-        else { (seenWrite[lloc] = seenWrite[lloc] || {})[k] = true; var lref = String(ld[li][3] || '').trim(); if (lref) seenRef[lref] = true; }
+        var lst = String(ld[li][10] || '').trim();
+        if (_opexLogNotApplied(lst)) continue;   // v7.751: «не застосовано (помилка запису)» — у клітинці суми немає, повтор дозволений
+        if (lst === 'пропущено'){ (seenSkip[lloc] = seenSkip[lloc] || {})[k] = true; }
+        else { (seenWrite[lloc] = seenWrite[lloc] || {})[k] = true; var lref = String(ld[li][3] || '').trim(); if (lref && !_opexRefLegacy(lref)) seenRef[lref] = true; }
       }
     }
 
@@ -25794,7 +25804,7 @@ function opexAddExpenses(body){
       var dedupKey = _opexDedupKey(ref, date, edrpou, amount, mon);
       if (seenWrite[iloc] && seenWrite[iloc][dedupKey]){ out.skipped = true; out.reason = 'уже застосовано (дубль)'; out.row = row; skipped++; return results.push(out); }
       // v7.711: той самий референс платежу вже у журналі («внесено») — сума вдруге не дописується (повтор після помилки / таймауту)
-      if (ref && seenRef[ref]){ out.skipped = true; out.reason = 'уже застосовано (референс ' + ref + ' у журналі)'; out.row = row; skipped++; return results.push(out); }
+      if (ref && !_opexRefLegacy(ref) && seenRef[ref]){ out.skipped = true; out.reason = 'уже застосовано (референс ' + ref + ' у журналі)'; out.row = row; skipped++; return results.push(out); }
 
       // 0-based факт місяця = (mon-1)*3+1 → 1-based для getRange: +1
       var factCol1 = (mon - 1) * 3 + 1 + 1;
@@ -25816,6 +25826,13 @@ function opexAddExpenses(body){
         if (ref) seenRef[ref] = true;
         try { if (!_fxAddCell(cell, amount)) cell.setValue(after); }   // v7.578 =…+сума
         catch(we){ logRows.splice(logRows.indexOf(logRow), 1); delete seenWrite[iloc][dedupKey]; if (ref) delete seenRef[ref]; throw we; }
+        // v7.751: перевірка, що клітинка справді змінилась; ні → рядок журналу «не застосовано (помилка запису)», референс не блокує повтор
+        var got = null; try { SpreadsheetApp.flush(); got = _opexNum(cell.getValue()); } catch(_rv){}
+        if (!_opexWriteOk(after, got)){
+          logRow[10] = OPEX_LOG_NOT_APPLIED; logRow[11] = 'клітинка ' + out.cell + ': очікувалось ' + after + ', є ' + got;
+          delete seenWrite[iloc][dedupKey]; if (ref) delete seenRef[ref];
+          out.skipped = true; out.reason = OPEX_LOG_NOT_APPLIED; skipped++; return results.push(out);
+        }
         _noteEntryCell(cell, [_noteEntryLine(logRow)]);   // v7.718: рядок у примітку клітинки
         _opexTouched[iloc] = true;   // v7.341: кеш цієї локації скинемо після запису
         if (wasFormula) formulaConverted++;
