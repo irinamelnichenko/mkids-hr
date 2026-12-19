@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.752
+// m.kids CRM — Google Apps Script v7.753
+// v7.753: «💰 Фінанси» — кредити (20xx тіло, 2068/2607/2627 відсотки) і овердрафти (від'ємні поточні) окремо, підсумки по юрособах,
+//   власні кошти без кредитних; у «Банк_Залишки» — колонка «Поля банку» (сирі поля відповіді API: що банк не віддає — «—»).
 // v7.752: засновник (founder) — перегляд усього: залишки банку в «💰 Фінанси» (getBankBalances), стан автовнесень (getRcAutoStatus / getOpexAutoStatus),
 //         прев'ю звірки платежів і ЗП (reconcilePreview / salaryReconcilePreview — POST без запису). Запит до банку, перемикачі, перебудова знімка — лише CFO.
 // v7.751: OPEX — старі референси розбиття «<ЄДРПОУ>-split-N» (не унікальні) більше не блокують нові платежі того ж контрагента; після запису
@@ -11840,7 +11842,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.752', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.753', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23903,7 +23905,7 @@ function _pbDmy(iso){ var p = String(iso).split('-'); return p[2] + '-' + p[1] +
 //   (на дашборді «⚠️ немає даних», не нуль). Юрособа й локація — з «Реквізити_Локацій» (A локація, C юрособа, E IBAN);
 //   рахунок без реквізитів — юрособа = назва токена, локація «🏢 Без локації (офіс / службовий)». CF, бюджети, Payment не чіпаються.
 var BANK_BAL_SHEET = 'Банк_Залишки';
-var BANK_BAL_HEADER = ['Рахунок', 'Назва в банку', 'Залишок', 'Валюта', 'Дата залишку', 'Отримано', 'Токен', 'Помилка'];
+var BANK_BAL_HEADER = ['Рахунок', 'Назва в банку', 'Залишок', 'Валюта', 'Дата залишку', 'Отримано', 'Токен', 'Помилка', 'Поля банку'];   // v7.753: + сирі поля відповіді (JSON)
 var BANK_BAL_NOLOC = '🏢 Без локації (офіс / службовий)';
 // Чиста (тест): відповіді банку по токенах → рядки аркуша. tokens: {key:{label, accounts:{iban:name}}}; resp: {key:{ok, error, balances:[…]}}
 function _bankBalRows(tokens, resp, dateDmy, atStr){
@@ -23915,15 +23917,20 @@ function _bankBalRows(tokens, resp, dateDmy, atStr){
       var n = parseFloat(String(b.balanceOut == null ? '' : b.balanceOut).replace(',', '.'));
       seen[acc] = got[acc] = 1;
       rows.push([acc, String(b.nameACC || (t.accounts || {})[acc] || '').trim(), isFinite(n) ? Math.round(n * 100) / 100 : '',
-                 String(b.currency || 'UAH'), dateDmy, atStr, t.label || k, isFinite(n) ? '' : 'банк не дав залишку']);
+                 String(b.currency || 'UAH'), dateDmy, atStr, t.label || k, isFinite(n) ? '' : 'банк не дав залишку', _bankRawJson(b)]);
     });
     Object.keys(t.accounts || {}).forEach(function(acc){
       acc = String(acc).replace(/\s+/g, '').toUpperCase(); if (seen[acc]) return; seen[acc] = 1;
       rows.push([acc, String((t.accounts || {})[acc] || '').trim(), '', 'UAH', dateDmy, atStr, t.label || k,
-                 r.ok ? 'рахунку немає у відповіді банку' : ('банк не відповів: ' + String(r.error || '').slice(0, 150))]);
+                 r.ok ? 'рахунку немає у відповіді банку' : ('банк не відповів: ' + String(r.error || '').slice(0, 150)), '']);
     });
   });
   return rows;
+}
+// v7.753: усі поля рахунку з відповіді банку як є (рядки) — щоб бачити, що API реально віддає (ліміт, тип, дати)
+function _bankRawJson(b){
+  var o = {}; Object.keys(b || {}).forEach(function(k){ var v = b[k]; if (v == null || typeof v === 'object') return; o[k] = String(v); });
+  var s = JSON.stringify(o); return s.length > 4000 ? s.slice(0, 4000) : s;
 }
 // Усі сторінки «balance» одного токена за сьогодні
 function _pbBalances(token, dmy){
@@ -23941,6 +23948,7 @@ function _bankBalRefresh(){
   Object.keys(all).forEach(function(k){ toks[k] = {label:all[k].label, accounts:all[k].accounts || {}}; resp[k] = _pbBalances(all[k].token, dmy); });
   var rows = _bankBalRows(toks, resp, dmy.replace(/-/g, '.'), Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'));
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, true);
+  sh.getRange(1, 1, 1, BANK_BAL_HEADER.length).setValues([BANK_BAL_HEADER]);   // v7.753: нова колонка «Поля банку» в наявному аркуші
   var lr = sh.getLastRow(); if (lr > 1) sh.getRange(2, 1, lr - 1, BANK_BAL_HEADER.length).clearContent();
   sh.getRange(2, 5, Math.max(rows.length, 1), 2).setNumberFormat('@');   // v7.713: дата й час — текстом (інакше аркуш робить дату без часу)
   if (rows.length){ sh.getRange(2, 1, rows.length, 1).setNumberFormat('@'); sh.getRange(2, 1, rows.length, BANK_BAL_HEADER.length).setValues(rows); }
@@ -23966,6 +23974,7 @@ function _bankBalTree(rows, accs){
     var cur = String(r[3] || 'UAH'), num = (r[2] === '' || r[2] == null || isNaN(Number(r[2]))) ? '' : Number(r[2]);
     var err = String(r[7] || '') || (num === '' ? 'немає даних' : '');
     var acc = {iban:iban, name:String(r[1] || ''), bal:err ? null : num, cur:cur, date:String(r[4] || ''), at:String(r[5] || ''), err:err, credit:_bankBalIsCredit(iban)};
+    var ex = _bankRawExtra(r[8]); if (ex.lim != null) acc.lim = ex.lim; if (ex.due) acc.due = ex.due; if (ex.close) acc.close = ex.close; acc.kind = _bankAccKind(iban);
     var E = ents[en] || (ents[en] = {name:en, total:0, err:0, credit:0, locs:{}}), L = E.locs[loc] || (E.locs[loc] = {loc:loc, total:0, err:0, credit:0, accounts:[]});
     L.accounts.push(acc);
     if (acc.credit){ if (!err && cur === 'UAH'){ addC(L, num); addC(E, num); credit = Math.round((credit + num) * 100) / 100; } if (acc.at && (!at || acc.at > at)) at = acc.at; return; }
@@ -23976,7 +23985,62 @@ function _bankBalTree(rows, accs){
   var list = Object.keys(ents).map(function(k){ var E = ents[k];
     E.locs = Object.keys(E.locs).map(function(l){ return E.locs[l]; }).sort(function(x, y){ return x.loc === BANK_BAL_NOLOC ? 1 : y.loc === BANK_BAL_NOLOC ? -1 : x.loc.localeCompare(y.loc, 'uk'); });
     return E; }).sort(function(x, y){ return y.total - x.total; });
-  return {total:total, errors:errN, at:at, credit:credit, entities:list};
+  var fields = {}; (rows || []).forEach(function(r){ Object.keys(_bankRawObj(r[8])).forEach(function(k){ fields[k] = 1; }); });
+  return {total:total, errors:errN, at:at, credit:credit, entities:list, fields:Object.keys(fields).sort()};
+}
+// ═══ v7.753: кредити й овердрафти окремо (CFO і засновник — перегляд) ═══
+// Балансовий рахунок (4 цифри після МФО й нулів IBAN): 2068/2069/2078/2079, 2607/2627 — нараховані відсотки;
+//   інші 20xx (2063 тощо) — тіло кредиту; решта — поточні (від'ємний залишок = використаний овердрафт).
+function _bankAccKind(iban){
+  var b = String(iban || '').slice(10).replace(/^0+/, '').slice(0, 4);
+  if (/^20[67][89]$/.test(b) || b === '2607' || b === '2627') return 'interest';
+  if (/^20/.test(b)) return 'loan';
+  return 'current';
+}
+function _bankName(iban){ var m = String(iban || '').slice(4, 10); return m === '305299' ? 'ПриватБанк' : (m ? 'МФО ' + m : '—'); }
+function _bankRawObj(s){ if (!s) return {}; try { var o = JSON.parse(String(s)); return o && typeof o === 'object' ? o : {}; } catch(_j){ return {}; } }
+// Лише те, що банк реально віддав: ліміт — поле з «limit» у назві; дата погашення — поле з repay/matur/payment/date_end; закриття рахунку — date_close_acc.
+function _bankRawExtra(s){
+  var o = _bankRawObj(s), out = {lim:null, due:'', close:''};
+  Object.keys(o).forEach(function(k){
+    var v = String(o[k] == null ? '' : o[k]).trim(); if (!v) return;
+    if (/limit|lim(it)?_?sum|overdraft/i.test(k)){ var n = parseFloat(v.replace(',', '.')); if (isFinite(n) && out.lim == null) out.lim = Math.round(Math.abs(n) * 100) / 100; }
+    else if (/repay|matur|next_?pay|payment_?date|date_?end|end_?date/i.test(k)){ if (!out.due) out.due = v; }
+    else if (/^date_close_acc$/i.test(k)){ if (!/^0{1,2}[.\-]0{1,2}|^1900|^0001/.test(v)) out.close = v; }
+  });
+  return out;
+}
+// Чиста (тест): дерево _bankBalTree → таблиці кредитів, овердрафтів і підсумки по юрособах. Лише UAH з даними; чого банк не дав — null («—»).
+function _bankCreditView(tree){
+  var r2 = function(v){ return Math.round(v * 100) / 100; };
+  var loans = [], ods = [], orgs = {}, T = {loanDebt:0, interest:0, odUsed:0, odLimit:null, odAvail:null, own:0, net:(tree || {}).total || 0, zeroLoans:0};
+  ((tree || {}).entities || []).forEach(function(E){
+    var O = orgs[E.name] || (orgs[E.name] = {org:E.name, loanDebt:0, interest:0, odUsed:0, odLimit:null, own:0});
+    (E.locs || []).forEach(function(L){ (L.accounts || []).forEach(function(a){
+      if (a.err || a.bal == null || a.cur !== 'UAH') return;
+      var kind = a.kind || _bankAccKind(a.iban), base = {org:E.name, loc:L.loc, bank:_bankName(a.iban), iban:a.iban, name:a.name, at:a.at};
+      if (kind === 'loan' || kind === 'interest'){
+        var debt = r2(Math.max(0, -a.bal));
+        if (!debt){ T.zeroLoans++; return; }
+        base.kind = kind; base.debt = kind === 'loan' ? debt : null; base.interest = kind === 'interest' ? debt : null;
+        base.due = a.due || null; base.close = a.close || null; loans.push(base);
+        if (kind === 'loan'){ O.loanDebt = r2(O.loanDebt + debt); T.loanDebt = r2(T.loanDebt + debt); }
+        else { O.interest = r2(O.interest + debt); T.interest = r2(T.interest + debt); }
+        return;
+      }
+      if (a.bal > 0){ O.own = r2(O.own + a.bal); T.own = r2(T.own + a.bal); }
+      var used = r2(Math.max(0, -a.bal)), lim = a.lim != null ? a.lim : null;
+      if (!used && !lim) return;
+      ods.push({org:E.name, loc:L.loc, bank:base.bank, iban:a.iban, name:a.name, at:a.at, limit:lim, used:used, avail:lim != null ? r2(lim - used) : null});
+      O.odUsed = r2(O.odUsed + used); T.odUsed = r2(T.odUsed + used);
+      if (lim != null){ O.odLimit = r2((O.odLimit || 0) + lim); T.odLimit = r2((T.odLimit || 0) + lim); T.odAvail = r2((T.odAvail || 0) + lim - used); }
+    }); });
+  });
+  var byOrg = Object.keys(orgs).map(function(k){ return orgs[k]; }).filter(function(o){ return o.loanDebt || o.interest || o.odUsed || o.odLimit || o.own; })
+    .sort(function(x, y){ return (y.loanDebt + y.interest + y.odUsed) - (x.loanDebt + x.interest + x.odUsed) || y.own - x.own; });
+  loans.sort(function(x, y){ return x.org.localeCompare(y.org, 'uk') || (x.kind === y.kind ? (y.debt || y.interest) - (x.debt || x.interest) : x.kind === 'loan' ? -1 : 1); });
+  ods.sort(function(x, y){ return y.used - x.used; });
+  return {loans:loans, overdrafts:ods, byOrg:byOrg, totals:T};
 }
 // v7.752: перегляд (засновник теж — лише читання аркуша); запит до банку (bankBalancesRefresh) — лише CFO
 function _bankBalView(p){ return _bankBalOk(p) || _founderView(p); }
@@ -23992,6 +24056,7 @@ function getBankBalances(p){
   var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
   rows = rows.map(function(r){ return r.map(function(x, i){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', i === 5 ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy') : x; }); });
   var t = _bankBalTree(rows, _rcLocAccounts(_rcReqValuesAll()));   // v7.729: разом із «Лише фінанси»
+  t.credits = _bankCreditView(t);   // v7.753
   t.ok = true; t.empty = !rows.length; return t;
 }
 // POST {action:'bankBalancesRefresh'} — запитати банк зараз (CFO) і віддати свіже дерево

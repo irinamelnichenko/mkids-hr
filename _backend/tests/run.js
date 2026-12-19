@@ -3453,7 +3453,7 @@ if (src.indexOf('function flushLog()') >= 0){
 
 // ── v7.712: залишки ПриватБанку для дашборду «💰 Фінанси» ──
 if (src.indexOf('\nfunction _bankBalTree(') >= 0){
-  const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankBalIsCredit'), fn('_bankBalTree'), 'return {_bankBalRows, _bankBalTree};'].join('\n'))(env.trim);
+  const B = new Function('trim', [varLine('BANK_BAL_NOLOC'), fn('_bankBalRows'), fn('_bankRawJson'), fn('_bankBalIsCredit'), fn('_bankAccKind'), fn('_bankName'), fn('_bankRawObj'), fn('_bankRawExtra'), fn('_bankBalTree'), fn('_bankCreditView'), 'return {_bankBalRows, _bankBalTree, _bankCreditView, _bankAccKind, _bankRawExtra};'].join('\n'))(env.trim);
   const toks = {a:{label:'ТОВ Соломенка', accounts:{UA1:'СОЛОМЕНКА', UA2:'СОЛОМЕНКА', UA9:'Офіс'}}, b:{label:'ФОП Корнієнко', accounts:{UA3:'ФОП'}}};
   const resp = {a:{ok:true, balances:[{acc:'UA1', balanceOut:'1000.50', currency:'UAH', nameACC:'СОЛОМЕНКА'}, {acc:'UA2', balanceOut:'200', currency:'UAH'}, {acc:'UA5', balanceOut:'10', currency:'USD'}]},
                 b:{ok:false, error:'HTTP 401'}};
@@ -3475,6 +3475,33 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     ['UA603052990000020689030134753', '', -7267.96, 'UAH', '', 'a', 'T', ''], ['UA553052990000026077000146655', '', -2927.58, 'UAH', '', 'a', 'T', ''], ['UA093052990000026009020150031', '', -543571.47, 'UAH', '', 'a', 'T', '']], {});
   check('Залишки v7.713: кредитні рахунки окремо', '2063/2068/2607 — не в залишку, окремо «кредити»; від\'ємний 2600 (овердрафт) — у залишку',
     {total:cr.total, credit:cr.credit, ent:cr.entities[0].credit}, {total:-509571.47, credit:-3600195.54, ent:-3600195.54});
+  // v7.753: кредити й овердрафти окремо
+  check('Кредити v7.753: тип рахунку з IBAN', '2063 — тіло; 2068/2069/2607/2627 — відсотки; 2600/2604 — поточний',
+    ['UA163052990000020634016232077', 'UA603052990000020689030134753', 'UA313052990000020685006232768', 'UA553052990000026077000146655', 'UA093052990000026009020150031', 'UA123052990000026043000118706', 'UA003052990000020671000000001'].map(B._bankAccKind),
+    ['loan', 'interest', 'interest', 'interest', 'current', 'current', 'loan']);
+  check('Кредити v7.753: сирі поля банку', 'ліміт і дата — лише якщо банк віддав; поля без них — нічого не вигадуємо; рядок зберігає JSON відповіді',
+    {lim:B._bankRawExtra('{"acc":"UA1","creditLimit":"-50000.00","date_close_acc":"01.06.2027"}'), none:B._bankRawExtra('{"acc":"UA1","balanceOut":"-5","atp":"T","date_close_acc":""}'),
+     due:B._bankRawExtra('{"repayDate":"15.01.2027"}').due, raw:B._bankBalRows({a:{label:'T', accounts:{}}}, {a:{ok:true, balances:[{acc:'UA1', balanceOut:'1', atp:'T', x:{y:1}}]}}, 'd', 'a')[0][8]},
+    {lim:{lim:50000, due:'', close:'01.06.2027'}, none:{lim:null, due:'', close:''}, due:'15.01.2027', raw:'{"acc":"UA1","balanceOut":"1","atp":"T"}'});
+  const rr = (iban, bal, tok, raw) => [iban, '', bal, 'UAH', '', '19.12.2026 03:10', tok, '', raw || ''];
+  const tr = B._bankBalTree([
+    rr('UA723052990000026000046205925', 34000, 'S'), rr('UA163052990000020634016232077', -3590000, 'S'), rr('UA313052990000020685006232768', -36401.25, 'S'),
+    rr('UA883052990000020634046217846', 0, 'S'), rr('UA093052990000026009020150031', -543571.47, 'M', '{"creditLimit":"600000"}'), rr('UA553052990000026077000146655', -5343.45, 'M'),
+    rr('UA143052990000026003010120345', -30072.86, 'F'), rr('UA223052990000026001010120345', 1000, 'F')], {});
+  const cv = B._bankCreditView(tr);
+  check('Кредити v7.753: таблиці й підсумки', 'тіло й відсотки окремо, нульові кредити не показуємо; овердрафт — ліміт лише з банку (інакше null → «—»); власні кошти — лише додатні поточні',
+    {loans:cv.loans.map((r) => [r.org, r.kind, r.debt, r.interest, r.bank]), ods:cv.overdrafts.map((r) => [r.org, r.limit, r.used, r.avail]), T:cv.totals,
+     org:cv.byOrg.map((o) => [o.org, o.own, o.loanDebt, o.interest, o.odUsed, o.odLimit]), fields:tr.fields},
+    {loans:[['M', 'interest', null, 5343.45, 'ПриватБанк'], ['S', 'loan', 3590000, null, 'ПриватБанк'], ['S', 'interest', null, 36401.25, 'ПриватБанк']],
+     ods:[['M', 600000, 543571.47, 56428.53], ['F', null, 30072.86, null]],
+     T:{loanDebt:3590000, interest:41744.7, odUsed:573644.33, odLimit:600000, odAvail:56428.53, own:35000, net:tr.total, zeroLoans:1},
+     org:[['S', 34000, 3590000, 36401.25, 0, null], ['M', 0, 0, 5343.45, 543571.47, 600000], ['F', 1000, 0, 0, 30072.86, null]], fields:['creditLimit']});
+  const fd = fs.readFileSync(path.join(__dirname, '..', '..', 'fin_dash.js'), 'utf8');
+  check('Кредити v7.753: віддає getBankBalances, рендер у «💰 Фінанси»', 'credits у відповіді (перегляд — CFO і засновник); фронт: кредити, овердрафти, по юрособах, «—» для відсутнього; новий кеш-ключ',
+    {api:/t\.credits = _bankCreditView\(t\)/.test(fn('getBankBalances')), view:/_bankBalView\(p\)/.test(fn('getBankBalances')), hdr:/'Поля банку'/.test(src),
+     ui:['Кредити', 'Овердрафти', 'По юрособах', 'Власні кошти (без кредитних)', 'Дата погашення', 'Доступно'].every((x) => fd.indexOf(x) >= 0) && /crRender\(BAL\.credits/.test(fd),
+     ver:fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8').indexOf('fin_dash.js?v=7.753') >= 0},
+    {api:true, view:true, hdr:true, ui:true, ver:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
