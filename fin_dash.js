@@ -247,6 +247,7 @@ function balRender(){
   b.innerHTML = h + '</tbody></table></div>' + crRender(BAL.credits, BAL.fields);
 }
 // ═══ v7.753: кредити й овердрафти окремо — лише те, що віддає банк; чого немає — «—» ═══
+function realDate(d){ var m = String(d || '').match(/(\d{4})/); return !!m && Number(m[1]) > 1900; }   // банк віддає 01.01.1900 = дати немає
 function dash(v){ return v == null ? '—' : money(v); }
 function crRender(C, fields){
   if (!C || !C.totals) return '';
@@ -260,7 +261,7 @@ function crRender(C, fields){
   if (!C.loans.length) h += '<div class="note">Кредитного боргу немає.</div>';
   else h += '<div class="scroll"><table class="tbl bal cr">' + th(['Юрособа', 'Банк', 'Рахунок', 'Залишок боргу', 'Відсотки до сплати', 'Дата погашення']) + '<tbody>' +
     C.loans.map(function(r){ return '<tr><td>' + esc(r.org) + '</td><td>' + esc(r.bank) + '</td><td>' + esc(r.iban) + ' <span class="tm">' + (r.kind === 'loan' ? 'тіло' : 'відсотки') + '</span></td><td class="t">' + dash(r.debt) + '</td><td class="t">' + dash(r.interest) + '</td><td>' +
-      (r.due ? esc(r.due) : r.close ? esc(r.close) + ' <span class="tm">(закриття рахунку)</span>' : '—') + '</td></tr>'; }).join('') +
+      (r.due ? esc(r.due) : realDate(r.close) ? esc(r.close) + ' <span class="tm">(закриття рахунку)</span>' : '—') + '</td></tr>'; }).join('') +
     '</tbody><tfoot><tr><td>Разом</td><td></td><td></td><td class="t">' + money(T.loanDebt) + '</td><td class="t">' + money(T.interest) + '</td><td></td></tr></tfoot></table></div>' +
     (T.zeroLoans ? '<div class="note">Ще ' + T.zeroLoans + ' кредитних рахунків із нульовим залишком — не показано.</div>' : '');
   h += '<h2 class="cr-h">Овердрафти</h2>';

@@ -3500,8 +3500,8 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   check('Кредити v7.753: віддає getBankBalances, рендер у «💰 Фінанси»', 'credits у відповіді (перегляд — CFO і засновник); фронт: кредити, овердрафти, по юрособах, «—» для відсутнього; новий кеш-ключ',
     {api:/t\.credits = _bankCreditView\(t\)/.test(fn('getBankBalances')), view:/_bankBalView\(p\)/.test(fn('getBankBalances')), hdr:/'Поля банку'/.test(src),
      ui:['Кредити', 'Овердрафти', 'По юрособах', 'Власні кошти (без кредитних)', 'Дата погашення', 'Доступно'].every((x) => fd.indexOf(x) >= 0) && /crRender\(BAL\.credits/.test(fd),
-     ver:fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8').indexOf('fin_dash.js?v=7.753') >= 0},
-    {api:true, view:true, hdr:true, ui:true, ver:true});
+     ver:fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8').indexOf('fin_dash.js?v=7.753') >= 0, d1900:/Number\(m\[1\]\) > 1900/.test(fd) && /realDate\(r\.close\)/.test(fd)},
+    {api:true, view:true, hdr:true, ui:true, ver:true, d1900:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
