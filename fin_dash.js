@@ -46,7 +46,8 @@ async function load(){
     var j = await r.json();
     if (!j.ok){ msg(j.code === 'AUTH' ? 'Немає доступу або сесія завершилась — увійдіть у систему знову.' : (j.error || 'Помилка')); return; }
     D = prep(j);
-    if (j.who === 'cfo'){ $('adm').classList.remove('hidden'); audit(); balLoad(); }
+    if (j.who === 'cfo' || j.who === 'founder'){ $('adm').classList.remove('hidden'); audit(); balLoad(); }   // v7.752: засновник — перегляд (без кнопок)
+    if (j.who !== 'cfo'){ ['reb', 'balRef'].forEach(function(k){ var b = $(k); if (b) b.classList.add('hidden'); }); }
     if (!D.years.length){ D = null; msg(j.who === 'cfo' ? 'Знімок ще не зібрано — натисни «Зібрати знімок 2021–2026» нижче' : 'Знімок ще не зібрано'); return; }
     $('empty').classList.add('hidden'); $('body').classList.remove('hidden');
     init();

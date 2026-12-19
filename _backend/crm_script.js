@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.751
+// m.kids CRM — Google Apps Script v7.752
+// v7.752: засновник (founder) — перегляд усього: залишки банку в «💰 Фінанси» (getBankBalances), стан автовнесень (getRcAutoStatus / getOpexAutoStatus),
+//         прев'ю звірки платежів і ЗП (reconcilePreview / salaryReconcilePreview — POST без запису). Запит до банку, перемикачі, перебудова знімка — лише CFO.
 // v7.751: OPEX — старі референси розбиття «<ЄДРПОУ>-split-N» (не унікальні) більше не блокують нові платежі того ж контрагента; після запису
 //         клітинка перевіряється — не змінилась → рядок журналу «не застосовано (помилка запису)», референс не блокує повтор. Звірка: база розбиття — референс банку.
 // v7.750: hrLegacyCleanup (CFO, dryRun за замовч.) — прибирає зі Script Properties CRM старі ключі бота «Кадри» (HR_BOT_TOKEN, секрет,
@@ -11642,8 +11644,12 @@ function _founderAsCfo(u){
 var FOUNDER_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'};
 function _founderPostAllowed(body){
   var a = String((body && body.action) || '');
-  return /^get/i.test(a) || a === 'authenticate' || (body && body.dryRun === true);
+  return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true);
 }
+// v7.752: засновник (лише перегляд) — для читання того, що відкрито тільки CFO з id 1 (стан перемикачів, залишки банку)
+function _founderView(p){ return _isFounderReq(p || {}); }
+// v7.752: прев'ю звірок — POST без запису (лише читання файлів), засновнику відкрито
+var FOUNDER_POST_READ = ['reconcilePreview', 'salaryReconcilePreview'];
 function _isFounderReq(body){
   if (_CURRENT_AUTH) return !!_CURRENT_AUTH.founder;
   var id = body && (body.actorId || body.userId);                       // запит без токена — дивимось на актора
@@ -11834,7 +11840,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.751', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.752', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -23972,6 +23978,8 @@ function _bankBalTree(rows, accs){
     return E; }).sort(function(x, y){ return y.total - x.total; });
   return {total:total, errors:errN, at:at, credit:credit, entities:list};
 }
+// v7.752: перегляд (засновник теж — лише читання аркуша); запит до банку (bankBalancesRefresh) — лише CFO
+function _bankBalView(p){ return _bankBalOk(p) || _founderView(p); }
 // Лише CFO (не засновник): дійсний токен сесії, або actorId CFO, коли сесії немає (як інші дії банку)
 function _bankBalOk(p){
   var a = _CURRENT_AUTH; if (a) return !a.founder && _bankCfo(a.id);
@@ -23979,7 +23987,7 @@ function _bankBalOk(p){
 }
 // GET ?action=getBankBalances — залишки для дашборду (з аркуша, без запиту до банку)
 function getBankBalances(p){
-  if (!_bankBalOk(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  if (!_bankBalView(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, false);
   var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
   rows = rows.map(function(r){ return r.map(function(x, i){ return x instanceof Date ? Utilities.formatDate(x, 'Europe/Kiev', i === 5 ? 'dd.MM.yyyy HH:mm' : 'dd.MM.yyyy') : x; }); });
@@ -24167,7 +24175,7 @@ function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getPr
 function _rcAutoAdmin(id){ var me = String((_CURRENT_AUTH && _CURRENT_AUTH.id) || id || ''); return me === '1' && _bankCfo(me); }
 // GET getRcAutoStatus&actorId= — поточний стан RC_AUTO_APPLY
 function getRcAutoStatus(p){
-  if (!_rcAutoAdmin((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  if (!_rcAutoAdmin((p || {}).actorId) && !_founderView(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var P = PropertiesService.getScriptProperties(), v = P.getProperty('RC_AUTO_APPLY') || '';
   // v7.714: хто/коли перемикав (з v7.714; раніші зміни не записувались), поточний і минулі прогони
   var hist = _rcAutoJson(P.getProperty(RC_AUTO_HIST_KEY), []), runs = _rcAutoJson(P.getProperty(RC_AUTO_RUNS_KEY), []);
@@ -25177,7 +25185,7 @@ function getOpexPending(p){
 }
 // GET getOpexAutoStatus / POST opexAutoSet {on} — перемикач «🤖 Автовнесення витрат» (лише CFO id 1, за замовчуванням ВИМКНЕНО)
 function getOpexAutoStatus(p){
-  if (!_rcAutoAdmin((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  if (!_rcAutoAdmin((p || {}).actorId) && !_founderView(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var P = PropertiesService.getScriptProperties();
   return {ok:true, on:_opxAutoOn(), value:P.getProperty('OPX_AUTO_APPLY') || '(не задано)', from:P.getProperty('OPX_AUTO_FROM') || ''};
 }

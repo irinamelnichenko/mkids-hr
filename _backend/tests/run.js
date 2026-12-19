@@ -3756,6 +3756,26 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      ui: ['JBKLQCHOFF9DNO.1', '43890867|17.12.2026|2928.21'], noEdrSplit: true});
 }
 
+// v7.752: засновник — перегляд усього (залишки банку, стан автовнесень, прев'ю звірок); запис — ні
+{
+  const mk = (auth, actors) => new Function('_CURRENT_AUTH', '_getActor', '_roleKey', [varLine('FOUNDER_POST_READ'), varLine('FOUNDER_READONLY'),
+    fn('_founderPostAllowed'), fn('_isFounderReq'), fn('_founderView'), fn('_bankCfo'), fn('_bankBalOk'), fn('_bankBalView'), fn('_rcAutoAdmin'),
+    'return {post:_founderPostAllowed, view:_bankBalView, ok:_bankBalOk, auto:function(p){ return _rcAutoAdmin(p.actorId) || _founderView(p); }};'].join('\n'))(
+    auth, (id) => { const a = actors[String(id)]; if (!a) throw new Error('no'); return Object.assign({}, a); }, (r) => String(r || '').toLowerCase());
+  const A = {'1': {id: 1, role: 'cfo'}, '69': {id: 69, role: 'cfo', founder: true}, '7': {id: 7, role: 'director'}};
+  const F = mk({id: 69, role: 'cfo', founder: true}, A), C = mk({id: 1, role: 'cfo'}, A), D = mk({id: 7, role: 'director'}, A), N = mk(null, A);
+  const fd = fs.readFileSync(path.join(__dirname, '..', '..', 'fin_dash.js'), 'utf8'), rc = fs.readFileSync(path.join(__dirname, '..', '..', 'reconcile.html'), 'utf8');
+  const pages = fs.readdirSync(path.join(__dirname, '..', '..')).filter((f) => /\.html$/.test(f)).map((f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).filter((h) => /_roUser\(\) && \(\(init/.test(h));
+  check('засновник v7.752: перегляд', 'залишки банку й стан автовнесень — CFO і засновник (директор — ні); запит до банку — лише CFO; прев\'ю звірок дозволені, запис — ні; у фронті кнопки сховані',
+    {bal: [F.view({}), C.view({}), D.view({}), N.view({actorId: 69}), N.view({actorId: 7})], refresh: [F.ok({}), C.ok({})], auto: [F.auto({}), C.auto({actorId: 1}), D.auto({actorId: 7})],
+     post: ['reconcilePreview', 'salaryReconcilePreview', 'getX', 'reconcileApply', 'salaryReconcileApply', 'bankBalancesRefresh', 'opexAutoSet'].map((a) => F.post({action: a})),
+     gate: /function getBankBalances\(p\)\{\s*if \(!_bankBalView\(p\)\)/.test(src) && /function bankBalancesRefresh\(body\)\{\s*if \(!_bankBalOk\(body\)\)/.test(src) && /function getOpexAutoStatus\(p\)\{\s*if \(!_rcAutoAdmin\(\(p \|\| \{\}\)\.actorId\) && !_founderView\(p\)\)/.test(src) && /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin\(body\.actorId\)\)/.test(src),
+     fd: /j\.who === 'cfo' \|\| j\.who === 'founder'/.test(fd) && /j\.who !== 'cfo'\)\{ \['reb', 'balRef'\]/.test(fd),
+     rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
+     pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
+    {bal: [true, true, false, true, false], refresh: [false, true], auto: [true, true, false], post: [true, true, true, false, false, false, false], gate: true, fd: true, rc: true, pages: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

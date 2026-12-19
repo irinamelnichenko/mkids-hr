@@ -1324,7 +1324,7 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
     if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
       var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
       var _ra = String((_rb && _rb.action) || '');
-      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview')) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
         _roToast();
         return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
           {status: 200, headers: {'Content-Type': 'application/json'}}));

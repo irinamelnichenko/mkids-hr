@@ -778,7 +778,7 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
     if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
       var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
       var _ra = String((_rb && _rb.action) || '');
-      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview')) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')))){
         _roToast();
         return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
           {status: 200, headers: {'Content-Type': 'application/json'}}));
@@ -2932,13 +2932,14 @@ function rcExpBuildItems(){
 
 // ═══ v7.661: перемикач «🤖 Автовнесення: увімкнено / вимкнено» — лише CFO з id 1 (сервер перевіряє теж); пише RC_AUTO_APPLY = on / off
 var RCS = {on:null, busy:false, err:''};
-function _rcAutoSwitchShow(){ return String((S.user && S.user.id) || '') === '1' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo'; }
+function _rcAutoSwitchShow(){ return _rcAutoSwitchEdit() || !!(S.user && S.user.founder); }   /* v7.752: засновник бачить стан, без кнопки */
+function _rcAutoSwitchEdit(){ return String((S.user && S.user.id) || '') === '1' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo' && !(S.user && S.user.founder); }
 function _rcAutoSwitchHtml(){
   if (!_rcAutoSwitchShow()) return '';
   var on = RCS.on === true, txt = RCS.on == null ? (RCS.err ? '⚠️ стан невідомий' : '…') : (on ? 'увімкнено' : 'вимкнено');
   return '<span id="rcAutoSwitch" style="display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid ' + (on ? '#22a35a' : '#cfd6e0') + ';border-radius:10px;background:' + (on ? '#eafaf0' : '#f6f7f9') + '">'
     + '<b style="font-size:13px">🤖 Автовнесення: <span id="rcAutoState" style="color:' + (on ? '#1b7a3a' : '#667') + '">' + txt + '</span></b>'
-    + (RCS.on == null ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (RCS.busy ? ' disabled' : '') + ' onclick="rcAutoToggle()">' + (RCS.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
+    + (RCS.on == null || !_rcAutoSwitchEdit() ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (RCS.busy ? ' disabled' : '') + ' onclick="rcAutoToggle()">' + (RCS.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
     + '</span>';
 }
 function rcAutoSwRender(){ var el = document.getElementById('rcAutoSw'); if (el) el.innerHTML = _rcAutoSwitchHtml(); }
@@ -3389,7 +3390,7 @@ function _opxSwHtml(){
   var s = OPX.sw, on = s.on === true, txt = s.on == null ? (s.err ? '⚠️ стан невідомий' : '…') : (on ? 'увімкнено' : 'вимкнено');
   return '<span style="display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid ' + (on ? '#22a35a' : '#cfd6e0') + ';border-radius:10px;background:' + (on ? '#eafaf0' : '#f6f7f9') + '">'
     + '<b style="font-size:13px">🤖 Автовнесення витрат: <span style="color:' + (on ? '#1b7a3a' : '#667') + '">' + txt + '</span></b>'
-    + (s.on == null ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (s.busy ? ' disabled' : '') + ' onclick="opxAutoToggle()">' + (s.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
+    + (s.on == null || !_rcAutoSwitchEdit() ? '' : '<button class="btn btn-xs ' + (on ? 'btn-secondary' : 'btn-primary') + '"' + (s.busy ? ' disabled' : '') + ' onclick="opxAutoToggle()">' + (s.busy ? '⏳' : (on ? 'Вимкнути' : 'Увімкнути')) + '</button>')
     + '</span>';
 }
 async function opxAutoStatusLoad(){
