@@ -3499,9 +3499,42 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const fd = fs.readFileSync(path.join(__dirname, '..', '..', 'fin_dash.js'), 'utf8');
   check('Кредити v7.753: віддає getBankBalances, рендер у «💰 Фінанси»', 'credits у відповіді (перегляд — CFO і засновник); фронт: кредити, овердрафти, по юрособах, «—» для відсутнього; новий кеш-ключ',
     {api:/t\.credits = _bankCreditView\(t\)/.test(fn('getBankBalances')), view:/_bankBalView\(p\)/.test(fn('getBankBalances')), hdr:/'Поля банку'/.test(src),
-     ui:['Кредити', 'Овердрафти', 'По юрособах', 'Власні кошти (без кредитних)', 'Дата погашення', 'Доступно'].every((x) => fd.indexOf(x) >= 0) && /crRender\(BAL\.credits/.test(fd),
-     ver:fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8').indexOf('fin_dash.js?v=7.753') >= 0, d1900:/Number\(m\[1\]\) > 1900/.test(fd) && /realDate\(r\.close\)/.test(fd)},
+     ui:['Кредити', 'Овердрафти', 'Юрособи', 'Локації', 'Дата погашення', 'Доступно', 'Ліміт'].every((x) => fd.indexOf(x) >= 0),
+     ver:/fin_dash\.js\?v=7\.75[4-9]/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8')), d1900:/Number\(m\[1\]\) > 1900/.test(fd) && /realDate\(a\.close\)/.test(fd)},
     {api:true, view:true, hdr:true, ui:true, ver:true, d1900:true});
+}
+
+// ── v7.754: «💰 Фінанси» — плитки клікаються, дерево мережа → юрособа → локація → рахунок; овердрафти й кредити по рахунках ──
+{
+  const fd = fs.readFileSync(path.join(__dirname, '..', '..', 'fin_dash.js'), 'utf8');
+  const i = fd.indexOf('var BAL = null'), j = fd.indexOf('async function balLoad');
+  const els = {}, $ = (id) => els[id] || (els[id] = {innerHTML:'', textContent:''});
+  const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;'}[c]));
+  const acc = (iban, bal, kind, extra) => Object.assign({iban, name:'', bal, cur:'UAH', at:'19.12.2026 14:41', err:'', kind}, extra || {});
+  const BALD = {ok:true, total:-509571.47 + 1000, errors:0, at:'19.12.2026 14:41', fields:['acc', 'balanceOut', 'date_close_acc'], entities:[
+    {name:'ЗО Мандаринка', locs:[{loc:"Школа Кар'єрна", accounts:[acc('UA093052990000026009020150031', -543571.47, 'current')]},
+      {loc:'🏢 Без локації (офіс / службовий)', accounts:[acc('UA553052990000026077000146655', -5343.45, 'interest', {close:'01.01.1900 00:00:00'}), acc('UA723052990000026000046205925', 34000, 'current')]}]},
+    {name:'ТОВ СОЛОМЕНКА', locs:[{loc:'🏢 Без локації (офіс / службовий)', accounts:[acc('UA163052990000020634016232077', -3590000, 'loan'), acc('UA883052990000020634046217846', 0, 'loan')]}]},
+    {name:'ФОП Мельніченко', locs:[{loc:'Позняки', accounts:[acc('UA143052990000026003010120345', -30072.86, 'current'), acc('UA223052990000026001010120345', 1000, 'current')]}]}]};
+  const F = new Function('$', 'esc', 'D0', fd.slice(i, j) + '\nBAL = D0; return {balRender, balClick, get BT(){ return BT; }, BOPEN};')($, esc, BALD);
+  const txt = () => els.balBody.innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const ev = (attrs) => ({target:{closest:(sel) => { if (sel === '[data-t]') return attrs.t ? {dataset:{t:attrs.t}} : null;
+    if (sel === 'button[data-x]') return attrs.x != null ? {dataset:{x:attrs.x}} : null; if (sel === 'tr[data-o]') return attrs.o ? {dataset:{o:attrs.o}} : null; return null; }}});
+  F.balRender(); const t0 = txt();
+  F.balClick(ev({t:'od'})); const od = txt();
+  F.balClick(ev({t:'cred'})); const cr = txt();
+  F.balClick(ev({o:'cred||ТОВ СОЛОМЕНКА'})); const crClosed = txt();
+  F.balClick(ev({t:'loc'})); const loc0 = txt(); F.balClick(ev({x:'1'})); const locAll = txt();
+  check('Фінанси v7.754: плитки й дерево до рахунку', 'плитки клікаються; овердрафти й кредити — кожен рахунок окремим рядком (одразу розгорнуто); клік на юрособу згортає; «Розгорнути все» — до рахунків; 01.01.1900 — «—»; нульовий кредит не показано',
+    {tiles:['Залишок на рахунках', 'Кредити', 'Овердрафти', 'Юрособи', 'Локації'].every((x) => t0.indexOf(x) >= 0) && /data-t="od"/.test(els.balBody.innerHTML),
+     od:[/Школа Кар'єрна \(1 рах\.\)/.test(od), od.indexOf('UA093052990000026009020150031') >= 0, od.indexOf('543 571,47') >= 0, od.indexOf('UA143052990000026003010120345') >= 0, /Разом по мережі 573 644,33 ₴ — —/.test(od)],
+     cred:[cr.indexOf('UA163052990000020634016232077') >= 0, cr.indexOf('UA553052990000026077000146655') >= 0, cr.indexOf('UA883052990000020634046217846') < 0, cr.indexOf('1900') < 0, /Ще 1 кредитних/.test(cr), cr.indexOf('ПриватБанк') >= 0],
+     toggle:crClosed.indexOf('UA163052990000020634016232077') < 0 && crClosed.indexOf('ТОВ СОЛОМЕНКА') >= 0,
+     loc:[loc0.indexOf('UA143052990000026003010120345') < 0, locAll.indexOf('UA143052990000026003010120345') >= 0, /Позняки .*ФОП Мельніченко/.test(locAll)], bt:F.BT},
+    {tiles:true, od:[true, true, true, true, true], cred:[true, true, true, true, true, true], toggle:true, loc:[true, true, true], bt:'loc'});
+  const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
+  check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
+    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.75[4-9]/.test(sw)}, {click:true, key:true, cache:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
