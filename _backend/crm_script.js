@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.756
+// m.kids CRM — Google Apps Script v7.757
+// v7.757: «Захист_CFO» — значення з формулою («=500*8 (4000)») пишуться текстом з апострофом (було #ERROR! → кнопка не спрацювала б), шапка — щоразу.
 // v7.756: скан CFO (xProtScan) — dry-run допів → Payment / Salary, предметників і харчування для 2026 і _27, клітинки CFO ≠ експорт → «Захист_CFO»;
 //   xProtMigrateOld — стара черга попереджень → «Захист_CFO»; bankDebtCheckSend — діти без повторів (дитина з двома позиціями — один раз).
 // v7.755: «🛡 Експорт не перезаписав клітинки CFO» — не в групу лідів, а особисто CFO в бот рахунків, раз на добу о 09:00 зведенням
@@ -11864,7 +11865,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.756', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.757', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -37209,9 +37210,12 @@ function _xProtDigestMsgs(rows, dayLabel){
 }
 function _xProtSheet(create){ return _opexEnsureCfgSheet(XPROT_SHEET, XPROT_HEADER, create); }
 function _xProtRead(sh){ return (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, XPROT_HEADER.length).getValues() : []; }
+// v7.757: «=500*8 (4000)» аркуш сприймав як формулу (#ERROR!) навіть у текстовому форматі — текст з «=» пишемо з апострофом; шапка — щоразу
+function _xProtCellText(x){ var t = String(x == null ? '' : x); return /^[=+]/.test(t) ? "'" + t : t; }
 function _xProtWrite(sh, rows){
+  sh.getRange(1, 1, 1, XPROT_HEADER.length).setValues([XPROT_HEADER]);
   var lr = sh.getLastRow(); if (lr > 1) sh.getRange(2, 1, lr - 1, XPROT_HEADER.length).clearContent();
-  if (rows.length){ sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setNumberFormat('@'); sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setValues(rows.map(function(r){ return r.map(function(x){ return String(x); }); })); }
+  if (rows.length){ sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setNumberFormat('@'); sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setValues(rows.map(function(r){ return r.map(_xProtCellText); })); }
 }
 function _xProtNotify(kind, loc, file, items, dryRun, ctx){
   if (typeof _XPROT_SCAN !== 'undefined' && _XPROT_SCAN && items && items.length){ _XPROT_SCAN.push({kind:kind, loc:loc, file:file, items:items, ctx:ctx || {}}); return {sent:false, scan:items.length}; }   // v7.756

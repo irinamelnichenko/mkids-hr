@@ -3593,6 +3593,12 @@ if (src.indexOf('\nfunction xProtScan(') >= 0){
     {dry:true, fin:true, kinds:true, meal:true, first:true, closed:true, uniq:true, cfo:true});
 }
 
+if (src.indexOf('\nfunction _xProtCellText(') >= 0){
+  const T = new Function(fn('_xProtCellText') + '\nreturn _xProtCellText;')();
+  check('Захист CFO v7.757: формула в черзі — текстом', '«=…» і «+…» з апострофом (інакше #ERROR!), решта як є; шапка пишеться щоразу',
+    {f:T('=500*8 (4000)'), p:T('+5'), n:T(4000), m:T('-300'), e:T(''), hdr:/setValues\(\[XPROT_HEADER\]\)/.test(fn('_xProtWrite'))}, {f:"'=500*8 (4000)", p:"'+5", n:'4000', m:'-300', e:'', hdr:true});
+}
+
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
 if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
   const P = new Function('trim', [varLine('PAY_BASE_YEAR'), fn('_payInsertPlan'), fn('_payFirstEmptyRow'), fn('_payPlaceFor'), fn('_payPlanText'), 'return {_payInsertPlan, _payFirstEmptyRow, _payPlaceFor, _payPlanText};'].join('\n'))((x) => String(x).trim());
