@@ -44,7 +44,9 @@ txt.split('\n').map(html).forEach((l) => {
   if (kid && block){ cur = bot[kid[1]] = {name: kid[1]}; if (block !== 'multi') cur[block] = num(kid[2]); }
 });
 const key = (n) => n.toLowerCase().replace(/[’ʼ`']/g, "'");
-const E = {}; ET.kids.forEach((k) => { E[key(k.name)] = k; });
+// v7.755: довгі ПІБ бот скорочує до «Прізвище І.» (понад 18 символів) — еталон зводимо так само
+const shortN = (n) => { n = String(n).trim().replace(/\s+/g, ' '); if (n.length <= 18) return n; const w = n.split(' '); return w.length >= 2 ? w[0] + ' ' + w[1].charAt(0).toUpperCase() + '.' : n.slice(0, 17) + '…'; };
+const E = {}; ET.kids.forEach((k) => { E[key(shortN(k.name))] = k; });
 const B = {}; Object.values(bot).forEach((k) => { B[key(k.name)] = k; });
 const diffs = [];
 new Set(Object.keys(E).concat(Object.keys(B))).forEach((k) => {

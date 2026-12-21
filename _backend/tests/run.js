@@ -219,11 +219,12 @@ if (src.indexOf('\nfunction _invCfoReportTexts(') >= 0){
 
 // v7.536: групи «Банк — <локація>» — ізоляція, боржники (Крошкін, Абраменко), вступний частинами, заявка понад бюджет
 if (src.indexOf('\nfunction _bankChatFor(') >= 0){
-  const Bv = ['_APOSTROPHES','INV_TG_MAX','BANK_DEBT_MIN','BANK_DEBT_DAYS','BANK_GROUPS_PROP'].concat(src.indexOf('\nvar BANK_INV_SUSPECT_X') >= 0 ? ['BANK_INV_SUSPECT_X','BANK_INV_DUP_DAYS'] : []).concat(src.indexOf('\nvar BANK_DEBT_LIST_MIN') >= 0 ? ['BANK_DEBT_LIST_MIN'] : []).concat(src.indexOf('\nvar BANK_SHARED') >= 0 ? ['BANK_SHARED','BANK_LOC_TITLE'] : []).map(varLine)
+  const Bv = ['_APOSTROPHES','INV_TG_MAX','BANK_DEBT_MIN','BANK_DEBT_DAYS','BANK_GROUPS_PROP'].concat(src.indexOf('\nvar BANK_NAME_MAX') >= 0 ? ['BANK_NAME_MAX'] : []).concat(src.indexOf('\nvar BANK_INV_SUSPECT_X') >= 0 ? ['BANK_INV_SUSPECT_X','BANK_INV_DUP_DAYS'] : []).concat(src.indexOf('\nvar BANK_DEBT_LIST_MIN') >= 0 ? ['BANK_DEBT_LIST_MIN'] : []).concat(src.indexOf('\nvar BANK_SHARED') >= 0 ? ['BANK_SHARED','BANK_LOC_TITLE'] : []).map(varLine)
     .concat([varBlock('BANK_INV_CAT_RULES')]).concat(src.indexOf('\nvar BANK_CAT_SHORT ') >= 0 ? [varBlock('BANK_CAT_SHORT')] : []);
   const Bf = ['_lat2cyr','_nameFold','_nameFoldTight','_journalNormName','_bankWords','_dopAnKid','_levSalary','_surnameSim','_htmlEsc','_invMoneyUa','_bankGroupsParse',...(src.indexOf('\nfunction _bankOwnersOk(') >= 0 ? ['_bankSharedSet','_bankOwnersOk','_bankOwners','_bankLocsOfChat','_bankTopicOwner','_bankLocTitle'] : []),'_bankChatFor','_bankLocOfChat','_bankMoney',
               '_bankNormCat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc','_bankOpexCalc','_bankInvOver','_bankOverNew','_bankChunks',
               ...(src.indexOf('\nfunction _bankInt(') >= 0 ? ['_bankInt','_bankPadR','_bankPadL','_bankCode','_bankKids','_bankShortCat','_bankDebtGroups','_bankCarried'].concat(src.indexOf('\nfunction _bankDebtParts(') >= 0 ? ['_bankDebtParts'] : []) : []),
+              ...(src.indexOf('\nfunction _bankShortName(') >= 0 ? ['_bankShortName'] : []),
               '_bankPaidTexts','_bankDebtorsTexts','_bankOpexTexts','_bankInvOverText','_bankOverTexts','_bankCommentTarget','_bankSuspectDebts','_bankHoldFilter',
               ...(src.indexOf('\nfunction _bankInvCheck(') >= 0 ? ['_bankPrepaidFilter','_bankDmy','_bankInvIso','_bankSupKey','_bankInvCheck','_bankCleanChild'] : [])].map(fn);
   const K = new Function(Bv.concat(Bf).join('\n') + '\nreturn {' + ['_bankChatFor','_bankLocOfChat','_bankInvCat','_bankDebtDayFor','_bankDebtorsCalc','_bankEntryCalc',
@@ -3535,6 +3536,42 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
   check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
     {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.75[4-9]/.test(sw)}, {click:true, key:true, cache:true});
+}
+
+// ── v7.755: «🔴 Боржники» — ПІБ до 18 символів; «🛡 Захист CFO» — черга, звіт 09:00 особисто CFO, кнопка «Записати суму експорту» ──
+if (src.indexOf('\nfunction _xProtRows(') >= 0){
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const N = new Function('_htmlEsc', [varLine('_APOSTROPHES'), varLine('BANK_NAME_MAX'), varLine('INV_TG_MAX'), varLine('BANK_DEBT_LIST_MIN'), ...['_bankShortName', '_bankInt', '_bankPadR', '_bankPadL', '_bankCode', '_bankKids', '_bankChunks', '_bankDebtParts', '_dopAnKid', '_nameFold', '_nameFoldTight', '_journalNormName', '_lat2cyr', '_bankDebtGroups', '_bankDebtorsTexts'].filter((n) => src.indexOf('\nfunction ' + n + '(') >= 0).map(fn),
+    'return {_bankShortName, _bankDebtorsTexts};'].join('\n'))(esc);
+  check('Боржники v7.755: довгі ПІБ', 'до 18 символів — як є; довше → «Прізвище І.»; одне слово — обрізано',
+    ['Вовкотруб Олена', 'Скрипка-Петренко Артем', 'Абраменко Тимофій', 'Островський Тимур Олегович', 'Дуже-Довге-Прізвище-Одне'].map((x) => N._bankShortName(x)),
+    ['Вовкотруб Олена', 'Скрипка-Петренко А.', 'Абраменко Тимофій', 'Островський Т.', 'Дуже-Довге-Прізви…']);
+  const t = N._bankDebtorsTexts('Осокорки', 'грудень', [{name:'Островський Тимур', navch:{debt:25500}, dop:{debt:4700}}, {name:'Скрипка-Петренко Артем', dop:{debt:350}}], [{name:'Скрипка-Петренко Артем', fee:19500, paid:0}], '21.12', 'листопад')[0];
+  const codes = (t.match(/<code>[^<]*<\/code>/g) || []).map((c) => c.slice(6, -7));
+  check('Боржники v7.755: вигляд Осокорки', 'колонка імені без повного «Скрипка-Петренко Артем»; суми вирівняні; рядки не ширші за 30 символів (було 33 — переносилось)',
+    {short:codes.some((c) => c.indexOf('2. Скрипка-Петренко А.') === 0), full:t.indexOf('Скрипка-Петренко Артем') >= 0, w:Math.max(...codes.map((c) => c.length)) <= 30, same:new Set(codes.map((c) => c.length)).size},
+    {short:true, full:false, w:true, same:1});
+  const X = new Function('_htmlEsc', '_bankInt', ['_xProtRows', '_xProtMerge', '_xProtPending', '_xProtNum', '_xProtWasText', '_xProtDigestMsgs'].map(fn).join('\n') + '\nreturn {_xProtRows, _xProtMerge, _xProtPending, _xProtDigestMsgs};')(esc, (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+  const id = (k) => 'id' + k.length + k.slice(-3);
+  const r1 = X._xProtRows('Salary, допи', 'Пуща', 'Пуща 2027', [{cell:'F12', name:'Англійська', was:5000, would:6000}, {cell:'F12', name:'Англійська', was:5000, would:6500}, {cell:'F13', name:'Шахи', was:'=CF!G3/2 (1200)', would:1500}],
+    {ssId:'SS', sheet:'Salary', jk:'salary', jy:2027, jm:1}, id, '21.12.2026 08:00');
+  const m1 = X._xProtMerge([], r1), p1 = X._xProtPending(m1.rows);
+  const sent = m1.rows.map((r) => { const q = r.slice(); q[15] = String(q[8]) + '→' + Number(q[9]); return q; });
+  const m2 = X._xProtMerge(sent, X._xProtRows('Salary, допи', 'Пуща', 'Пуща 2027', [{cell:'F12', name:'Англійська', was:5000, would:6500}, {cell:'F13', name:'Шахи', was:'=CF!G3/2 (1200)', would:1700}], {ssId:'SS', sheet:'Salary', jk:'salary', jy:2027, jm:1}, id, '22.12.2026 08:00'));
+  const pay = X._xProtRows('Payment, допи', 'Пуща', 'Payment 2027', [{cell:'K7', name:'Іваненко Іван', month:2, was:4000, would:4300, sum:300}], {ssId:'P', sheet:'Лист1', jk:'payment', jy:2027}, id, 'x')[0];
+  const dg = X._xProtDigestMsgs(p1, '21.12');
+  check('Захист CFO v7.755: черга й ранковий звіт', 'одна клітинка — лише остання сума; надіслане з тими ж сумами не повторюється, змінене — знову; Payment — місяць і сума журналу з пункту; кнопка на кожну клітинку',
+    {n:m1.rows.length, last:m1.rows[0][9], pend:p1.length, again:X._xProtPending(m2.rows).map((r) => r[6] + ':' + r[9]), unchanged:m2.changed,
+     pay:[pay[10], pay[11], pay[12], pay[13]], btn:dg[0].keyboard.map((k) => k[0].callback_data), txt:/зараз <b>1 200 \(формула =CF!G3\/2\)<\/b>, експорт дав би <b>1 500<\/b>/.test(dg[0].text) && dg[0].text.indexOf('Пуща') > 0,
+     done:X._xProtPending([Object.assign(m1.rows[0].slice(), {16:'записано 21.12 09:05'})]).length},
+    {n:2, last:6500, pend:2, again:['F13:1700'], unchanged:1, pay:['payment', 2027, 2, 300], btn:['xp|' + id('SS|Salary|F12'), 'xp|' + id('SS|Salary|F13')], txt:true, done:0});
+  const fx = fn('_xProtNotify'), fa = fn('_xProtApply'), fp = fn('_xProtPiggy'), cb = fn('_invOnCallback'), fd = fn('_xProtDigest');
+  check('Захист CFO v7.755: куди і коли', 'не одразу і не в групу лідів — у чергу; звіт — особистий чат CFO бота рахунків, раз на добу з 09:00 (на invoiceQueueTick); кнопка — лише з особистого чату CFO, клітинка не змінена після звіту, + журнал експорту; усі три експорти передають таблицю й аркуш',
+    {queue:/_xProtMerge\(/.test(fx) && !/_tgSend|_leadsChatId/.test(fx), to:/_invProp\('INVOICE_CFO_CHAT_ID'\)/.test(fd) && /_invSend\(to/.test(fd) && !/_tgSend/.test(fd),
+     daily:/< XPROT_HOUR/.test(fp) && /XPROT_DAY/.test(fp) && /_xProtPiggy\(\)/.test(fn('invoiceQueueTick')), hour:/var XPROT_HOUR = 9;/.test(src),
+     cfoOnly:/parts\[0\] === 'xp'[\s\S]{0,200}INVOICE_CFO_CHAT_ID/.test(cb), changed:/Клітинку вже змінено/.test(fa), journal:/_commitJournalUpdates\(/.test(fa), lock:/tryLock/.test(fa),
+     ctx:(src.match(/_xProtNotify\([^\n]*\{ssId:/g) || []).length},
+    {queue:true, to:true, daily:true, hour:true, cfoOnly:true, changed:true, journal:true, lock:true, ctx:3});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──

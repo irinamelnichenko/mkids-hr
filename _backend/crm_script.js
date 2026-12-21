@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.753
+// m.kids CRM — Google Apps Script v7.755
+// v7.755: «🛡 Експорт не перезаписав клітинки CFO» — не в групу лідів, а особисто CFO в бот рахунків, раз на добу о 09:00 зведенням
+//   (лише остання сума на клітинку, без повторів), кнопка «Записати суму експорту» (запис + журнал); «🔴 Боржники» — ПІБ до 18 символів, довше → «Прізвище І.».
 // v7.753: «💰 Фінанси» — кредити (20xx тіло, 2068/2607/2627 відсотки) і овердрафти (від'ємні поточні) окремо, підсумки по юрособах,
 //   власні кошти без кредитних; у «Банк_Залишки» — колонка «Поля банку» (сирі поля відповіді API: що банк не віддає — «—»).
 // v7.752: засновник (founder) — перегляд усього: залишки банку в «💰 Фінанси» (getBankBalances), стан автовнесень (getRcAutoStatus / getOpexAutoStatus),
@@ -5510,6 +5512,15 @@ function _bankDebtParts(x){
   if (x.entry) p.push(['вступний', x.entry.debt]);
   return p;
 }
+// v7.755 (CFO 21.12): ширина колонки імені як на Позняках — ПІБ до 18 символів; довше → «Прізвище І.» («Скрипка-Петренко А.»), щоб суми не переносились
+var BANK_NAME_MAX = 18;
+function _bankShortName(name, max){
+  var s = String(name || '').trim().replace(/\s+/g, ' '); max = max || BANK_NAME_MAX;
+  if (s.length <= max) return s;
+  var w = s.split(' ');
+  if (w.length >= 2) return w[0] + ' ' + w[1].charAt(0).toUpperCase() + '.';
+  return s.slice(0, max - 1) + '…';
+}
 function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth){
   var G = _bankDebtGroups(debtors, entries), all = G.multi.concat(G.navch, G.dop, G.entry);
   all.sort(function(a, b){ return b.total - a.total || String(a.name).localeCompare(String(b.name), 'uk'); });
@@ -5519,7 +5530,7 @@ function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth
   var tot = 0, lines = [''], rows = [], W = 0, A = 0;
   all.forEach(function(x, i){
     var p = _bankDebtParts(x).filter(function(q){ return Math.round(q[1]) >= 1; }); tot += x.total;
-    var top = (i + 1) + '. ' + String(x.name || '').trim(), ind = new Array(String(i + 1).length + 3).join(' ');
+    var top = (i + 1) + '. ' + _bankShortName(x.name, BANK_NAME_MAX), ind = new Array(String(i + 1).length + 3).join(' ');
     rows.push({top:top, amt:_bankInt(x.total), parts:p.map(function(q){ return {t:ind + q[0], amt:_bankInt(q[1])}; }), comment:x.comment});
   });
   rows.forEach(function(r){ W = Math.max(W, r.top.length); A = Math.max(A, r.amt.length); r.parts.forEach(function(q){ W = Math.max(W, q.t.length); A = Math.max(A, q.amt.length); }); });
@@ -7511,6 +7522,15 @@ function _invOnCallback(cq){
     P.setProperty(k, JSON.stringify({pressed:true, who:who, at:new Date().toISOString(), chat:chatId, mid:msg.message_id}));
     try { _invApi('editMessageText', {chat_id:chatId, message_id:msg.message_id, parse_mode:'HTML', text:'🧪 Перевірка кнопок: ✅ натискання дійшло' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '. Повідомлення буде прибрано.'}); } catch(_e){}
     ack('✅ Дійшло'); return {ok:true, kind:'ping', id:id};
+  }
+  if (parts[0] === 'xp'){   // v7.755: «Записати суму експорту» — лише особистий чат CFO
+    if (!chatId || chatId !== String(_invProp('INVOICE_CFO_CHAT_ID') || '')){ ack('Лише CFO'); return {ok:true, ignored:'xp-chat'}; }
+    var xr = _xProtApply(id, who);
+    if (!xr.ok){ ack(xr.error || 'Не записано'); if (xr.changed) _invSend(chatId, '⚠️ ' + _htmlEsc(xr.error), {reply_to_message_id:msg.message_id}); return {ok:true, kind:'xp', id:id, error:xr.error}; }
+    try { var kb0 = ((msg.reply_markup || {}).inline_keyboard || []).filter(function(row){ return !row.some(function(b){ return b.callback_data === data; }); });
+      _invApi('editMessageReplyMarkup', {chat_id:chatId, message_id:msg.message_id, reply_markup:{inline_keyboard:kb0}}); } catch(_e){}
+    _invSend(chatId, '✅ Записано: ' + _htmlEsc(xr.loc + ' · ' + xr.file) + ' · ' + _htmlEsc(xr.cell + ' ' + xr.name) + ' = <b>' + _bankInt(xr.now) + '</b> (було ' + _htmlEsc(xr.was) + ')', {reply_to_message_id:msg.message_id});
+    ack('✅ Записано'); return {ok:true, kind:'xp', id:id};
   }
   var inv = _invRowById(id); if (!inv){ ack('Заявку не знайдено'); return {ok:true, ignored:'cb-no-invoice'}; }
   var bankLoc = _bankLocOfChat(_bankGroups(), chatId), own = chatId === String(_invChatId() || '') || String(inv.chat) === chatId;
@@ -11842,7 +11862,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.753', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.755', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11881,6 +11901,7 @@ function doGet(e) {
     else if (action === 'bankGroupsStatus')   result = bankGroupsStatus(e.parameter || {});  // v7.556 групи «Банк»: локація, теми, право (CFO)
     else if (action === 'bankDebtDiag')       result = bankDebtDiag(e.parameter || {});      // v7.559 звідки борг: Payment, картка, розрахунок (CFO)
     else if (action === 'bankLinkAll')        result = bankLinkAll(e.parameter || {});       // v7.547 посилання на групи «Банк» усіх локацій (CFO)
+    else if (action === 'xProtDigestPreview') result = xProtDigestPreview(e.parameter || {});   // v7.755 ранковий звіт захисту CFO (прев'ю / send=1)
     else if (action === 'bankFeedbackPreview') result = bankFeedbackPreview(e.parameter || {}); // v7.547 зведення відгуків тестових груп (CFO)
     else if (action === 'getCfoClosed')       result = getCfoClosed();                       // v7.648
     else if (action === 'cfoCloseReport')     result = cfoCloseReport(e.parameter || {});    // v7.648
@@ -17524,6 +17545,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
+  var _t11 = Date.now(); try { _xProtPiggy(); } catch(_xp){ try { _tgErr('xprot:piggy', _xp); } catch(_x){} } _trigAcc('захист CFO — звіт 09:00 (на invoiceQueueTick)', _t11);   // v7.755
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
   _trigFlush();   // v7.697: лічильники — одним записом (до _quotaWatch, щоб він бачив цей тік)
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
@@ -32089,7 +32111,7 @@ function _exportAttendanceToPaymentsCore(params){
       }
     });
     Logger.log('[exportAttendanceToPayments] DONE: months=%s updated=%s totalAmount=%s notFound=%s', JSON.stringify(monthList), updated, totalAmount, JSON.stringify(notFound));
-    var protectNotify = protectedCells.length ? _xProtNotify('Payment, допи', loc, (function(){ try { return paySh.getParent().getName(); } catch(_n){ return reg.sheetName || ''; } })(), protectedCells, dryRun) : null;   // v7.745
+    var protectNotify = protectedCells.length ? _xProtNotify('Payment, допи', loc, (function(){ try { return paySh.getParent().getName(); } catch(_n){ return reg.sheetName || ''; } })(), protectedCells, dryRun, {ssId:(function(){ try { return paySh.getParent().getId(); } catch(_i){ return ''; } })(), sheet:(function(){ try { return paySh.getName(); } catch(_s){ return ''; } })(), jk:'payment', jy:year}) : null;   // v7.745; v7.755 черга + кнопка
 
     return {
       ok: true,
@@ -37124,28 +37146,124 @@ function _predJournalOwns(journal, subjectRaw, cur){
     return /^[0-9]*$/.test(rest) && Number(m[k] && m[k].sum) === c;
   });
 }
-function _xProtNotify(kind, loc, file, items, dryRun){
+// v7.755 (CFO 21.12): попередження не одразу, а в чергу (аркуш «Захист_CFO», ключ — таблиця|аркуш|клітинка, лише остання сума);
+//   о 09:00 — один зведений звіт особисто CFO в бот рахунків (INVOICE_CFO_CHAT_ID), не в групу лідів; клітинку, вже надіслану з тими ж
+//   сумами, не повторюємо. Біля кожної клітинки — кнопка «Записати суму експорту» (xp|ID): запис суми + журнал експорту.
+//   ctx: {ssId, sheet, jk ('payment'/'salary'/'predmetnyky'), jy, jm}; у пункті Payment — month (jm) і sum (сума журналу).
+var XPROT_SHEET = 'Захист_CFO';
+var XPROT_HEADER = ['ID', 'Вид', 'Локація', 'Файл', 'Таблиця', 'Аркуш', 'Клітинка', 'Назва', 'Зараз', 'Експорт дав би', 'Журнал: вид', 'Рік', 'Місяць', 'Сума журналу', 'Оновлено', 'Надіслано', 'Статус'];
+var XPROT_HOUR = 9;
+function _xProtId(key){ return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(key))).replace(/[^A-Za-z0-9]/g, '').slice(0, 12); }
+// Чиста (тест): пункти експорту → рядки черги (останнє значення на клітинку; суму журналу — з пункту або «дав би»)
+function _xProtRows(kind, loc, file, items, ctx, idFn, nowStr){
+  ctx = ctx || {}; var by = {};
+  (items || []).forEach(function(it){
+    var key = [ctx.ssId || file, ctx.sheet || '', it.cell].join('|');
+    by[key] = [idFn(key), kind, loc, file, String(ctx.ssId || ''), String(ctx.sheet || ''), String(it.cell), String(it.name || ''), String(it.was), Number(it.would) || 0,
+      String(ctx.jk || ''), Number(ctx.jy) || '', Number(it.month || ctx.jm) || '', Number(it.sum != null ? it.sum : it.would) || 0, nowStr, '', ''];
+  });
+  return Object.keys(by).map(function(k){ return by[k]; });
+}
+// Чиста (тест): злиття з наявними рядками. Ті самі суми — без змін (не повторюємо); інші — нові значення, статус і «Надіслано» скинуто.
+function _xProtMerge(old, fresh){
+  var idx = {}, out = (old || []).map(function(r){ return r.slice(); }), changed = 0;
+  out.forEach(function(r, i){ idx[r[0]] = i; });
+  (fresh || []).forEach(function(n){
+    var i = idx[n[0]];
+    if (i == null){ idx[n[0]] = out.length; out.push(n); changed++; return; }
+    var o = out[i];
+    if (String(o[8]) === String(n[8]) && Number(o[9]) === Number(n[9])) return;
+    out[i] = n; changed++;
+  });
+  return {rows:out, changed:changed};
+}
+// Чиста (тест): що піти в ранковий звіт — не записані й не надіслані з цими сумами
+function _xProtPending(rows){ return (rows || []).filter(function(r){ return !/^записано/.test(String(r[16])) && String(r[15]) !== String(r[8]) + '→' + Number(r[9]); }); }
+function _xProtNum(v){ return _bankInt(v); }
+function _xProtWasText(was){ var m = String(was).match(/^(=.*) \((-?[\d.]+)\)$/); return m ? _xProtNum(m[2]) + ' (формула ' + m[1] + ')' : _xProtNum(was); }
+// Чиста (тест): тексти + кнопки ранкового звіту; до 15 клітинок на повідомлення
+function _xProtDigestMsgs(rows, dayLabel){
+  var out = [], per = 15;
+  for (var i = 0; i < rows.length; i += per){
+    var part = rows.slice(i, i + per), L = ['🛡 <b>Експорт не перезаписав клітинки CFO</b>' + (dayLabel ? ' · ' + _htmlEsc(dayLabel) : '') + (rows.length > per ? ' (' + (i / per + 1) + '/' + Math.ceil(rows.length / per) + ')' : '')], kb = [], grp = '';
+    part.forEach(function(r){
+      var g = r[2] + ' · ' + r[3] + ' · ' + r[1];
+      if (g !== grp){ L.push('\n<b>' + _htmlEsc(r[2]) + '</b> · ' + _htmlEsc(r[3]) + ' · ' + _htmlEsc(r[1])); grp = g; }
+      L.push('• ' + _htmlEsc(r[6]) + ' ' + _htmlEsc(r[7]) + ': зараз <b>' + _htmlEsc(_xProtWasText(r[8])) + '</b>, експорт дав би <b>' + _xProtNum(r[9]) + '</b>');
+      var bt = '✍️ Записати суму експорту · ' + r[6] + ' ' + r[7];
+      kb.push([{text:bt.length > 60 ? bt.slice(0, 59) + '…' : bt, callback_data:'xp|' + r[0]}]);
+    });
+    L.push('\nКлітинки не змінено. Кнопка — записати суму експорту замість вашого значення.');
+    out.push({text:L.join('\n'), keyboard:kb});
+  }
+  return out;
+}
+function _xProtSheet(create){ return _opexEnsureCfgSheet(XPROT_SHEET, XPROT_HEADER, create); }
+function _xProtRead(sh){ return (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, XPROT_HEADER.length).getValues() : []; }
+function _xProtWrite(sh, rows){
+  var lr = sh.getLastRow(); if (lr > 1) sh.getRange(2, 1, lr - 1, XPROT_HEADER.length).clearContent();
+  if (rows.length){ sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setNumberFormat('@'); sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setValues(rows.map(function(r){ return r.map(function(x){ return String(x); }); })); }
+}
+function _xProtNotify(kind, loc, file, items, dryRun, ctx){
   if (dryRun || !items || !items.length) return {sent:false, why:dryRun ? 'dryRun' : 'порожньо'};
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) return {sent:false, why:'зайнято'};
   try {
-    var props = PropertiesService.getScriptProperties(), raw = props.getProperty('XPROT_SENT') || '{}', seen = {};
-    try { seen = JSON.parse(raw) || {}; } catch(_p){ seen = {}; }
-    var now = Date.now(), keep = {}; Object.keys(seen).forEach(function(k){ if (now - Number(seen[k]) < 30 * 86400000) keep[k] = seen[k]; });
-    var fresh = items.filter(function(it){
-      var sig = [kind, loc, file, it.cell, it.was, it.would].join('|');
-      if (keep[sig]) return false; keep[sig] = now; return true;
-    });
-    props.setProperty('XPROT_SENT', JSON.stringify(keep));
-    if (!fresh.length) return {sent:false, why:'вже надсилалось'};
-    var L = ['🛡 <b>Експорт не перезаписав клітинки CFO</b> · ' + _htmlEsc(loc) + ' · ' + _htmlEsc(file) + ' · ' + _htmlEsc(kind)];
-    fresh.slice(0, 25).forEach(function(it){
-      L.push('• ' + _htmlEsc(it.cell) + ' ' + _htmlEsc(it.name) + ': зараз <b>' + _htmlEsc(String(it.was)) + '</b>, експорт дав би <b>' + _htmlEsc(String(it.would)) + '</b>');
-    });
-    if (fresh.length > 25) L.push('… ще ' + (fresh.length - 25));
-    L.push('Клітинку не змінено. Якщо факт правильний — внесіть вручну або очистіть клітинку.');
-    var uid = ''; try { var st = _tgStarDirector(); if (st && st.user_id) uid = String(st.user_id); } catch(_s){}
-    var r = _tgSend(uid || _leadsChatId(), L.join('\n'), {});
-    return {sent:!!(r && r.ok), to:uid ? 'owner' : 'leads', n:fresh.length};
+    var sh = _xProtSheet(true), now = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm');
+    var m = _xProtMerge(_xProtRead(sh), _xProtRows(kind, loc, file, items, ctx, _xProtId, now));
+    if (m.changed){ _xProtWrite(sh, m.rows); PropertiesService.getScriptProperties().setProperty('XPROT_PENDING', '1'); }
+    return {sent:false, queued:m.changed, digest:XPROT_HOUR + ':00, особисто CFO в бот рахунків'};
   } catch(e){ Logger.log('[_xProtNotify] %s', e && e.message); return {sent:false, why:String(e && e.message || e)}; }
+  finally { try { lock.releaseLock(); } catch(_l){} }
+}
+// Ранковий звіт: раз на добу (з 09:00), на invoiceQueueTick. opts.force — зараз (тест CFO), opts.dryRun — без надсилання.
+function _xProtDigest(opts){
+  opts = opts || {};
+  var sh = _xProtSheet(false), rows = _xProtRead(sh), pend = _xProtPending(rows);
+  var msgs = _xProtDigestMsgs(pend, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM'));
+  if (opts.dryRun || !pend.length) return {ok:true, items:pend.length, messages:msgs.length, texts:msgs.map(function(x){ return x.text; })};
+  var to = _invProp('INVOICE_CFO_CHAT_ID'); if (!to) return {ok:false, error:'немає INVOICE_CFO_CHAT_ID (особистий чат CFO в боті рахунків)'};
+  var ok = msgs.every(function(x){ var r = _invSend(to, x.text, {reply_markup:{inline_keyboard:x.keyboard}}); return r && r.ok; });
+  if (ok){ var sent = {}; pend.forEach(function(r){ sent[r[0]] = String(r[8]) + '→' + Number(r[9]); });
+    rows.forEach(function(r){ if (sent[r[0]]) r[15] = sent[r[0]]; }); _xProtWrite(sh, rows); PropertiesService.getScriptProperties().deleteProperty('XPROT_PENDING'); }
+  return {ok:ok, items:pend.length, messages:msgs.length};
+}
+function _xProtPiggy(){
+  var P = PropertiesService.getScriptProperties(), d = new Date(), day = Utilities.formatDate(d, 'Europe/Kiev', 'yyyy-MM-dd');
+  if (Number(Utilities.formatDate(d, 'Europe/Kiev', 'H')) < XPROT_HOUR || P.getProperty('XPROT_DAY') === day) return;
+  P.setProperty('XPROT_DAY', day);   // раз на добу, навіть якщо нічого немає (пізніші — завтра о 09:00)
+  if (!P.getProperty('XPROT_PENDING')) return;
+  var r = _xProtDigest({}); if (r && !r.ok) try { _tgErr('xprot:digest', new Error(r.error || 'не надіслано')); } catch(_x){}
+}
+// Кнопка «Записати суму експорту»: лише особистий чат CFO; клітинка мала змінитись не після звіту.
+function _xProtApply(id, who){
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'Система зайнята — спробуйте ще раз'};
+  try {
+    var sh = _xProtSheet(false), rows = _xProtRead(sh), i = -1;
+    rows.forEach(function(r, k){ if (String(r[0]) === String(id)) i = k; });
+    if (i < 0) return {ok:false, error:'Клітинку не знайдено в черзі'};
+    var r = rows[i];
+    if (/^записано/.test(String(r[16]))) return {ok:false, already:true, error:'Вже записано'};
+    var ss = SpreadsheetApp.openById(String(r[4])), ws = ss.getSheetByName(String(r[5]));
+    if (!ws) return {ok:false, error:'Аркуш «' + r[5] + '» не знайдено'};
+    var rg = ws.getRange(String(r[6])), was = String(r[8]), fm = was.match(/^(=.*) \((-?[\d.]+)\)$/), f = String(rg.getFormula() || ''), v = Number(rg.getValue()) || 0;
+    var same = fm ? f.replace(/\s+/g, '') === fm[1].replace(/\s+/g, '') : (!f && Math.abs(v - (Number(was) || 0)) < 0.005);
+    if (!same) return {ok:false, changed:true, error:'Клітинку вже змінено (зараз ' + (f || _xProtNum(v)) + ') — не записано'};
+    var val = Number(r[9]) || 0;
+    rg.setValue(val);
+    if (r[10] && r[11] && r[12]){   // журнал експорту: сума тепер «від експорту» — наступний експорт її не вважатиме ручною
+      var j = _readJournalForTarget(String(r[2]), String(r[10]), Number(r[11]), Number(r[12]));
+      _commitJournalUpdates(j, [{nk:_journalNormName(String(r[7])), loc:String(r[2]), kind:String(r[10]), name:String(r[7]), year:Number(r[11]), month:Number(r[12]), newSum:Number(r[13]) || 0}]);
+    }
+    r[16] = 'записано ' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM HH:mm') + (who ? ' · ' + who : '');
+    _xProtWrite(sh, rows);
+    try { _cacheBump('anyw'); } catch(_c){}
+    return {ok:true, loc:r[2], file:r[3], cell:r[6], name:r[7], was:_xProtWasText(was), now:val};
+  } finally { try { lock.releaseLock(); } catch(_l){} }
+}
+// GET ?action=xProtDigestPreview&actorId= — що піде о 09:00 (CFO); &send=1 — надіслати зараз
+function xProtDigestPreview(p){
+  if (!_bankCfo((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  return _xProtDigest({dryRun:String((p || {}).send || '') !== '1'});
 }
 // Колонка Budget місяця m (1..12) у Salary: 3 колонки на місяць, Budget = 3-тя.
 function _salaryBudgetCol(m){ return (m - 1) * 3 + 3; }
@@ -37527,7 +37645,7 @@ function _exportToSalaryExtrasCore(params){
           formulaRowsSkipped++;
           if (factF !== lastF && _xProtOn(nextM.year)){   // v7.745: формула CFO у файлі 2027+ — попередження
             var _xc = _colLetter(budgetCol - 1) + rowFound;
-            xProtected.push({cell:_xc, name:(infoF ? infoF.name : a.name), was:fF + ' (' + budgetColValues[rowIdx0][0] + ')', would:factF, lastWritten:lastF});
+            xProtected.push({cell:_xc, name:a.name, was:fF + ' (' + budgetColValues[rowIdx0][0] + ')', would:factF, lastWritten:lastF});
             details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound, cell:_xc, formula: fF, status: 'protected'});
           } else
           if (factF !== lastF) details.push({activity: (infoF ? infoF.name : a.name), fact: factF, lastWritten: lastF, row: rowFound, formula: fF, status: 'formula-skipped'});
@@ -37660,7 +37778,7 @@ function _exportToSalaryExtrasCore(params){
 
     Logger.log('[exportToSalaryExtras] DONE%s: updated=%s, totalFact=%s, notFound=%s', (dryRun ? ' DRY-RUN' : ''), updated, totalFact, JSON.stringify(notFound));
     if (!dryRun && cellsWritten) _salaryBump(loc);   // v7.293; v7.331 лише ця локація
-    var xProtNotify = xProtected.length ? _xProtNotify('Salary, допи', loc, locSS.getName(), xProtected, dryRun) : null;   // v7.745
+    var xProtNotify = xProtected.length ? _xProtNotify('Salary, допи', loc, locSS.getName(), xProtected, dryRun, {ssId:locSS.getId(), sheet:sheet.getName(), jk:'salary', jy:nextM.year, jm:nextM.month}) : null;   // v7.745
 
     return {
       ok: true,
@@ -49918,7 +50036,7 @@ function exportPredmetnykyToSalary(params){
       formulaRowsSkipped: formulaRowsSkipped,
       planReplaced: planReplaced,                                  // v7.678
       protectedCells: pProtected,                                  // v7.745
-      protectNotify: (pProtected.length ? _xProtNotify('Salary, предметники', loc, locSS.getName(), pProtected, dryRun) : null),
+      protectNotify: (pProtected.length ? _xProtNotify('Salary, предметники', loc, locSS.getName(), pProtected, dryRun, {ssId:locSS.getId(), sheet:sheet.getName(), jk:'predmetnyky', jy:nextM.year, jm:nextM.month}) : null),
       rowsAdded: stats.p7,
       renamed: renamed,                                            // v7.305 (2)
       planMonth: planM ? MONTHS_CAL_UA[planM.month - 1] : null,   // v7.305 (3)
