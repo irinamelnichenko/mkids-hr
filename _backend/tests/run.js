@@ -3566,12 +3566,31 @@ if (src.indexOf('\nfunction _xProtRows(') >= 0){
      done:X._xProtPending([Object.assign(m1.rows[0].slice(), {16:'записано 21.12 09:05'})]).length},
     {n:2, last:6500, pend:2, again:['F13:1700'], unchanged:1, pay:['payment', 2027, 2, 300], btn:['xp|' + id('SS|Salary|F12'), 'xp|' + id('SS|Salary|F13')], txt:true, done:0});
   const fx = fn('_xProtNotify'), fa = fn('_xProtApply'), fp = fn('_xProtPiggy'), cb = fn('_invOnCallback'), fd = fn('_xProtDigest');
-  check('Захист CFO v7.755: куди і коли', 'не одразу і не в групу лідів — у чергу; звіт — особистий чат CFO бота рахунків, раз на добу з 09:00 (на invoiceQueueTick); кнопка — лише з особистого чату CFO, клітинка не змінена після звіту, + журнал експорту; усі три експорти передають таблицю й аркуш',
+  check('Захист CFO v7.755: куди і коли', 'не одразу і не в групу лідів — у чергу; звіт — особистий чат CFO бота рахунків, раз на добу з 09:00 (на invoiceQueueTick); кнопка — лише з особистого чату CFO, клітинка не змінена після звіту, + журнал експорту; усі експорти (3 + харчування в скані) передають таблицю й аркуш',
     {queue:/_xProtMerge\(/.test(fx) && !/_tgSend|_leadsChatId/.test(fx), to:/_invProp\('INVOICE_CFO_CHAT_ID'\)/.test(fd) && /_invSend\(to/.test(fd) && !/_tgSend/.test(fd),
      daily:/< XPROT_HOUR/.test(fp) && /XPROT_DAY/.test(fp) && /_xProtPiggy\(\)/.test(fn('invoiceQueueTick')), hour:/var XPROT_HOUR = 9;/.test(src),
      cfoOnly:/parts\[0\] === 'xp'[\s\S]{0,200}INVOICE_CFO_CHAT_ID/.test(cb), changed:/Клітинку вже змінено/.test(fa), journal:/_commitJournalUpdates\(/.test(fa), lock:/tryLock/.test(fa),
      ctx:(src.match(/_xProtNotify\([^\n]*\{ssId:/g) || []).length},
-    {queue:true, to:true, daily:true, hour:true, cfoOnly:true, changed:true, journal:true, lock:true, ctx:3});
+    {queue:true, to:true, daily:true, hour:true, cfoOnly:true, changed:true, journal:true, lock:true, ctx:4});
+}
+
+// ── v7.756: скан CFO (dry-run усіх експортів) і перенесення старої черги ──
+if (src.indexOf('\nfunction xProtScan(') >= 0){
+  const U = {formatDate:(d) => (d.getTime() ? '01.12.2026 10:00' : '')};
+  const S = new Function('Utilities', ['_xProtOldRow', '_xProtScanItems', '_xProtPending'].map(fn).join('\n') + '\nreturn {_xProtOldRow, _xProtScanItems, _xProtPending};')(U);
+  const old = S._xProtOldRow('Salary, допи|Пуща|Пуща 2027|F12|5000|6000', 1764576000000, (k) => 'ID:' + k.length);
+  const it = S._xProtScanItems([{kind:'Payment, харчування', loc:'Осокорки', file:'Payment 2026', ctx:{sheet:'Лист1'}, items:[{cell:'AB7', name:'Іваненко', was:'=1500+300 (1800)', would:2100}, {cell:'AB8', name:'Петренко', was:900, would:600}]}]);
+  check('Скан CFO v7.756: стара черга й рядки таблиці', 'підпис старої черги → рядок без таблиці (кнопки немає, у звіт не йде); скан — різниця «дав би − зараз» (і для формули)',
+    {old:[old[1], old[2], old[3], old[6], old[8], old[9], old[4]], pend:S._xProtPending([Object.assign(old.slice(), {16:'стара черга: зараз не розходиться'})]).length,
+     it:it.map((x) => [x.cell, x.sheet, x.would, x.diff])},
+    {old:['Salary, допи', 'Пуща', 'Пуща 2027', 'F12', '5000', 6000, ''], pend:0, it:[['AB7', 'Лист1', 2100, 300], ['AB8', 'Лист1', 600, -300]]});
+  const sc = fn('xProtScan'), mx = fn('exportMealToPayments'), nt = fn('_xProtNotify');
+  check('Скан CFO v7.756: нічого не пише у файли', 'усі виклики dryRun:true; режим скану скидається в finally; харчування збирає пункти лише в скані; збір — раніше за перевірку dryRun; ціль закрита — пропуск; боржники — діти без повторів',
+    {dry:/var p = \{loc:loc, month:m, year:y, dryRun:true\}/.test(sc) && !/dryRun:false/.test(sc), fin:/finally \{ _XPROT_SCAN = null; \}/.test(sc),
+     kinds:['exportAttendanceToPayments', 'exportToSalaryExtras', 'exportMealToPayments', 'exportPredmetnykyToSalary'].every((f) => sc.indexOf(f) > 0),
+     meal:/typeof _XPROT_SCAN !== 'undefined' && _XPROT_SCAN && newValue !== currentValue/.test(mx), first:nt.indexOf('_XPROT_SCAN.push') < nt.indexOf('if (dryRun ||'),
+     closed:/_isMonthClosed\(t\.year, t\.month\)/.test(sc), uniq:/a\.indexOf\(n\) === i/.test(fn('bankDebtCheckSend')), cfo:/_bankCfo\(body\.actorId\)/.test(sc) && /_bankCfo/.test(fn('xProtMigrateOld'))},
+    {dry:true, fin:true, kinds:true, meal:true, first:true, closed:true, uniq:true, cfo:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──

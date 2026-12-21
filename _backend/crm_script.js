@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.755
+// m.kids CRM — Google Apps Script v7.756
+// v7.756: скан CFO (xProtScan) — dry-run допів → Payment / Salary, предметників і харчування для 2026 і _27, клітинки CFO ≠ експорт → «Захист_CFO»;
+//   xProtMigrateOld — стара черга попереджень → «Захист_CFO»; bankDebtCheckSend — діти без повторів (дитина з двома позиціями — один раз).
 // v7.755: «🛡 Експорт не перезаписав клітинки CFO» — не в групу лідів, а особисто CFO в бот рахунків, раз на добу о 09:00 зведенням
 //   (лише остання сума на клітинку, без повторів), кнопка «Записати суму експорту» (запис + журнал); «🔴 Боржники» — ПІБ до 18 символів, довше → «Прізвище І.».
 // v7.753: «💰 Фінанси» — кредити (20xx тіло, 2068/2607/2627 відсотки) і овердрафти (від'ємні поточні) окремо, підсумки по юрособах,
@@ -6271,7 +6273,7 @@ function bankDebtCheckSend(body){
   if (r.error) return {ok:false, error:r.error};
   var texts = (r.texts && r.texts.debt) || []; if (!texts.length) return {ok:false, error:'список порожній'};
   var head = String(body.header || 'Перевірте, будь ласка, список. Якщо щось не так — відповідайте на це повідомлення: «Прізвище: що не так».');
-  var kids = (r.debtNames || []), sent = [];
+  var kids = (r.debtNames || []).filter(function(n, i, a){ return a.indexOf(n) === i; }), sent = [];   // v7.756: дитина з двома позиціями — один раз
   texts.forEach(function(t, i){
     t = t.replace(/\n\n<i>Коментар до боргу — відповіддю[^<]*<\/i>$/, '');
     var x = _bankSend(loc, (i === 0 ? _htmlEsc(head) + '\n\n' : '') + t, 'debtCheck', kids);
@@ -11862,7 +11864,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.755', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.756', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12172,6 +12174,8 @@ function doPost(e) {
     else if (body.action === 'bankEntryAdjust')           result = bankEntryAdjust(body);       // v7.560 поправка сплаченого вступного (CFO)
     else if (body.action === 'bankHrGroupsSend')            result = bankHrGroupsSend(body || {});    // v7.694 група вихователя в HR
     else if (body.action === 'bankHrCardsSend')           result = bankHrCardsSend(body);       // v7.692 що виправити в HR-картках — у тему Salary групи «Банк» (CFO; dryRun)
+    else if (body.action === 'xProtScan')                 result = xProtScan(body);             // v7.756 скан CFO: dry-run експортів → «Захист_CFO»
+    else if (body.action === 'xProtMigrateOld')           result = xProtMigrateOld(body);       // v7.756 стара черга попереджень → «Захист_CFO»
     else if (body.action === 'bankDebtCheckSend')         result = bankDebtCheckSend(body);     // v7.561 список боржників «перевірте» у тему Боржники, відповіді — у зведення (CFO)
     else if (body.action === 'bankGroupsGo')              result = bankGroupsGo(body);          // v7.537 увімкнути групу «Банк» (CFO)
     else if (body.action === 'bankFeedbackSetup')         result = bankFeedbackSetup(body);     // v7.547 тригер 18:00 — відгуки тестових груп (CFO)
@@ -32368,7 +32372,7 @@ function exportMealToPayments(params){
     monthList = monthList.filter(function(m){ return !_tgtLocked(m); });
 
     // 4. Пер-місячний запис у Бюджет-харчування через журнал (base + newSum)
-    var updated=0, totalAmount=0, cellsWritten=0, formulaConverted=0, details=[], perMonth=[];
+    var updated=0, totalAmount=0, cellsWritten=0, formulaConverted=0, details=[], perMonth=[], mealProt=[];
     monthList.forEach(function(m){
       var budHarchCol1 = 1 + (m-1)*_cpm + _LO.budHarch + 1;   // ← ЦІЛЬ: Бюджет-харчування (+5)
       var col0 = budHarchCol1 - 1;
@@ -32383,6 +32387,8 @@ function exportMealToPayments(params){
         var baseValue = currentValue - lastWritten;
         var st = sumByNormTarget[nk]; var newSum = (st && st.m[m]) ? st.m[m] : 0;
         var newValue = baseValue + newSum;
+        if (typeof _XPROT_SCAN !== 'undefined' && _XPROT_SCAN && newValue !== currentValue && _xProtForeign(currentValue, lastWritten, wasFormula))   // v7.756: скан CFO — лише збір, без зміни поведінки експорту
+          mealProt.push({cell:_colLetter(budHarchCol1 - 1) + (rowIdx0 + 1), name:paymentName, month:m, was:(wasFormula ? formulas[rowIdx0][col0] + ' (' + currentValue + ')' : currentValue), would:newValue, sum:newSum});
         if (newValue !== currentValue){ if (!dryRun) paySh.getRange(rowIdx0+1, budHarchCol1).setValue(newValue);
           cellsWritten++; if (wasFormula) formulaConverted++; }
         if (newSum !== lastWritten) journalOps.push({nk:nk, loc:loc, kind:'meal', name:paymentName, year:year, month:m, newSum:newSum});
@@ -32400,6 +32406,7 @@ function exportMealToPayments(params){
     Object.keys(sumByNormTarget).forEach(function(nk){ if (!paymentByNorm.hasOwnProperty(nk))
       Object.keys(sumByNormTarget[nk].names).forEach(function(nm){ if (notFound.indexOf(nm)<0) notFound.push(nm); }); });
 
+    if (mealProt.length) _xProtNotify('Payment, харчування', loc, paymentSS.getName(), mealProt, dryRun, {ssId:paymentSS.getId(), sheet:paySh.getName(), jk:'meal', jy:year});   // v7.756 лише скан
     var _res = {ok:true, target:'Бюджет-харчування', loc:loc, year:year, file:paymentSS.getName(), dryRun:dryRun,
       months:monthList, skippedClosed:skippedClosed, updated:updated, totalAmount:totalAmount,
       cellsWritten:cellsWritten, formulaCellsConverted:formulaConverted, notFound:notFound,
@@ -37129,7 +37136,9 @@ function _salaryFormulaAppend(formula, delta, hasJournal){
 //   клітинку, де вже є число чи формула не від експорту (значення ≠ журнал), якщо нове значення інше: лише попередження
 //   в діагностиці (protected[]) і в Telegram власниці (рядок «*» ТГ_Директори; без user_id — група лідів).
 //   Формула плану CFO (=290*12*OPEX!C37) і далі замінюється фактом (v7.678) — це окреме погоджене правило.
-function _xProtOn(targetYear){ return Number(targetYear) > PAY_BASE_YEAR; }
+// v7.756: _XPROT_SCAN — скан CFO (xProtScan, лише dryRun): захист «вмикається» і для 2026, пункти збираються сюди, нічого не пишеться
+var _XPROT_SCAN = null;
+function _xProtOn(targetYear){ return Number(targetYear) > PAY_BASE_YEAR || (typeof _XPROT_SCAN !== 'undefined' && !!_XPROT_SCAN); }
 // foreign: клітинка має вміст не від експорту. cur — число клітинки, last — сума з журналу, isFormula — є формула.
 function _xProtForeign(cur, last, isFormula){
   if (isFormula) return true;
@@ -37178,7 +37187,7 @@ function _xProtMerge(old, fresh){
   return {rows:out, changed:changed};
 }
 // Чиста (тест): що піти в ранковий звіт — не записані й не надіслані з цими сумами
-function _xProtPending(rows){ return (rows || []).filter(function(r){ return !/^записано/.test(String(r[16])) && String(r[15]) !== String(r[8]) + '→' + Number(r[9]); }); }
+function _xProtPending(rows){ return (rows || []).filter(function(r){ return !/^(записано|стара черга)/.test(String(r[16])) && String(r[15]) !== String(r[8]) + '→' + Number(r[9]); }); }
 function _xProtNum(v){ return _bankInt(v); }
 function _xProtWasText(was){ var m = String(was).match(/^(=.*) \((-?[\d.]+)\)$/); return m ? _xProtNum(m[2]) + ' (формула ' + m[1] + ')' : _xProtNum(was); }
 // Чиста (тест): тексти + кнопки ранкового звіту; до 15 клітинок на повідомлення
@@ -37205,6 +37214,7 @@ function _xProtWrite(sh, rows){
   if (rows.length){ sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setNumberFormat('@'); sh.getRange(2, 1, rows.length, XPROT_HEADER.length).setValues(rows.map(function(r){ return r.map(function(x){ return String(x); }); })); }
 }
 function _xProtNotify(kind, loc, file, items, dryRun, ctx){
+  if (typeof _XPROT_SCAN !== 'undefined' && _XPROT_SCAN && items && items.length){ _XPROT_SCAN.push({kind:kind, loc:loc, file:file, items:items, ctx:ctx || {}}); return {sent:false, scan:items.length}; }   // v7.756
   if (dryRun || !items || !items.length) return {sent:false, why:dryRun ? 'dryRun' : 'порожньо'};
   var lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) return {sent:false, why:'зайнято'};
   try {
@@ -37258,6 +37268,69 @@ function _xProtApply(id, who){
     _xProtWrite(sh, rows);
     try { _cacheBump('anyw'); } catch(_c){}
     return {ok:true, loc:r[2], file:r[3], cell:r[6], name:r[7], was:_xProtWasText(was), now:val};
+  } finally { try { lock.releaseLock(); } catch(_l){} }
+}
+// ═══ v7.756: скан CFO — dry-run усіх експортів (допи → Payment / Salary, предметники, харчування) по локації й місяцю відміток ═══
+//   Файли 2026 і наступного року (грудневі відмітки → січень _27). Нічого не пише у файли; queue:true — у чергу «Захист_CFO» (CONFIG).
+//   Місяць, чия ціль закрита (_isMonthClosed), — пропуск.
+function _xProtScanItems(found){
+  var out = [];
+  (found || []).forEach(function(f){ (f.items || []).forEach(function(it){
+    var w = Number(it.would) || 0, fm = String(it.was).match(/^(=.*) \((-?[\d.]+)\)$/), c = fm ? Number(fm[2]) : (Number(it.was) || 0);
+    out.push({kind:f.kind, loc:f.loc, file:f.file, sheet:f.ctx.sheet || '', cell:it.cell, name:it.name, was:it.was, would:w, diff:Math.round((w - c) * 100) / 100});
+  }); });
+  return out;
+}
+function xProtScan(body){
+  body = body || {};
+  if (!_bankCfo(body.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var loc = String(body.loc || '').trim(), y = Number(body.year) || PAY_BASE_YEAR, m = Number(body.month) || 0;
+  if (!loc || !(m >= 1 && m <= 12)) return {ok:false, error:'loc і month обовʼязкові'};
+  var t = _nextMonth(m, y); if (_isMonthClosed(t.year, t.month)) return {ok:true, loc:loc, month:m, skipped:'ціль ' + t.month + '.' + t.year + ' закрита', items:[]};
+  var sub = !!_subLocOf(loc), runs = {}, found = [];
+  var call = function(k, fn, p){ var t0 = Date.now(); try { var r = fn(p); runs[k] = {ok:!!(r && r.ok), error:r && !r.ok ? String(r.error || r.code || '') : '', queued:!!(r && r.queued), ms:Date.now() - t0}; } catch(e){ runs[k] = {ok:false, error:String(e && e.message || e)}; } };
+  _XPROT_SCAN = found;
+  try {
+    var p = {loc:loc, month:m, year:y, dryRun:true};
+    if (!sub){ call('dop', exportAttendanceToPayments, p); call('sal', exportToSalaryExtras, p); call('meal', exportMealToPayments, p); }
+    call('pred', exportPredmetnykyToSalary, p);
+  } finally { _XPROT_SCAN = null; }
+  var res = {ok:true, loc:loc, month:m, year:y, runs:runs, items:_xProtScanItems(found)};
+  if (body.queue === true && found.length){
+    var lock = LockService.getScriptLock(); if (lock.tryLock(15000)){ try {
+      var sh = _xProtSheet(true), now = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), rows = _xProtRead(sh), add = [];
+      found.forEach(function(f){ add = add.concat(_xProtRows(f.kind, f.loc, f.file, f.items, f.ctx, _xProtId, now)); });
+      var mg = _xProtMerge(rows, add); if (mg.changed){ _xProtWrite(sh, mg.rows); PropertiesService.getScriptProperties().setProperty('XPROT_PENDING', '1'); }
+      res.queued = mg.changed;
+    } finally { try { lock.releaseLock(); } catch(_l){} } } else res.queued = 'зайнято';
+  }
+  return res;
+}
+// Чиста (тест): підпис старої черги «вид|локація|файл|клітинка|зараз|дав би» → рядок «Захист_CFO» (без таблиці — кнопки немає)
+function _xProtOldRow(sig, ts, idFn){
+  var p = String(sig).split('|'); if (p.length < 6) return null;
+  var would = p.pop(), was = p.pop(), cell = p.pop(), file = p.pop(), loc = p.pop(), kind = p.join('|');
+  return [idFn('old|' + sig), kind, loc, file, '', '', cell, '', was, Number(would) || 0, '', '', '', '', Utilities.formatDate(new Date(Number(ts) || 0), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), '', ''];
+}
+// POST {action:'xProtMigrateOld', actorId} — стара черга (властивість XPROT_SENT) → «Захист_CFO». Клітинка, що є в актуальному скані
+//   (та сама локація, файл, клітинка) — лишається актуальна з кнопкою; решта — «стара черга: …» (у звіт не йде). Властивість лишається як була.
+function xProtMigrateOld(body){
+  if (!_bankCfo((body || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var P = PropertiesService.getScriptProperties(), old = {}; try { old = JSON.parse(P.getProperty('XPROT_SENT') || '{}') || {}; } catch(_p){}
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(15000)) return {ok:false, error:'зайнято'};
+  try {
+    var sh = _xProtSheet(true), rows = _xProtRead(sh), have = {}, out = [], add = [];
+    rows.forEach(function(r){ have[[r[2], r[3], r[6]].join('|')] = r; });
+    Object.keys(old).forEach(function(sig){
+      var r = _xProtOldRow(sig, old[sig], _xProtId); if (!r) return;
+      var cur = have[[r[2], r[3], r[6]].join('|')];
+      out.push({kind:r[1], loc:r[2], file:r[3], cell:r[6], was:r[8], would:r[9], at:r[14], now:cur ? {was:cur[8], would:cur[9], id:cur[0]} : null});
+      if (cur) return;
+      if (rows.some(function(x){ return x[0] === r[0]; })) return;
+      r[16] = 'стара черга: зараз не розходиться (або місяць закрито)'; add.push(r);
+    });
+    if (add.length) _xProtWrite(sh, rows.concat(add));
+    return {ok:true, old:Object.keys(old).length, added:add.length, items:out};
   } finally { try { lock.releaseLock(); } catch(_l){} }
 }
 // GET ?action=xProtDigestPreview&actorId= — що піде о 09:00 (CFO); &send=1 — надіслати зараз
@@ -49775,7 +49848,7 @@ function exportPredmetnykyToSalary(params){
     var renamed = [], planned = 0;                               // v7.305 (2),(3)
     var planM = planNext ? _salaryPlanMonth(nextM) : null;
     var planCol = planM ? _salaryBudgetCol(planM.month) : 0;
-    var _pred27 = Number(nextM.year) !== PAY_BASE_YEAR, planReplaced = [], pProtected = [];   // v7.678; v7.745 захист
+    var _pred27 = Number(nextM.year) !== PAY_BASE_YEAR || (typeof _XPROT_SCAN !== 'undefined' && !!_XPROT_SCAN), planReplaced = [], pProtected = [];   // v7.678; v7.745 захист
 
     // 4. Матчинг кожного catalog entry → Salary row.
     // OVERWRITE-логіка: клітинка "<Subject> <Rate>" у Salary належить
