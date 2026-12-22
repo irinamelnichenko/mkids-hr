@@ -11626,7 +11626,7 @@ function getAuthLog(){
 // (_gcBumpFor), тож після запису через систему відповідь одразу свіжа; ручні правки в таблицях
 // підхоплюються після TTL. ?nocache=1 — повз кеш. Помилки (ok:false) не кешуються.
 var GET_CACHE_SPEC = {
-  getOverviewAnalytics: {ttl: 900,  ver: ['money', 'payyear']},   // ~29 с: ~30 файлів OPEX/Salary
+  getOverviewAnalytics: {ttl: 1800, ver: ['opexsal', 'payyear']}, // ~29 с: ~30 файлів OPEX/Salary; v7.761 — лише записи OPEX/Salary/агрегат
   getCategoryAnalytics: {ttl: 900,  ver: ['money']},              // openById на кожну локацію
   getPaymentsYearly:    {ttl: 1800, ver: ['payyear']},            // 4,5 МБ; міняється лише агрегатом
   getLeads:             {ttl: 120,  ver: ['leads']},              // 13 с; тригер нагадувань пише щохвилини
@@ -11634,7 +11634,7 @@ var GET_CACHE_SPEC = {
   getAttendanceMarks:   {ttl: 600,  ver: ['att']},                // весь аркуш відміток
   getInvoiceListData:   {ttl: 600,  ver: ['clients', 'payyear', 'att', 'money']},
   // v7.724: сторінка звірки (15–56 с) — 5 хв; скидається будь-яким записом (POST, бот рахунків, сховища «Залишилось рознести», стан банку)
-  getCatPending:        {ttl: 300,  ver: ['anyw']},
+  getCatPending:        {ttl: 600,  ver: ['catpend']},           // v7.761: сховище «Залишилось рознести», статті, банк
   getOpexPending:       {ttl: 300,  ver: ['anyw']},
   getRcPending:         {ttl: 300,  ver: ['anyw']},
   bankStatus:           {ttl: 300,  ver: ['anyw']},
@@ -11642,7 +11642,7 @@ var GET_CACHE_SPEC = {
   getDataQuality:       {ttl: 600,  ver: ['anyw']},              // 23 с
   getDopAnalytics:      {ttl: 900,  ver: ['att']},               // 20 с
   getUnderpaid:         {ttl: 300,  ver: ['anyw']},              // 16–18 с
-  getDebtsLive:         {ttl: 300,  ver: ['anyw']},              // до 100 с під навантаженням
+  getDebtsLive:         {ttl: 600,  ver: ['pay', 'clients', 'debts']},   // до 100 с; v7.761 — лише записи Payment/карток/покриття
   getInvoiceStatusReport: {ttl: 300, ver: ['anyw']},             // 11–15 с
   getClassPromotion:    {ttl: 900,  ver: ['clients', 'anyw']},   // 10–15 с
   getRcPendingCount:    {ttl: 300,  ver: ['anyw']},              // 9–19 с (лічильник у шапці)
@@ -11668,10 +11668,19 @@ var GC_BUMP_RULES = [
   ['att',   /attendance|mark|dopmerge|dopsplit|activit|reprice|meal/i],
   ['leads', /lead|^tg/i],
   ['money', /opex|salary|sal[A-Z_]|cash|reconcile|payment|budget|vacation|invoice|expense|bank|journal|categor|discount|aggregat/i],
-  ['anyw',  /./]   // v7.724: будь-який запис
+  ['anyw',  /./],  // v7.724: будь-який запис
+  // v7.761: вузькі групи — скидаються лише записами в ті аркуші, з яких читають
+  ['opexsal', /opex|salary|sal[A-Z_]|cash|expense|budget|journal|categor|aggregat/i],
+  ['catpend', /categor|expense|opex|rcPend|reconcile|bank|pend|cat[A-Z_]|apply|split|skip/i],
+  ['debts',   /payment|invoice|reconcile|discount|vacation|aggregat|client|cover|prepay|promo|fee|termin|transfer|budget|apply|online|xprot|dop/i]
 ];
-function _gcBumpFor(action){
-  var a = String(action || ''); if (!a) return;
+// v7.761: читання через POST (get*, прев'ю, dryRun, лог помилок браузера) — нічого не скидає
+function _gcIsRead(action, body){
+  var a = String(action || '');
+  return !a || /^get|preview$|^logClientError$|^authenticate$|^ping$/i.test(a) || !!(body && body.dryRun === true);
+}
+function _gcBumpFor(action, body){
+  var a = String(action || ''); if (_gcIsRead(a, body)) return;
   GC_BUMP_RULES.forEach(function(r){ if (r[1].test(a)) _cacheBump(r[0]); });
 }
 
@@ -11882,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.760', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.761', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12124,7 +12133,7 @@ function doPost(e) {
       if (_rw && !_rw.dup && _rw.kind !== 'ignored' && _rw.kind !== 'other' && !_rw.ignored){ try { _leadsWaitingRecount(); } catch(_wc){} }   // v7.616: лічильник для tgSlaCheck
       _trigAcc('·doPost: tgWebhook', _tw); return jsonOut(_rw); }   // v7.616: час вебхука (·… — не тригер, у суму квоти не йде)
     // v7.312 бот рахунків: свій токен/група/секрет, теж повз _authGate (секрет у query).
-    if (e && e.parameter && e.parameter.action === 'tgInvoiceWebhook'){ _cacheBump('anyw'); var _ti = Date.now(), _ri = tgInvoiceWebhook(e); _trigAcc('·doPost: tgInvoiceWebhook', _ti); return jsonOut(_ri); }   // v7.616: час
+    if (e && e.parameter && e.parameter.action === 'tgInvoiceWebhook'){ _cacheBump('anyw'); _cacheBump('debts'); var _ti = Date.now(), _ri = tgInvoiceWebhook(e); _trigAcc('·doPost: tgInvoiceWebhook', _ti); return jsonOut(_ri); }   // v7.616: час
     // v7.746 бот «m.kids Кадри»: свій токен HR_BOT_TOKEN і секрет HR_WEBHOOK_SECRET, повз _authGate (секрет у query, релей /hr).
     if (e && e.parameter && e.parameter.action === 'tgHrWebhook'){ var _th = Date.now(), _rh = tgHrWebhook(e); _trigAcc('·doPost: tgHrWebhook', _th); return jsonOut(_rh); }
     // v7.153 форма з сайту: власний секрет у query, тому теж повз _authGate.
@@ -12141,7 +12150,7 @@ function doPost(e) {
     if (_dirP && body.action !== 'authenticate'){ var _dpb = _dirPostBad(body, _dirP);
       if (_dpb.length) return jsonOut({ok:false, code:'FORBIDDEN_LOC', error:'Лише ваші локації: ' + _dirP.all.join(', ') + ' (не ' + _dpb[0] + ')'}); }
     if (PROMO_CFO_ONLY[body.action] && !_promoIsCfo(_promoActor(body))) return jsonOut({ok:false, code:'PERM_DENIED', error:'Акції та знижки — лише CFO'});   // v7.496
-    _gcBumpFor(body.action);   // v7.402: запис → відповідні кеші GET застаріли
+    _gcBumpFor(body.action, body);   // v7.402: запис → відповідні кеші GET застаріли
     var result;
     if      (body.action === 'remindLead')       result = remindLead(body || {});   // v7.169
     else if (body.action === 'saveClient'){
@@ -17390,13 +17399,26 @@ function _dsDayStale(meta, sig, nowMs){ if (!meta) return false; var age = nowMs
 var DSNAP_DAYTIME_OFF = true;
 // v7.759: знімки дашборда живуть у кеші 6 год — повний прогін о 05:00 до 11:00; другий (пн–пт 08:00–10:00) тримає дашборд миттєвим до ~14:00.
 var DSNAP_WARM_HOUR = 8;
+// v7.761: прогрів о 08:00 — знімок, чиї залежності не змінились, кладеться в кеш ще раз (новий строк 6 год, секунди); змінений — перебудовується.
+function _dsWarm(c0){
+  var re = [], kept = 0;
+  Object.keys(DSNAP_FN).forEach(function(k){
+    var d = DSNAP_DEPS[k] || [[], 3600], sig = d[0].map(_cacheVer).join(','), meta = null, snap = null;
+    try { meta = JSON.parse(c0.get('dsnapm_' + k) || 'null'); } catch(_m){}
+    try { snap = _cacheGzGetBig('dsnap1_' + k); } catch(_g){}
+    if (snap && meta && meta.sig === sig){ try { _cacheGzPutBig('dsnap1_' + k, snap, DSNAP_TTL); c0.put('dsnapm_' + k, JSON.stringify({sig:sig, at:meta.at}), 21600); kept++; return; } catch(_p){} }
+    re.push(k);
+  });
+  if (re.length){ var lock = LockService.getScriptLock(); if (lock.tryLock(1000)){ try { dashSnapshotBuild(re); } finally { try { lock.releaseLock(); } catch(_l){} } } }
+  return {kept:kept, rebuilt:re};
+}
 function _dashSnapshotTick__impl(){
   var now = new Date(), h = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   if (h < 5 || h >= 21) return;
   var P = PropertiesService.getScriptProperties(), c0 = CacheService.getScriptCache(), due;
-  var warm = h >= DSNAP_WARM_HOUR && h < DSNAP_WARM_HOUR + 2 && _invBankDayKyiv(now) && P.getProperty('DSNAP_WARM_DAY') !== day;   // v7.759 нічний скан + прогрів перед робочим днем
-  if (warm) P.setProperty('DSNAP_WARM_DAY', day);
-  if (P.getProperty('DSNAP_FULL_DAY') !== day || warm){ P.setProperty('DSNAP_FULL_DAY', day); due = Object.keys(DSNAP_FN).map(function(k){ var d = DSNAP_DEPS[k] || [[], 3600]; return {k:k, sig:d[0].map(_cacheVer).join(',')}; }); }
+  var warm = h >= DSNAP_WARM_HOUR && h < DSNAP_WARM_HOUR + 2 && _invBankDayKyiv(now) && P.getProperty('DSNAP_WARM_DAY') !== day && P.getProperty('DSNAP_FULL_DAY') === day;   // v7.759 прогрів перед робочим днем
+  if (warm){ P.setProperty('DSNAP_WARM_DAY', day); return _dsWarm(c0); }   // v7.761: без повної перебудови (квота) — незмінене лише продовжується в кеші
+  if (P.getProperty('DSNAP_FULL_DAY') !== day){ P.setProperty('DSNAP_FULL_DAY', day); due = Object.keys(DSNAP_FN).map(function(k){ var d = DSNAP_DEPS[k] || [[], 3600]; return {k:k, sig:d[0].map(_cacheVer).join(',')}; }); }
   else {
     if (DSNAP_DAYTIME_OFF) return;   // v7.724 (Іра): лише раз о 05:00; вдень — тільки на запит (getDashboard добудовує застаріле сам)
     if (!c0.get('dash_seen')) return;   // дашборд не відкривали — вдень не будуємо (getDashboard добудує на запит)
@@ -19967,7 +19989,7 @@ function _nightlyVacExportGuarantee__impl(){
   var m = Number(Utilities.formatDate(now, tz, 'MM'));
   var nm = (m === 12) ? {y: y + 1, m: 1} : {y: y, m: m + 1};
   var months = [{y: y, m: m}, {y: nm.y, m: nm.m}];
-  var st = {locs: locs, months: months, pos: 0, cells: 0, locsDone: 0, startedAt: now.toISOString()};
+  var st = {locs: locs, months: months, pos: 0, cells: 0, locsDone: 0, startedAt: now.toISOString(), full: _guardFullDay(now), sigs: _guardCardSigs(locs), skipped: 0};   // v7.761 пропуск без змін
   props.setProperty(_VAC_GUARD_KEY, JSON.stringify(st));
   Logger.log('[vacGuard] START: %s садочків × міс(%s/%s, %s/%s), пачка=%s',
     locs.length, m, y, nm.m, nm.y, _VAC_GUARD_BATCH);
@@ -19978,6 +20000,53 @@ function _nightlyVacExportGuarantee__impl(){
 function __vacExportGuardBatch__impl(){ _vacGuardRunBatch(); }
 // v7.724: продовження нічних гарантій (експорт допів / знижки відсутності) — по одній пачці на тік, коли настав час і тік ще свіжий
 // v7.725: лічильник спроб локації (стан гарантії): true — локація вже двічі обривала запуск, її пропускаємо
+// v7.761 (квота 83/90 хв): нічні гарантії пропускають (локація, місяць), якщо ВХІД не змінився з останнього ЧИСТОГО прогону
+//   (експорт нічого не записав, без помилок і «немає рядка»). Вхід допів — відмітки локації за місяць + каталог / поділ / об'єднання;
+//   вхід знижок — картки локації. Понеділок і будь-який запис старший 7 днів — повний прогін.
+var GUARD_SIG_KEY = 'GUARD_SIG', GUARD_SIG_MAX_AGE_MS = 7 * 86400000;
+function _guardFullDay(d){ return Number(Utilities.formatDate(d || new Date(), 'Europe/Kiev', 'u')) === 1; }
+function _guardCanSkip(last, sig, nowMs, full){ return !full && !!(sig && last && last.sig === sig && last.clean === true && nowMs - (Number(last.at) || 0) < GUARD_SIG_MAX_AGE_MS); }
+function _guardClean(r){
+  if (!r || r.ok === false || r.error || r.queued) return false;
+  if (r.delegated || r.skippedYear) return true;
+  return !(Number(r.cellsWritten) || 0) && !(Number(r.rowsAdded) || 0) && !(Number(r.formulaCellsConverted) || 0) && !((r.notFound || []).length);
+}
+function _guardSigLoad(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(GUARD_SIG_KEY) || '{}') || {}; } catch(_e){ return {}; } }
+function _guardSigSave(o){ var lim = Date.now() - 9 * 86400000, out = {};
+  Object.keys(o || {}).forEach(function(k){ if ((Number(o[k].at) || 0) > lim) out[k] = o[k]; });
+  try { PropertiesService.getScriptProperties().setProperty(GUARD_SIG_KEY, JSON.stringify(out)); } catch(_e){} }
+function _guardHash(t){ return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(t), Utilities.Charset.UTF_8)).slice(0, 16); }
+function _guardSheetText(name){
+  try { var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(name) || getCRMSpreadsheet().getSheetByName(name);
+    return sh ? JSON.stringify(sh.getDataRange().getValues()) : ''; } catch(_e){ return 'err' + Date.now(); }   // не прочитали — не пропускаємо
+}
+// Чиста (тест): рядки відміток → {«локація|рік|місяць»: текст}
+function _guardMarkGroups(values){
+  var h = (values[0] || []).map(String), iD = h.indexOf('Дата'), iL = h.indexOf('Локація'), out = {};
+  if (iD < 0 || iL < 0) return out;
+  for (var r = 1; r < values.length; r++){
+    var row = values[r], d = row[iD], ym = d instanceof Date ? Utilities.formatDate(d, 'Europe/Kiev', 'yyyy-M') : (function(x){ var m = /^(\d{4})-(\d{2})/.exec(x); return m ? m[1] + '-' + Number(m[2]) : ''; })(String(d || ''));
+    if (!ym) continue; var p = ym.split('-'), k = String(row[iL] || '').trim() + '|' + p[0] + '|' + p[1];
+    out[k] = (out[k] || '') + row.join('\u0001') + '\n';
+  }
+  return out;
+}
+function _guardMarkSigs(locs, months){
+  try {
+    var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Додаткові_Відвідуваність'); if (!sh) return {};
+    var g = _guardMarkGroups(sh.getDataRange().getValues()), glob = _guardHash(_guardSheetText(ACTIVITIES_SHEET_NAME) + _guardSheetText(DOP_SPLITS_SHEET_NAME) + _guardSheetText(DOP_MERGES_SHEET_NAME)), out = {};
+    (locs || []).forEach(function(l){ (months || []).forEach(function(mm){ var k = l + '|' + mm.y + '|' + mm.m; out[k] = _guardHash((g[k] || '') + glob); }); });
+    return out;
+  } catch(e){ return {}; }   // без відбитків — повний прогін
+}
+function _guardCardSigs(locs){
+  try {
+    var by = {}, want = {}; (locs || []).forEach(function(l){ want[l] = 1; });
+    (getClients().data || []).forEach(function(o){ var l = String(o['Локація'] || '').trim(); if (!want[l]) return; var c = Object.assign({}, o); delete c['Оновлено']; (by[l] = by[l] || []).push(JSON.stringify(c)); });
+    var out = {}; Object.keys(want).forEach(function(l){ out[l] = _guardHash((by[l] || []).sort().join('\n')); });
+    return out;
+  } catch(e){ return {}; }
+}
 function _guardTry(st, loc){ if (st.tryLoc === loc) st.tries = (st.tries || 0) + 1; else { st.tryLoc = loc; st.tries = 1; } return st.tries > 2; }
 function _guardDue(next, now){ var n = Number(next) || 0; return n > 0 && now >= n; }
 function _guardPiggy(){
@@ -20007,7 +20076,10 @@ function _vacGuardRunBatch(){
       try {
         if (_isMonthClosed(mm.y, mm.m)) continue;   // v7.91 нічна гарантія пропускає закриті
         if (_vacExportPaused(loc)) continue;       // v7.528 пауза CFO
+        var _gk = 'v|' + loc + '|' + mm.y + '|' + mm.m, _gs = (st.sigs || {})[loc] ? st.sigs[loc] + '|' + mm.y + '-' + mm.m : '', _gl = _guardSigLoad();
+        if (_gs && _guardCanSkip(_gl[_gk], _gs, Date.now(), st.full)){ st.skipped = (st.skipped || 0) + 1; continue; }   // v7.761: картки локації не змінились — знижки ті самі
         var res = exportVacationDiscountToPayments({loc: loc, month: mm.m, year: mm.y});
+        if (_gs){ _gl[_gk] = {sig:_gs, clean:_guardClean(res), at:Date.now()}; _guardSigSave(_gl); }
         if (res && res.ok) st.cells += (res.cellsWritten || 0);
         else Logger.log('[vacGuard] ⚠ %s %s/%s: %s', loc, mm.m, mm.y, (res && res.error) || '?');
       } catch(e){ Logger.log('[vacGuard] EXC %s %s/%s: %s', loc, mm.m, mm.y, e && e.message); }
@@ -20076,7 +20148,7 @@ function _nightlyExportGuarantee__impl(){
 
   var st = {locs: locs, months: months, pos: 0,
             pCells: 0, sCells: 0, pSum: 0, sSum: 0, errs: [], locsDone: 0,
-            startedAt: now.toISOString()};
+            startedAt: now.toISOString(), full: _guardFullDay(now), sigs: _guardMarkSigs(locs, months), skipped: 0};   // v7.761 пропуск без змін
   props.setProperty(_EXP_GUARD_KEY, JSON.stringify(st));
   Logger.log('[expGuard] START: %s локацій × міс(%s/%s, %s/%s), пачка=%s',
     locs.length, pm.m, pm.y, m, y, _EXP_GUARD_BATCH);
@@ -20103,8 +20175,11 @@ function _expGuardRunBatch(){
       var mm = st.months[k];
       try {
         if (_isMonthClosed(mm.y, mm.m)) continue;          // закритий місяць не чіпаємо
+        var _gk = 'e|' + loc + '|' + mm.y + '|' + mm.m, _gs = (st.sigs || {})[loc + '|' + mm.y + '|' + mm.m] || '', _gl = _guardSigLoad();
+        if (_gs && _guardCanSkip(_gl[_gk], _gs, Date.now(), st.full)){ st.skipped = (st.skipped || 0) + 1; continue; }   // v7.761: відмітки й довідники не змінились
         var res = exportAttendance({loc: loc, month: mm.m, year: mm.y});
         var p = (res && res.payments) || {}, sa = (res && res.salary) || {};
+        if (_gs){ _gl[_gk] = {sig:_gs, clean:_guardClean(p) && _guardClean(sa), at:Date.now()}; _guardSigSave(_gl); }
         if (p.ok){ st.pCells += (p.cellsWritten || 0); st.pSum += (p.totalAmount || 0); }
         else if (p.error) st.errs.push(loc + ' ' + mm.m + '/' + mm.y + ' P: ' + p.error);
         if (sa.ok){ st.sCells += (sa.cellsWritten || 0); st.sSum += (sa.totalFact || 0); }
@@ -24175,7 +24250,7 @@ function _pbRow(t){
           // v7.380: внутрішній переказ — той самий власник (ЄДРПОУ контрагента = ЄДРПОУ рахунку)
           internal:!!(String(t.AUT_CNTR_CRF || '').trim() && String(t.AUT_CNTR_CRF).trim() === String(t.AUT_MY_CRF || '').trim())};
 }
-function _bankCoverWrite(rows){ _cacheBump('anyw');   // v7.724
+function _bankCoverWrite(rows){ _cacheBump('anyw'); _cacheBump('debts');   // v7.724
   if (!rows.length) return;
   var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, true), v = sh.getDataRange().getValues(), idx = {};
   for (var i = 1; i < v.length; i++) idx[String(v[i][0]) + '|' + _histIso(_histDate(v[i][1])).slice(0, 10)] = i + 1;
@@ -27139,7 +27214,10 @@ function _cacheGzPut(key, obj, ttl){
   } catch(_e){}
 }
 function _cacheVer(group){ try { return CacheService.getScriptCache().get('ver_' + group) || '0'; } catch(_e){ return '0'; } }
-function _cacheBump(group){ try { CacheService.getScriptCache().put('ver_' + group, String(Date.now()), 21600); } catch(_e){} }
+function _cacheBump(group){ try { var c = CacheService.getScriptCache(), t = String(Date.now()); c.put('ver_' + group, t, 21600);
+  if (/^(opex_|salary)/.test(group)) c.put('ver_opexsal', t, 21600);   // v7.761 огляд
+  if (group === 'anyw') c.put('ver_catpend', t, 21600);   // фонові записи сховища/банку → звірка
+} catch(_e){} }
 
 // v7.331: ЗВЕДЕННЯ ЗП — кеш ПО ЛОКАЦІЯХ + паралельне читання файлів Salary.
 //   Було (v7.293): один кеш на все зведення 5 хв; будь-який експорт у Salary (урок предметника,
@@ -37297,7 +37375,7 @@ function _xProtApply(id, who){
     }
     r[16] = 'записано ' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM HH:mm') + (who ? ' · ' + who : '');
     _xProtWrite(sh, rows);
-    try { _cacheBump('anyw'); } catch(_c){}
+    try { _cacheBump('anyw'); _cacheBump('debts'); } catch(_c){}
     return {ok:true, loc:r[2], file:r[3], cell:r[6], name:r[7], was:_xProtWasText(was), now:val};
   } finally { try { lock.releaseLock(); } catch(_l){} }
 }
@@ -37514,6 +37592,34 @@ function _healthDropEnded(diffs, cards, ymFirst){
     return cs.some(function(c){ return !(c.end && c.end <= ymFirst && (c.status === 'terminated' || c.status === 'graduated')); });
   });
 }
+// v7.761 Чиста (тест): залишок разової передоплати року після грудня. sc — _prepayScan(B, F) з B/F; fee — ціна з картки.
+//   Витрата місяця після першої разової оплати = max(бюджет місяця, fee) (CFO не пише бюджет у покриті місяці). > 0 → покриває січень наступного року.
+function _healthPrepayLeft(sc, fee){
+  if (!sc || !sc.B || !(sc.credit > 0)) return 0;
+  var isL = {}; (sc.lumps || []).forEach(function(m){ isL[m] = true; });
+  var spent = 0;
+  for (var m = (sc.from || 1) + 1; m <= 12; m++){ if (isL[m]) continue; spent += Math.max(Number(sc.B[m - 1]) || 0, Number(fee) || 0); }
+  return Math.round(sc.credit - spent);
+}
+// v7.761 Чиста (тест): розбіжність картка ↔ Payment _27 — не різниця, якщо дитина стартує пізніше місяця
+//   (дата адаптації, інакше договору > останній день місяця). → причина або ''
+function _healthLateStart(c, ymLast){
+  var st = (c && (c.adapt || c.contract)) || '';
+  return st && st > ymLast ? 'старт ' + st.split('-').reverse().join('.') : '';
+}
+// v7.761: причина не рахувати різницю (передоплата / онлайн / пізній старт) або ''. getters — для тестів.
+function _healthExcl(d, cards, y, m, g){
+  g = g || {};
+  var ym = y + '-' + ('0' + m).slice(-2), cs = (cards || []).filter(function(c){ return _nameFold(c.loc) === _nameFold(d.loc) && _nameFold(c.name) === _nameFold(d.name); });
+  var c = cs[0] || null, why;
+  if (c && (why = _healthLateStart(c, _ymLast(ym)))) return why;
+  var cov = null; try { cov = (g.cover || _coverFor)(ym, c && c.id, d.name, d.loc); } catch(_c){}
+  if (cov) return '💳 передоплата ' + cov.from + '…' + cov.to + (cov.promoId ? ' (' + cov.promoId + ')' : '');
+  try { var sc = (g.prepay || function(l, yy){ return _prepayDetMap(l, yy); })(d.loc, y - 1); sc = sc && sc[_normNameVac(d.name)];
+    var left = _healthPrepayLeft(sc, c ? c.fee : 0); if (left > 0) return '💳 передоплата ' + (y - 1) + ' (' + sc.credit + ' грн, залишок ≈' + left + ')'; } catch(_p){}
+  try { if ((g.online || _onlineFor)(d.loc, d.name, y, m)) return 'онлайн-навчання'; } catch(_o){}
+  return '';
+}
 // Чиста (тест): «Залишилось рознести» → старші за N днів (без червня–вересня 2026)
 function _healthBankOld(pending, todayIso, days){
   var lim = new Date(todayIso + 'T00:00:00Z'); lim.setUTCDate(lim.getUTCDate() - days); var limIso = lim.toISOString().slice(0, 10);
@@ -37535,12 +37641,14 @@ function _healthCollect(){
   } catch(e){ d.errs = {n:1, top:[['TG_Err не прочитано', 1]]}; }
   try { var yd = Utilities.formatDate(new Date(Date.now() - 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), o = JSON.parse(PropertiesService.getScriptProperties().getProperty('trigstat_' + yd) || '{}') || {};
     d.quota = {day:yd, min:_quotaTotalMin(o)}; } catch(_q){ d.quota = {min:0}; }
-  var ym = _healthCardYm(now), cardsAll = []; d.cards = {sum:[], groups:[], missing:[], term:[], noCard:[]};
+  var ym = _healthCardYm(now), cardsAll = []; d.cards = {sum:[], groups:[], missing:[], term:[], noCard:[], excl:[]};
   try { cardsAll = _promoCards().list; } catch(_pc){}
   try {
     if (ym){ d.cards.ym = ('0' + ym.m).slice(-2) + '.' + ym.y;
       var cy = getCardPayYear({year:ym.y, month:ym.m, actorId:1});   // v7.760: тригер — без _CURRENT_AUTH; звіт іде лише CFO
-      if (cy && cy.ok){ d.cards.sum = _healthDropEnded(cy.diffs || [], cardsAll, _ymFirst(ym.y + '-' + ('0' + ym.m).slice(-2))); d.cards.missing = cy.missing || []; d.cards.term = cy.terminatedRows || []; d.cards.noCard = cy.rowsWithoutCard || []; }
+      if (cy && cy.ok){ d.cards.sum = _healthDropEnded(cy.diffs || [], cardsAll, _ymFirst(ym.y + '-' + ('0' + ym.m).slice(-2)));
+        d.cards.excl = []; d.cards.sum = d.cards.sum.filter(function(x){ var w = _healthExcl(x, cardsAll, ym.y, ym.m); if (w) d.cards.excl.push({name:x.name, loc:x.loc, why:w}); return !w; });   // v7.761
+        d.cards.missing = cy.missing || []; d.cards.term = cy.terminatedRows || []; d.cards.noCard = cy.rowsWithoutCard || []; }
       else d.cards.error = String((cy && cy.error) || 'не прочитано'); }
     var g = syncCardGroupsFromPayment({dryRun:true, actorId:1}), act = {};
     cardsAll.forEach(function(c){ if (c.status === 'active' || c.status === 'adaptation' || c.status === 'future') act[_nameFold(c.loc) + '|' + _nameFold(c.name)] = 1; });
@@ -37549,7 +37657,8 @@ function _healthCollect(){
     else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
   } catch(e){ d.cards.error = String(e && e.message || e); }
   try { d.xprot = _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
-  try { d.bank = _healthBankOld(_rcPendList().pending.filter(function(x){ try { return !_locClosed(x.loc); } catch(_c){ return true; } }), Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
+  try { var finIb = {}; try { _rcReqValuesAll().slice(1).forEach(function(r){ if (_reqFinOnly(r)) finIb[String(r[4] || '').replace(/\s+/g, '').toUpperCase()] = 1; }); } catch(_fi){}   // v7.761: рахунки ФОП директорів — не «рознести»
+    d.bank = _healthBankOld(_rcPendList().pending.filter(function(x){ if (finIb[String(x.iban || '').replace(/\s+/g, '').toUpperCase()]) return false; try { return !_locClosed(x.loc); } catch(_c){ return true; } }), Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
   try { var csh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(HEALTH_CONTRACTS_SHEET);
     d.contracts = csh ? _healthContractsDisk(csh.getDataRange().getValues(), function(l){ try { return _locClosed(l); } catch(_c){ return false; } }) : {};
     d.contractsSrc = csh ? '«' + HEALTH_CONTRACTS_SHEET + '»' : 'аркуша «' + HEALTH_CONTRACTS_SHEET + '» немає'; } catch(e){ d.contracts = {}; }
@@ -37559,7 +37668,7 @@ function _healthCollect(){
 function _healthReport__impl(opts){
   opts = opts || {};
   var d = _healthCollect(), r = _healthText(d, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM'));
-  if (opts.dryRun) return {ok:true, text:r.text, allOk:r.ok, buttons:r.keyboard.length, data:{worker:d.worker, hooks:d.hooks, errs:d.errs, quota:d.quota, cards:{ym:d.cards.ym, sum:d.cards.sum.length, groups:d.cards.groups.length, missing:d.cards.missing.length, term:d.cards.term.length, noCard:d.cards.noCard.length, error:d.cards.error}, xprot:d.xprot.length, bank:d.bank.length, contracts:d.contracts, contractsMgmt:d.contractsMgmt}, lists:{sum:d.cards.sum, groups:d.cards.groups}};
+  if (opts.dryRun) return {ok:true, text:r.text, allOk:r.ok, buttons:r.keyboard.length, data:{worker:d.worker, hooks:d.hooks, errs:d.errs, quota:d.quota, cards:{ym:d.cards.ym, sum:d.cards.sum.length, groups:d.cards.groups.length, missing:d.cards.missing.length, term:d.cards.term.length, noCard:d.cards.noCard.length, error:d.cards.error}, xprot:d.xprot.length, bank:d.bank.length, contracts:d.contracts, contractsMgmt:d.contractsMgmt}, lists:{sum:d.cards.sum, groups:d.cards.groups, excl:d.cards.excl, bank:(d.bank || []).map(function(x){ return {date:x.date, amount:x.amount, loc:x.loc, iban:x.iban, purpose:String(x.purpose || x.payer || '').slice(0, 160)}; })}};
   var to = _invProp('INVOICE_CFO_CHAT_ID'); if (!to) return {ok:false, error:'немає INVOICE_CFO_CHAT_ID'};
   var s = _invSend(to, r.text, r.keyboard.length ? {reply_markup:{inline_keyboard:r.keyboard}} : {});
   if (s && s.ok && d.xprot.length){   // захищені клітинки пішли в цьому звіті — окремого зведення не буде
@@ -56428,7 +56537,7 @@ function _notesMarkDirty(keys){
 }
 // Тригер: черга + раз на добу (після 03:00 за Києвом) повний прохід поточного й попереднього місяця.
 // v7.568: без власного тригера — раз на 10 хв із tgSlaCheck (5 хв), бюджет 2 хв.
-var NOTES_TICK_EVERY_MS = 4 * 60 * 60 * 1000;   // v7.650; v7.689 — раз на 4 год (квота), лише коли є зміни
+var NOTES_TICK_EVERY_MS = 8 * 60 * 60 * 1000;   // v7.761: раз на 8 год (квота 83/90 хв 21.12: notesTick 11,8 хв) — примітки не термінові   // v7.650; v7.689 — раз на 4 год (квота), лише коли є зміни
 var NOTES_DAILY_FULL = false;   // v7.645: був щоденний повний прохід (≈48 хв/добу) — тепер лише зміни (оплати, допи, бюджети, OPEX, ЗП)
 function _notesTickPiggy(){
   var P = PropertiesService.getScriptProperties(), last = Number(P.getProperty('NOTES_LAST_TICK')) || 0;

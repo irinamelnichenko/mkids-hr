@@ -3357,7 +3357,7 @@ if (src.indexOf('function flushLog()') >= 0){
   check('Бюджети v7.724', 'перший прохід — усі; далі лише локація зі зміною; через 6 год — повна перевірка локації', [Object.keys(s1).sort().join(','), Object.keys(s2).join(','), Object.keys(s3).join(',')], ['Оранж,Пуща', 'Оранж', 'Пуща']);
   check('Журнал помилок v7.724', 'хто й локація', [S._errWho({id:5, role:'director', loc:'Пуща', name:'Олена'}, {req:1, loc:'Пуща'}).who, S._errWho(null, null).who, S._errWho(null, {req:1, actorId:'7', loc:'Оранж'}).loc, S._errWho({id:1, role:'cfo', cli:true}, {req:1}).who],
     ['Олена (director)', 'система (тригер)', 'Оранж', 'id 1 (cfo) · термінал']);
-  check('Кеш звірки v7.724', 'getCatPending/getOpexPending/getRcPending/bankStatus — 5 хв, скидає будь-який запис', [/getCatPending:\s*\{ttl: 300,\s*ver: \['anyw'\]\}/.test(src), /bankStatus:\s*\{ttl: 300/.test(src), /\['anyw',\s*\/\.\/\]/.test(src)], [true, true, true]);
+  check('Кеш звірки v7.724', 'getCatPending (v7.761 — 10 хв, група catpend)/getOpexPending/getRcPending/bankStatus — 5 хв, скидає запис', [/getCatPending:\s*\{ttl: 600,\s*ver: \['catpend'\]\}/.test(src), /bankStatus:\s*\{ttl: 300/.test(src), /\['anyw',\s*\/\.\/\]/.test(src)], [true, true, true]);
   check('addGrowth v7.724', '11 колонок', /item\.by, item\.at, '\[\]', ''\]\]/.test(src), true);
 }
 
@@ -3631,6 +3631,51 @@ if (src.indexOf('\nfunction _healthText(') >= 0){
   check('Здоров\'я v7.759: коли звіт', 'пн–пт з 09:05 до 13:00, раз на добу, лише коли увімкнено і тік не зайнятий > 2 хв',
     [due(0, 9, 4, true, true, '', 'D', 0), due(0, 9, 5, true, true, '', 'D', 0), due(0, 12, 59, true, true, '', 'D', 0), due(0, 13, 0, true, true, '', 'D', 0), due(0, 10, 0, false, true, '', 'D', 0), due(0, 10, 0, true, false, '', 'D', 0), due(0, 10, 0, true, true, 'D', 'D', 0), due(0, 10, 0, true, true, '', 'D', 130000)],
     [false, true, true, false, false, false, false, false]);
+}
+
+// ── v7.761: різниці січня _27 — передоплата / онлайн / пізній старт; квота; вузький кеш ──
+if (src.indexOf('\nfunction _healthExcl(') >= 0){
+  const X = new Function('_coverFor', '_prepayDetMap', '_onlineFor', ['function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }',
+    'function _normNameVac(x){ return _nameFold(x); }', fn('_ymLast'), fn('_healthPrepayLeft'), fn('_healthLateStart'), fn('_healthExcl'),
+    'return {left:_healthPrepayLeft, late:_healthLateStart, excl:_healthExcl};'].join('\n'))(() => null, () => ({}), () => null);
+  const B = [15000, 15000, 15000, 15000, 15000, 15000, 140760, 0, 0, 0, 0, 0], sc = {credit:140760, lumps:[7], from:7, B:B};
+  const cards = [{loc:'Школа 228', name:'Зарецька Мар\'яна', fee:17000, contract:'2023-04-17'}, {loc:'Бровари', name:'Шевчук Демян', fee:19500, contract:'2026-12-14', adapt:'2027-03-01'},
+    {loc:'Осокорки', name:'Кармазін Лев', fee:27500, contract:'2023-02-22'}, {loc:'Школа Осокорки', name:'Матущенко Сара', fee:31000}, {loc:'Школа Осокорки', name:'Онлайн Дитя', fee:31000}];
+  const g = {cover:(ym, id, n) => n === 'Матущенко Сара' ? {from:'2026-09', to:'2027-06', promoId:'A3'} : null,
+    prepay:(l, y) => (l === 'Школа 228' && y === 2026 ? {'зарецька мар\'яна':sc} : {}), online:(l, n) => n === 'Онлайн Дитя' ? {sum:1} : null};
+  const why = (n, l) => X.excl({loc:l, name:n}, cards, 2027, 1, g);
+  check('Здоров\'я v7.761: що не різниця в січні _27', 'передоплата з реєстру чи з Payment минулого року із залишком, онлайн, старт пізніше січня — не різниця; решта — різниця',
+    {left:[X.left(sc, 17000), X.left(Object.assign({}, sc, {credit:80000}), 17000), X.left(null, 1)], late:[X.late(cards[1], '2027-01-31'), X.late(cards[0], '2027-01-31')],
+     why:[why('Зарецька Мар\'яна', 'Школа 228').indexOf('2026 (140760 грн, залишок ≈55760)') > 0, why('Шевчук Демян', 'Бровари'), why('Кармазін Лев', 'Осокорки'), why('Матущенко Сара', 'Школа Осокорки').slice(0, 2), why('Онлайн Дитя', 'Школа Осокорки')]},
+    {left:[55760, -5000, 0], late:['старт 01.03.2027', ''], why:[true, 'старт 01.03.2027', '', '💳', 'онлайн-навчання']});
+  const hb = fn('_healthCollect');
+  check('Здоров\'я v7.761: банк і списки', 'рахунки «Лише фінанси» та закриті локації не йдуть у «Не рознесено»; виключені різниці — окремим списком із причиною',
+    {fin:/_reqFinOnly\(r\)/.test(hb) && /finIb\[/.test(hb), closed:/_locClosed\(x\.loc\)/.test(hb), excl:/_healthExcl\(x, cardsAll, ym\.y, ym\.m\)/.test(hb), lists:/excl:d\.cards\.excl, bank:/.test(fn('_healthReport__impl'))},
+    {fin:true, closed:true, excl:true, lists:true});
+}
+if (src.indexOf('\nfunction _gcIsRead(') >= 0){
+  const bumped = [];
+  const G = new Function('_cacheBump', [ 'var GC_BUMP_RULES = ' + /\nvar GC_BUMP_RULES = (\[[\s\S]*?\n\]);/.exec(src)[1] + ';', fn('_gcIsRead'), fn('_gcBumpFor'), 'return _gcBumpFor;'].join('\n'))((g) => bumped.push(g));
+  const run = (a, b) => { bumped.length = 0; G(a, b); return bumped.slice().sort().join(','); };
+  const spec = /\nvar GET_CACHE_SPEC = \{([\s\S]*?)\n\};/.exec(src)[1], ver = (a) => (new RegExp('\\n\\s*' + a + ':\\s*\\{[^}]*ver:\\s*\\[([^\\]]*)\\]').exec('\n' + spec) || [])[1];
+  check('Кеш v7.761: скидання лише від потрібних записів', 'борги / звірка / огляд — свої групи, без «будь-який запис»; читання через POST нічого не скидає',
+    {ver:[ver('getDebtsLive'), ver('getCatPending'), ver('getOverviewAnalytics')],
+     reads:[run('getDebtsLive'), run('logClientError'), run('reconcilePreview'), run('payTermination', {dryRun:true})],
+     att:run('saveAttendanceMarks').split(',').indexOf('debts') < 0 && run('saveAttendanceMarks').split(',').indexOf('catpend') < 0,
+     lead:run('saveLead').indexOf('debts') < 0 && run('saveLead').indexOf('opexsal') < 0,
+     pay:run('saveClient').indexOf('debts') >= 0, cat:run('rcPendSkip').indexOf('catpend') >= 0, opx:run('opexAddExpenses').indexOf('opexsal') >= 0,
+     bump:/c\.put\('ver_opexsal'/.test(fn('_cacheBump')) && /c\.put\('ver_catpend'/.test(fn('_cacheBump'))},
+    {ver:["'pay', 'clients', 'debts'", "'catpend'", "'opexsal', 'payyear'"], reads:['', '', '', ''], att:true, lead:true, pay:true, cat:true, opx:true, bump:true});
+}
+if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
+  const Q = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', fn('_guardCanSkip'), fn('_guardClean'), fn('_guardMarkGroups'), 'return {skip:_guardCanSkip, clean:_guardClean, groups:_guardMarkGroups};'].join('\n'))();
+  const now = 10 * 86400000, last = {sig:'a', clean:true, at:now - 3600000};
+  check('Квота v7.761: гарантії пропускають незмінене', 'пропуск лише коли підпис той самий, минулий прогін чистий і свіжий (< 7 днів), не понеділок; запис/помилка — завжди наступний прогін',
+    {skip:[Q.skip(last, 'a', now, false), Q.skip(last, 'b', now, false), Q.skip(last, 'a', now, true), Q.skip({sig:'a', clean:false, at:now}, 'a', now, false), Q.skip({sig:'a', clean:true, at:0}, 'a', now, false), Q.skip(null, 'a', now, false)],
+     clean:[Q.clean({ok:true, cellsWritten:0}), Q.clean({ok:true, cellsWritten:3}), Q.clean({ok:false}), Q.clean({ok:true, notFound:['x']}), Q.clean({ok:true, delegated:true})],
+     groups:Object.keys(Q.groups([['Дата', 'Локація', 'x'], ['2027-01-05', 'Бігова', 1], ['2027-01-09', 'Бігова', 2], ['2026-12-30', 'Бігова', 3], ['2027-01-05', 'Кругла', 4]])).sort(),
+     notes:/var NOTES_TICK_EVERY_MS = 8 \* 3600 \* 1000/.test(src) || /NOTES_TICK_EVERY_MS = 8 \*/.test(src), warm:/return _dsWarm\(c0\)/.test(src)},
+    {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], notes:true, warm:true});
 }
 
 // ── v7.759: усі вбудовані скрипти сторінок компілюються (захист від «проковтнутого» коментарем коду) ──
