@@ -4091,6 +4091,10 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {noPay: !/(_payWriteCell|setPaymentCell|_rcApply|GHZD_UO_SHEET_ID|_ghzdUoRead)/.test(cyc), noDirect: !/_invSend\(/.test(cyc), unset: /Зняти позначку ГХЗД можуть лише юрист і CFO/.test(src), pack: /Пакет змінюють лише юрист і CFO/.test(src),
      route: /result = GHZD_POST\[body\.action\]\(body\)/.test(src) && /CycleAct\|SaveMerged\|TestCleanup/.test(src)},
     {noPay: true, noDirect: true, unset: true, pack: true, route: true});
+  const up = src.slice(src.indexOf('function ghzdDriveUpload'), src.indexOf('// POST ghzdTrashEmpty'));
+  check('ГХЗД v7.772: завантаження на Диск', 'лише CFO, лише всередині папки ГХЗД, файл з такою назвою не перезаписується; дія в білому списку POST',
+    {cfo: /au\.role !== 'cfo'/.test(up), root: /_ghzdUnderRoot\(fo\)/.test(up), noOverwrite: /getFilesByName\(name\)[\s\S]*skipped:true/.test(up), noTrash: !/setTrashed|removeFile|setContent/.test(up), route: /TestCleanup\|DriveUpload\)\$/.test(src)},
+    {cfo: true, root: true, noOverwrite: true, noTrash: true, route: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

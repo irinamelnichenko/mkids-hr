@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.771', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.772', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12233,7 +12233,7 @@ function doPost(e) {
     else if (body.action === 'subLocMoveRecords')         result = subLocMoveRecords(body);        // v7.517 перенос записів дітей під-локації з хоста (CFO, dryRun)
     else if (body.action === 'setUserLocs')               result = setUserLocs(body);              // v7.511 кілька локацій користувачу (CFO, dryRun)
     else if (body.action === 'setupDashSnapshotTrigger')  result = setupDashSnapshotTrigger(body);   // v7.503 тригер знімків дашборда (CFO)
-    else if (/^ghzd(SaveKid|AddTri|Sign|PackSave|UoSync|BankRefresh|JournalAdd|SpecSave|SettingsSave|AccessSet|Seed|Pdf|SaveDoc|TrashEmpty|PackSnapshot|CycleAct|SaveMerged|TestCleanup)$/.test(String(body.action || ''))) result = GHZD_POST[body.action](body);   // v7.764 ГХЗД
+    else if (/^ghzd(SaveKid|AddTri|Sign|PackSave|UoSync|BankRefresh|JournalAdd|SpecSave|SettingsSave|AccessSet|Seed|Pdf|SaveDoc|TrashEmpty|PackSnapshot|CycleAct|SaveMerged|TestCleanup|DriveUpload)$/.test(String(body.action || ''))) result = GHZD_POST[body.action](body);   // v7.764 ГХЗД
     else if (body.action === 'savePromo')                 result = savePromo(body);             // v7.414 акція: офіс — створює; директор — пропозиція
     else if (body.action === 'decidePromo')               result = decidePromo(body);           // v7.414 підтвердити/відхилити пропозицію (офіс)
     else if (body.action === 'pay27Compact')              result = pay27Compact(body);          // v7.734 порожні рядки в кінець групи (Payment року, CFO; dryRun за замовч.)
@@ -56666,7 +56666,7 @@ var GHZD_POST = {ghzdSaveKid:function(b){ return ghzdSaveKid(b); }, ghzdAddTri:f
   ghzdPackSave:function(b){ return ghzdPackSave(b); }, ghzdUoSync:function(b){ return ghzdUoSync(b); }, ghzdBankRefresh:function(b){ return ghzdBankRefresh(b); },
   ghzdJournalAdd:function(b){ return ghzdJournalAdd(b); }, ghzdSpecSave:function(b){ return ghzdSpecSave(b); }, ghzdSettingsSave:function(b){ return ghzdSettingsSave(b); },
   ghzdAccessSet:function(b){ return ghzdAccessSet(b); }, ghzdSeed:function(b){ return ghzdSeed(b); }, ghzdPdf:function(b){ return ghzdPdf(b); }, ghzdSaveDoc:function(b){ return ghzdSaveDoc(b); }, ghzdTrashEmpty:function(b){ return ghzdTrashEmpty(b); }, ghzdPackSnapshot:function(b){ return ghzdPackSnapshot(b); },
-  ghzdCycleAct:function(b){ return ghzdCycleAct(b); }, ghzdSaveMerged:function(b){ return ghzdSaveMerged(b); }, ghzdTestCleanup:function(b){ return ghzdTestCleanup(b); }};
+  ghzdCycleAct:function(b){ return ghzdCycleAct(b); }, ghzdSaveMerged:function(b){ return ghzdSaveMerged(b); }, ghzdTestCleanup:function(b){ return ghzdTestCleanup(b); }, ghzdDriveUpload:function(b){ return ghzdDriveUpload(b); }};
 var GHZD_LOCS = ['Осокорки', 'Позняки', 'Тичини', 'Кар\'єрна'];
 var GHZD_UO_SHEET_ID = '1lYKKNjH0EjCro0keJnM8cYoIC7QB8ooGSIvKPnJLdOI';
 var GHZD_UO_EDR = ['37448113', '37397216', '37485490'];
@@ -57566,6 +57566,16 @@ function ghzdDriveRead(p){
     while (di.hasNext()){ var y = di.next(); o.dirs.push(depth < 4 ? walk(y, depth + 1) : {id:y.getId(), name:y.getName()}); }
     return o; }
   return {ok:true, tree:walk(fo, 0)};
+}
+// v7.772 POST ghzdDriveUpload {folder, name, b64, mime} — лише CFO; лише в папку всередині «ГХЗД»; НЕ перезаписує (файл з такою назвою вже є → пропуск)
+function ghzdDriveUpload(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return GHZD_DENY;
+  var name = String(b.name || '').trim(), b64 = String(b.b64 || '');
+  if (!name || !b64 || /[\/\\]/.test(name)) return {ok:false, error:'name / b64'};
+  var fo = DriveApp.getFolderById(String(b.folder || '')); if (!_ghzdUnderRoot(fo)) return {ok:false, error:'поза папкою ГХЗД'};
+  var ex = fo.getFilesByName(name); if (ex.hasNext()){ var e0 = ex.next(); return {ok:true, skipped:true, id:e0.getId(), url:e0.getUrl()}; }
+  var f = fo.createFile(Utilities.newBlob(Utilities.base64Decode(b64), String(b.mime || 'application/octet-stream'), name));
+  return {ok:true, id:f.getId(), url:f.getUrl(), size:f.getSize()};
 }
 // POST ghzdTrashEmpty {folder} — лише CFO; лише папка всередині «ГХЗД», у якій (з підпапками) НЕМАЄ файлів → у кошик
 function ghzdTrashEmpty(b){
