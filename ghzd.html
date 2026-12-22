@@ -63,17 +63,17 @@ tr.hasflag td:first-child{border-left:3px solid #f5c26b}
     <button class="btn ghost" onclick="location.href='index.html'">← До CRM</button></div>
   <div class="filters"><select id="fYm"></select><select id="fPack"></select>
     <button class="btn ghost" onclick="load()">🔄 Оновити</button>
-    <button class="btn" data-need="any" onclick="addKidDlg()">+ Дитина ГХЗД</button></div>
+    <button class="btn" data-need="edit" onclick="addKidDlg()">+ Дитина ГХЗД</button></div>
   <div class="tabs">
     <button class="tab on" data-t="kids">Діти</button><button class="tab" data-t="pack">Пакет місяця</button><button class="tab" data-t="flags">Позначки</button>
-    <button class="tab" data-t="uo" data-need="law">Оплати від УО</button><button class="tab" data-t="spec" data-need="law">Специфікація</button>
-    <button class="tab" data-t="sync" data-need="law">Таблиця УО</button><button class="tab" data-t="set" data-need="law">Налаштування</button><button class="tab" data-t="acc" data-need="cfo">Доступ</button>
+    <button class="tab" data-t="uo" data-need="view">Оплати від УО</button><button class="tab" data-t="spec" data-need="view">Специфікація</button>
+    <button class="tab" data-t="sync" data-need="law">Таблиця УО</button><button class="tab" data-t="set" data-need="view">Налаштування</button><button class="tab" data-t="acc" data-need="cfo">Доступ</button>
   </div>
   <div class="pane card" id="p_kids"><div id="kidsWrap"></div></div>
   <div class="pane hidden" id="p_pack"><div class="mut" style="margin-bottom:8px">Перед видачею документи перевіряються: сума таблиці, «Разом», пропис, однакові списки. Помилка — документ не видається.</div><div id="packWrap"></div></div>
   <div class="pane hidden" id="p_flags"><div id="flagsWrap"></div></div>
   <div class="pane hidden card" id="p_uo"><div class="row"><button class="btn" data-need="cfo" onclick="uoBank(this)">🏦 Підтягнути надходження з банку</button><button class="btn ghost" data-need="cfo" onclick="refundDlg()">+ Повернення клієнту</button></div><div id="uoWrap"></div></div>
-  <div class="pane hidden card" id="p_spec"><div class="row"><button class="btn" onclick="specUpload()">📄 Завантажити попередню специфікацію (docx / xlsx)</button><span class="mut">Кар'єрна · лише CFO і юрист</span></div><div id="specWrap"></div></div>
+  <div class="pane hidden card" id="p_spec"><div class="row"><button class="btn" data-need="law" onclick="specUpload()">📄 Завантажити попередню специфікацію (docx / xlsx)</button><span class="mut">Кар'єрна · лише CFO і юрист</span></div><div id="specWrap"></div></div>
   <div class="pane hidden card" id="p_sync"><div class="mut">Дарницький район (Осокорки, Позняки): у таблицю УО пишемо лише нових дітей у кінець — стовпці A, B, C, D, E, H. Наявні рядки не змінюються й не видаляються; F, G, J лише читаються.</div>
     <div class="row"><button class="btn" onclick="uoSync(false,this)">🔍 Перевірити (dryRun)</button><button class="btn ghost" onclick="uoSync(true,this)">✍️ Записати нових</button></div><div id="syncWrap"></div></div>
   <div class="pane hidden" id="p_set"><div id="setWrap"></div></div>
@@ -237,7 +237,7 @@ tr.hasflag td:first-child{border-left:3px solid #f5c26b}
     if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
       var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
       var _ra = String((_rb && _rb.action) || '');
-      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview')) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')) || /^ghzd/.test(_ra))){
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview')) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')) || (/^ghzd/.test(_ra) && (_roLegal() || _ra === 'ghzdPdf')))){
         _roToast();
         return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
           {status: 200, headers: {'Content-Type': 'application/json'}}));
@@ -324,7 +324,7 @@ function toast(t, bad){ var d = document.createElement('div'); d.className = 'to
 function busy(el, on){ if (el){ el.disabled = !!on; el.style.opacity = on ? .6 : 1; } }
 
 var ST = {role:'', ym:ymNow(), pack:'', data:null, tab:'kids'};
-var CAN = {cfo:function(){ return ST.role === 'cfo'; }, law:function(){ return ST.role === 'cfo' || ST.role === 'lawyer'; }, dir:function(){ return ST.role === 'director'; }};
+var CAN = {cfo:function(){ return ST.role === 'cfo'; }, law:function(){ return ST.role === 'cfo' || ST.role === 'lawyer'; }, view:function(){ return ST.role !== 'director'; }, dir:function(){ return ST.role === 'director'; }};
 
 // ══ вкладки ══
 function setTab(t){
@@ -337,8 +337,8 @@ async function load(){
   try {
     ST.data = await apiGet('ghzdList', {ym:ST.ym, uo:'1'});
     ST.role = ST.data.role;
-    $('meta').textContent = ymLabel(ST.ym) + ' · норматив ' + money(ST.data.rate) + ' грн · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор'}[ST.role] || ST.role);
-    document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : true)); });
+    $('meta').textContent = ymLabel(ST.ym) + ' · норматив ' + money(ST.data.rate) + ' грн · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
+    document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir()) : true)); });
     if (ST.data.uoErr && ST.data.uoErr.length) toast('Таблиця УО: ' + ST.data.uoErr.join('; '), true);
     setTab(ST.tab);
   } catch(e){ $('kidsWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }

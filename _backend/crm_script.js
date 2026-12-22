@@ -11695,7 +11695,7 @@ function _founderAsCfo(u){
 var FOUNDER_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'};
 function _founderPostAllowed(body){
   var a = String((body && body.action) || '');
-  return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true) || /^ghzd/.test(a);   // v7.764 ГХЗД: власник — як CFO
+  return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true) || a === 'ghzdPdf';   // v7.764 ГХЗД: власнику — лише друк (PDF)
 }
 // v7.752: засновник (лише перегляд) — для читання того, що відкрито тільки CFO з id 1 (стан перемикачів, залишки банку)
 function _founderView(p){ return _isFounderReq(p || {}); }
@@ -56858,7 +56858,7 @@ function _ghzdAuth(p){
   var a = null; try { a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || (p && p.actorId)); } catch(_e){}
   if (!a) return null;
   var r = _roleKey(a.role);
-  if (a.founder) return {actor:a, role:'cfo', owner:true, all:true};   // власник — як CFO (усе)
+  if (a.founder) return {actor:a, role:'owner', owner:true, all:true};   // власник — перегляд і друк (v7.404: записів не робить)
   if (r === 'cfo') return {actor:a, role:'cfo', all:true};
   if (_ghzdLawyerIds()[Number(a.id)]) return {actor:a, role:'lawyer', all:true};
   if (r === 'director'){ var _dl = ''; try { _dl = _dirUserLoc(a.id); } catch(_d){} return {actor:a, role:'director', all:false, locs:_userLocList(_dl || a.loc)}; }
@@ -56991,7 +56991,7 @@ function ghzdList(p){
   var rows = pack ? b.rows.filter(function(k){ return k.pack === pack; }) : b.rows;
   var packs = _ghzdPacks().filter(function(x){ return x.ym === ym; }).map(function(x){ return {pack:x.pack, n:x.n, total:x.total, at:x.at, by:x.by, status:x.status}; });
   return {ok:true, ym:ym, role:au.role, locs:au.locs || [], rate:b.rate, wd:b.wd, rows:rows, packs:packs, uoErr:b.uoErr,
-    settings:(au.role === 'cfo' || au.role === 'lawyer') ? b.S : null, locsAll:GHZD_LOCS};
+    settings:(au.role === 'cfo' || au.role === 'lawyer' || au.role === 'owner') ? b.S : null, locsAll:GHZD_LOCS};
 }
 // GET ghzdCandidates&q= — картки для «Додати дитину» (своя локація для директора)
 function ghzdCandidates(p){
@@ -57005,7 +57005,7 @@ function ghzdCandidates(p){
 }
 // POST ghzdSaveKid {cardId, fields:{ghzd, pack, series, certNo, gen, repName, repAddr, repPassport, repRnokpp, parentNo, parentDate, until}}
 function ghzdSaveKid(b){
-  b = b || {}; var au = _ghzdAuth(b); if (!au) return GHZD_DENY;
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.owner) return GHZD_DENY;
   var id = String(b.cardId || '').trim(), c = _promoCards().byId[id]; if (!c) return {ok:false, error:'Картку не знайдено'};
   if (!_ghzdEditsKid(au, c.loc)) return {ok:false, code:'PERM_DENIED', error:'Лише своя локація'};
   var f = b.fields || {}, lock = LockService.getScriptLock(); lock.waitLock(20000);
@@ -57033,7 +57033,7 @@ function ghzdAddTri(b){
 // POST ghzdSign {ym, cardId, signed, scan:{name, mime, b64}?}
 var GHZD_SCAN_FOLDER_KEY = 'GHZD_SCAN_FOLDER';
 function ghzdSign(b){
-  b = b || {}; var au = _ghzdAuth(b); if (!au) return GHZD_DENY;
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.owner) return GHZD_DENY;
   var id = String(b.cardId || '').trim(), c = _promoCards().byId[id]; if (!c) return {ok:false, error:'Картку не знайдено'};
   if (!_ghzdEditsKid(au, c.loc)) return {ok:false, code:'PERM_DENIED', error:'Лише своя локація'};
   var ym = /^\d{4}-\d{2}$/.test(String(b.ym || '')) ? String(b.ym) : _ymNow(), KR = _ghzdKidRows(), pack = (KR[id] && String(KR[id].r[3] || '').trim()) || _ghzdDefaultPack(c.loc);
@@ -57239,7 +57239,8 @@ function ghzdAccess(p){
 }
 function ghzdAccessSet(b){
   b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  var id = Number(b.userId) || 0, u = null; try { u = _getActor(id); } catch(_e){}
+  var id = Number(b.userId) || 0, u = null;   // ім'я — з аркуша, не через _getActor (той за токеном повертає того, хто викликає)
+  _getUsersSheet().getDataRange().getValues().forEach(function(r){ if (Number(r[0]) === id && id) u = _parseUserRow(r); });
   if (!u) return {ok:false, error:'Користувача не знайдено'};
   var sh = _ghzdSheet('acc'), v = sh.getDataRange().getValues(), at = -1;
   for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === id) at = i + 1;
