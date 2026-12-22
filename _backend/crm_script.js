@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.762', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.763', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -17731,7 +17731,7 @@ function _auditExpRun(){
   var _gl = _guardSigLoad(), _gd = false;
   while (st.pos < st.locs.length && Date.now() - t0 < AUDIT_EXP_BUDGET_MS){
     var _al = st.locs[st.pos], _ak = 'a|' + _al, _as = (st.sigs || {})[_al] || '';
-    // v7.761: картки, відмітки, довідники й уроки предметників не змінились і минулого разу розбіжностей не було — та сама відповідь (понеділок — повністю)
+    // v7.761: картки, відмітки, довідники й уроки предметників не змінились і минулого разу розбіжностей не було — та сама відповідь (неділя — повністю)
     if (_as && _guardCanSkip(_gl[_ak], _as, Date.now(), st.full)){ st.skipped = (st.skipped || 0) + 1; st.pos++; _auditExpSave(st); continue; }
     var r = _auditExpLoc(_al);
     if (r.issues.length) st.res.push({loc:r.loc, issues:r.issues.map(function(x){ return String(x).slice(0, 400); })});
@@ -20020,9 +20020,9 @@ function __vacExportGuardBatch__impl(){ _vacGuardRunBatch(); }
 // v7.725: лічильник спроб локації (стан гарантії): true — локація вже двічі обривала запуск, її пропускаємо
 // v7.761 (квота 83/90 хв): нічні гарантії пропускають (локація, місяць), якщо ВХІД не змінився з останнього ЧИСТОГО прогону
 //   (експорт нічого не записав, без помилок і «немає рядка»). Вхід допів — відмітки локації за місяць + каталог / поділ / об'єднання;
-//   вхід знижок — картки локації. Понеділок і будь-який запис старший 7 днів — повний прогін.
+//   вхід знижок — картки локації. Неділя (v7.763) і будь-який запис старший 7 днів — повний прогін.
 var GUARD_SIG_KEY = 'GUARD_SIG', GUARD_SIG_MAX_AGE_MS = 7 * 86400000;
-function _guardFullDay(d){ return Number(Utilities.formatDate(d || new Date(), 'Europe/Kiev', 'u')) === 1; }
+function _guardFullDay(d){ return Number(Utilities.formatDate(d || new Date(), 'Europe/Kiev', 'u')) === 7; }   // v7.763: неділя (найменше навантаження; пн 21.12 — 83 хв)
 function _guardCanSkip(last, sig, nowMs, full){ return !full && !!(sig && last && last.sig === sig && last.clean === true && nowMs - (Number(last.at) || 0) < GUARD_SIG_MAX_AGE_MS); }
 function _guardClean(r){
   if (!r || r.ok === false || r.error || r.queued) return false;
