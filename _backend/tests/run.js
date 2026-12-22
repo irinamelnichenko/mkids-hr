@@ -3624,7 +3624,7 @@ if (src.indexOf('\nfunction _healthText(') >= 0){
     {ct:{'А':1, 'Б':1}, mg:{'Хіміків (Благо)':1}, end:['У', 'Н'], bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
   const hc = fn('_healthCollect');
   check('Здоров\'я v7.758: лише читання, 09:00 пн–пт, особисто CFO', 'групи — dryRun:true; жодних setValue у файли; вихідні — пропуск; надсилання — INVOICE_CFO_CHAT_ID; пн–пт клітинки CFO — у цьому звіті',
-    {dry:/syncCardGroupsFromPayment\(\{dryRun:true\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('_healthPiggy')) && /_healthPiggy\(_t\)/.test(src), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
+    {dry:/syncCardGroupsFromPayment\(\{dryRun:true, actorId:1\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('_healthPiggy')) && /_healthPiggy\(_t\)/.test(src), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
      xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), marked:/\n\s+rows\.forEach\(function\(x\)\{ if \(sent\[x\[0\]\]\) x\[15\]/.test(fn('_healthReport__impl')), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
     {dry:true, wk:true, to:true, xp:true, hour:true, marked:true, sid:true});
   const due = new Function('var HEALTH_HOUR = 9;\n' + fn('_healthDue') + '\nreturn _healthDue;')();

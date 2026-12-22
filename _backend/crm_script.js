@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.759
+// m.kids CRM — Google Apps Script v7.760
+// v7.760: звіт здоров'я — звірка карток від імені CFO (з тригера не було прав), закриті локації не в «нерознесених».
 // v7.759: звіт здоров'я — на invoiceQueueTick (тригерів уже 20); клітинки CFO позначаються надісланими (було в коментарі); швидкість: кеш важких екранів.
 // v7.758: ранковий звіт здоров'я 09:00 пн–пт особисто CFO (бот рахунків): система, помилки й квота, картки ↔ Payment, клітинки CFO (з кнопками),
 //   нерознесені > 3 днів, активні без договору; «✅ все ок» одним рядком; лише читання; ping віддає scriptId (автодеплой clasp).
@@ -11881,7 +11882,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.759', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.760', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -37538,17 +37539,17 @@ function _healthCollect(){
   try { cardsAll = _promoCards().list; } catch(_pc){}
   try {
     if (ym){ d.cards.ym = ('0' + ym.m).slice(-2) + '.' + ym.y;
-      var cy = getCardPayYear({year:ym.y, month:ym.m});
+      var cy = getCardPayYear({year:ym.y, month:ym.m, actorId:1});   // v7.760: тригер — без _CURRENT_AUTH; звіт іде лише CFO
       if (cy && cy.ok){ d.cards.sum = _healthDropEnded(cy.diffs || [], cardsAll, _ymFirst(ym.y + '-' + ('0' + ym.m).slice(-2))); d.cards.missing = cy.missing || []; d.cards.term = cy.terminatedRows || []; d.cards.noCard = cy.rowsWithoutCard || []; }
       else d.cards.error = String((cy && cy.error) || 'не прочитано'); }
-    var g = syncCardGroupsFromPayment({dryRun:true}), act = {};
+    var g = syncCardGroupsFromPayment({dryRun:true, actorId:1}), act = {};
     cardsAll.forEach(function(c){ if (c.status === 'active' || c.status === 'adaptation' || c.status === 'future') act[_nameFold(c.loc) + '|' + _nameFold(c.name)] = 1; });
     // v7.759: випущені/розірвані — ні
     if (g && g.ok) d.cards.groups = (g.changes || []).filter(function(x){ return act[_nameFold(x.loc) + '|' + _nameFold(x.name)]; });
     else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
   } catch(e){ d.cards.error = String(e && e.message || e); }
   try { d.xprot = _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
-  try { d.bank = _healthBankOld(_rcPendList().pending, Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
+  try { d.bank = _healthBankOld(_rcPendList().pending.filter(function(x){ try { return !_locClosed(x.loc); } catch(_c){ return true; } }), Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
   try { var csh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(HEALTH_CONTRACTS_SHEET);
     d.contracts = csh ? _healthContractsDisk(csh.getDataRange().getValues(), function(l){ try { return _locClosed(l); } catch(_c){ return false; } }) : {};
     d.contractsSrc = csh ? '«' + HEALTH_CONTRACTS_SHEET + '»' : 'аркуша «' + HEALTH_CONTRACTS_SHEET + '» немає'; } catch(e){ d.contracts = {}; }
