@@ -1,8 +1,8 @@
 #!/bin/bash
 # v7.758: АВТОДЕПЛОЙ бекенду CRM через clasp (на «деплой» — без буфера й ручного копіювання). Деплой блокується, якщо:
 #   1) не пройшли тести (predeploy.sh); 2) агент-рецензент (claude -p) не дав «ВЕРДИКТ: OK» на diff від останнього деплою;
-#   3) dry-run сум експортів Payment/Salary після деплою ≠ до (тоді — відкат на попередню версію; якщо стара версія тепер дає ті самі
-#      суми, що й нова, — змінились дані, а не код: нова версія повертається).
+#   3) dry-run сум експортів Payment/Salary нової версії ≠ старої: нова спершу йде на окремий deployment-канарку, і стара (прод)
+#      та нова рахують ОДНОЧАСНО на тих самих даних (дані вдень рухаються); розбіжність перевіряється ще двічі. Прод не змінюється.
 #   Деплой — завжди в ТОЙ САМИЙ deployment (URL не змінюється), нова версія з описом vX; потім ping ×2 — версія має збігтися.
 # Робоча тека clasp — ~/.mkids-clasp/crm (поза git). Перший раз: bash deploy.sh --init <scriptId>. Журнали — ~/mkids/deploy-logs.
 set -e
@@ -31,31 +31,28 @@ if [ ! -s "$LOG-diff.txt" ]; then echo "   код не змінився — ре
   tail -3 "$LOG-review.txt" | grep -q "ВЕРДИКТ: OK" || { echo "✗ рецензент не дав OK — деплой заблоковано ($LOG-review.txt)"; exit 1; }
 fi
 
-echo "③ dry-run сум до деплою"; python3 "$DIR/deploy_sums.py" collect "$LOG-before.json"
-
 cd "$W"; clasp pull > /dev/null
 [ -f "$MAIN" ] && grep -q "msg:'pong v" "$MAIN" || { echo "✗ у проєкті немає $MAIN з ping"; exit 1; }
 PREV=$(clasp list-deployments 2>/dev/null | grep "$DEPLOY_ID" | grep -o '@[0-9]*' | tr -d @)
 cp "$F" "$MAIN"
 for o in *.js *.gs; do [ -f "$o" ] && [ "$o" != "$MAIN" ] && grep -q "msg:'pong v" "$o" && { echo "   прибираю стару копію бекенду: $o ($(grep -m1 -o "pong v[0-9.]*" "$o"), $(du -k "$o" | cut -f1) КБ) — її функції перекриті $MAIN, лише сповільнює старт"; rm -f "$o"; }; done
-clasp push -f > /dev/null && echo "④ push: $MAIN ($(wc -l < "$MAIN" | tr -d ' ') рядків, md5 $(md5 -q "$MAIN")); файли проєкту: $(ls *.js *.gs 2>/dev/null | tr '\n' ' ')"
+clasp push -f > /dev/null && echo "③ push: $MAIN ($(wc -l < "$MAIN" | tr -d ' ') рядків, md5 $(md5 -q "$MAIN")); файли проєкту: $(ls *.js *.gs 2>/dev/null | tr '\n' ' ')"
 N=$(clasp version "$VER" 2>&1 | grep -o '[0-9]\+' | tail -1); [ -n "$N" ] || { echo "✗ версію не створено"; exit 1; }
-clasp deploy -i "$DEPLOY_ID" -V "$N" -d "$VER" > /dev/null && echo "⑤ deployment → версія $N ($VER), попередня $PREV"
+# ④ канарка: окремий deployment з НОВОЮ версією; прод (стара) і канарка рахують dry-run сум одночасно на тих самих даних
+CAN=$(cat "$W/.canary_id" 2>/dev/null || echo "")
+if [ -z "$CAN" ]; then CAN=$(clasp deploy -V "$N" -d "canary (перевірка перед продом)" 2>&1 | grep -o 'AKfycb[A-Za-z0-9_-]*' | head -1); echo "$CAN" > "$W/.canary_id"
+else clasp deploy -i "$CAN" -V "$N" -d "canary $VER" > /dev/null; fi
+CURL="https://script.google.com/macros/s/$CAN/exec"; cok=""
+for i in 1 2 3 4 5 6; do sleep 4; CP=$(curl -sL --max-time 90 "$CURL?action=ping" | grep -o '"msg":"pong v[0-9.]*"' | sed 's/.*pong //; s/"//'); [ "$CP" = "$VER" ] && { cok=1; break; }; done
+[ -n "$cok" ] || { echo "✗ канарка не відповідає $VER — деплой зупинено, прод не змінено"; exit 2; }
+echo "④ dry-run сум Payment/Salary: прод ($PREV) і канарка ($VER) одночасно"
+set +e; python3 "$DIR/deploy_sums.py" pair "$LOG-sums.json" "$CURL"; RC=$?; set -e
+[ "$RC" = "0" ] || { echo "✗ нова версія дає інші суми експортів — деплой заблоковано, прод не змінено. Журнал: $LOG-sums.json"; exit 3; }
+clasp deploy -i "$DEPLOY_ID" -V "$N" -d "$VER" > /dev/null && echo "⑤ прод → версія $N ($VER), попередня $PREV"
 ok=""; for i in 1 2 3 4; do sleep 5; P=$(ping_ver); if [ "$P" = "$VER" ] && [ "$(ping_ver)" = "$VER" ]; then ok=1; break; fi
   echo "   ping: ${P:-немає відповіді} ≠ $VER — повтор ($i)"; [ "$i" = "2" ] && clasp deploy -i "$DEPLOY_ID" -V "$N" -d "$VER" > /dev/null; done
 [ -n "$ok" ] || { echo "✗ ping ≠ $VER — відкат на версію $PREV"; clasp deploy -i "$DEPLOY_ID" -V "$PREV" -d "відкат з $VER" > /dev/null; exit 2; }
 echo "⑥ ping $VER ×2 — версія збігається"
 
-echo "⑦ dry-run сум після деплою"; python3 "$DIR/deploy_sums.py" collect "$LOG-after.json"
-set +e; CMP=$(python3 "$DIR/deploy_sums.py" compare "$LOG-before.json" "$LOG-after.json"); RC=$?; set -e; echo "$CMP" | grep -v '^LOCS'
-if [ "$RC" = "3" ]; then
-  IFS=$'\t' read -r -a BAD <<< "$(echo "$CMP" | grep '^LOCS' | sed 's/^LOCS //')"
-  echo "   різниця — відкат на версію $PREV і перевірка старою версією"
-  clasp deploy -i "$DEPLOY_ID" -V "$PREV" -d "відкат з $VER" > /dev/null; sleep 8
-  python3 "$DIR/deploy_sums.py" collect "$LOG-old2.json" "${BAD[@]}" > /dev/null
-  set +e; ONLY_COMMON=1 python3 "$DIR/deploy_sums.py" compare "$LOG-old2.json" "$LOG-after.json" > /dev/null; RC2=$?; set -e
-  if [ "$RC2" = "0" ]; then echo "   стара версія дає ті самі суми, що й нова — змінились дані, не код; повертаю $VER"; clasp deploy -i "$DEPLOY_ID" -V "$N" -d "$VER" > /dev/null; sleep 5
-  else echo "✗ суми експортів змінив код — лишаю відкат на $PREV. Журнал: $LOG-*"; exit 3; fi
-fi
 git -C "$REPO" rev-parse HEAD > "$W/.deployed_commit"
 echo "✓ $VER задеплоєно (версія $N, md5 $(md5 -q "$F")). Журнал: $LOG-*"
