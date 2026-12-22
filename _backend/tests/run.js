@@ -3602,29 +3602,46 @@ if (src.indexOf('\nfunction _xProtCellText(') >= 0){
 // ── v7.758: ранковий звіт здоров'я ──
 if (src.indexOf('\nfunction _healthText(') >= 0){
   const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const H = new Function('_htmlEsc', '_bankInt', 'Utilities', '_nextMonth', [varLine('QUOTA_WARN_MIN'), 'var HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;', ...['_xProtNum', '_xProtWasText', '_healthSkipIso', '_healthText', '_healthContracts', '_healthBankOld', '_healthCardYm'].map(fn),
-    'return {_healthText, _healthContracts, _healthBankOld, _healthCardYm};'].join('\n'))(esc, (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+  const H = new Function('_htmlEsc', '_bankInt', 'Utilities', '_nextMonth', [varLine('QUOTA_WARN_MIN'), 'var HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;', varLine('HEALTH_CONTRACTS_SHEET'), 'function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }', ...['_xProtNum', '_xProtWasText', '_healthSkipIso', '_healthText', '_healthContractsDisk', '_healthMgmtNoContract', '_healthDropEnded', '_healthBankOld', '_healthCardYm'].map(fn),
+    'return {_healthText, _healthContractsDisk, _healthMgmtNoContract, _healthDropEnded, _healthBankOld, _healthCardYm};'].join('\n'))(esc, (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
     {formatDate:(d, tz, f) => f === 'yyyy' ? String(d.getUTCFullYear()) : String(d.getUTCMonth() + 1)}, (m, y) => m === 12 ? {month:1, year:y + 1} : {month:m + 1, year:y});
   const okD = {worker:[{path:'/health', code:200}], hooks:[{bot:'рахунки', pending:0, lastErr:''}], errs:{n:0, top:[]}, quota:{min:40}, cards:{sum:[], groups:[], missing:[], term:[], noCard:[]}, xprot:[], bank:[], contracts:{}};
   const bad = JSON.parse(JSON.stringify(okD));
   bad.worker.push({path:'/hr', code:502}); bad.errs = {n:3, top:[['inv', 2], ['rc', 1]]};
   bad.cards.sum = [{loc:'Осокорки', name:'Ацеховський Ерік', payment:0, card:25500}]; bad.cards.groups = [{loc:'Бігова', name:'Волошина Вікторія', from:'Findi-Ki', to:'Preschool'}]; bad.cards.ym = '01.2027';
   bad.xprot = [['ID1', 'Payment, допи', 'Школа 228', '228_27', 'S', 'Payment', 'F81', 'Сторожук Макар', '=1560+750 (2310)', 5040]];
-  bad.bank = [{date:'15.12.2026', iso:'2026-12-15', amount:25500, loc:'Позняки', purpose:'Оплата за навчання Іваненко'}]; bad.contracts = {'Позняки':2, 'Пуща':1};
+  bad.bank = [{date:'15.12.2026', iso:'2026-12-15', amount:25500, loc:'Позняки', purpose:'Оплата за навчання Іваненко'}]; bad.contracts = {'Позняки':2, 'Пуща':1}; bad.contractsMgmt = {'Хіміків (Благо)':3}; bad.contractsSrc = '«Договори_Диск»';
   const r1 = H._healthText(okD, '22.12'), r2 = H._healthText(bad, '22.12');
   check('Здоров\'я v7.758: текст звіту', 'усе гаразд — один рядок «✅ все ок»; інакше розділи з проблемами, кнопка на кожну клітинку CFO',
-    {ok:[r1.ok, r1.text, r1.keyboard.length], bad:[r2.ok, ['Система', 'воркер /hr: 502', 'помилок: 3', 'Ацеховський Ерік', 'Волошина Вікторія', 'F81 Сторожук Макар', '2 310 (формула =1560+750)', 'Не рознесено понад 3 дні', '25 500 ₴', 'Позняки 2, Пуща 1'].every((x) => r2.text.indexOf(x) >= 0), r2.keyboard.map((k) => k[0].callback_data)]},
+    {ok:[r1.ok, r1.text, r1.keyboard.length], bad:[r2.ok, ['Система', 'воркер /hr: 502', 'помилок: 3', 'Ацеховський Ерік', 'Волошина Вікторія', 'F81 Сторожук Макар', '2 310 (формула =1560+750)', 'Не рознесено понад 3 дні', '25 500 ₴', 'Позняки 2, Пуща 1', 'управління: Хіміків (Благо) 3', 'Payment правильний, виправити картку'].every((x) => r2.text.indexOf(x) >= 0), r2.keyboard.map((k) => k[0].callback_data)]},
     {ok:[true, '✅ все ок · 22.12', 0], bad:[false, true, ['xp|ID1']]});
   check('Здоров\'я v7.758: договори, банк, місяць', 'без договору — active/adaptation без дати чи номера; нерознесені старші 3 днів, без червня–вересня 2026; місяць карток — наступний, не 06–09.2026',
-    {ct:H._healthContracts([{loc:'А', status:'active', contract:'2026-10-01', raw:{'Номер договору':'1'}}, {loc:'А', status:'active', contract:'', raw:{}}, {loc:'Б', status:'adaptation', contract:'2026-11-01', raw:{'Номер договору':''}}, {loc:'Б', status:'terminated', contract:'', raw:{}}]),
+    {ct:H._healthContractsDisk([['Локація','Дитина','Дата','Сторона','Статус'], ['А','x','','','договір є'], ['А','y','','','папки немає'], ['Б','z','','','папка є, договору немає'], ['Борщагівка','q','','','папки немає'], [], ['ПАПКА В «ДІЮЧІ»…'], ['В','w','','','розірвано']], (l) => l === 'Борщагівка'),
+     mg:H._healthMgmtNoContract([{loc:'Хіміків (Благо)', status:'active', contract:'', raw:{}}, {loc:'Хіміків (Благо)', status:'active', contract:'2026-01-01', raw:{'Номер договору':'5'}}, {loc:'Позняки', status:'active', contract:'', raw:{}}]),
+     end:H._healthDropEnded([{loc:'А', name:'Х'}, {loc:'А', name:'У'}, {loc:'А', name:'Н'}], [{loc:'А', name:'Х', status:'terminated', end:'2027-01-01'}, {loc:'А', name:'У', status:'terminated', end:'2027-01-15'}], '2027-01-01').map((x) => x.name),
      bank:H._healthBankOld([{iso:'2026-12-18'}, {iso:'2026-12-19'}, {iso:'2026-12-10'}, {iso:'2026-07-01'}], '2026-12-22', 3).map((x) => x.iso),
      ym:[H._healthCardYm(new Date(Date.UTC(2026, 11, 22))), H._healthCardYm(new Date(Date.UTC(2026, 6, 10))), H._healthCardYm(new Date(Date.UTC(2026, 8, 10)))]},
-    {ct:{'А':1, 'Б':1}, bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
+    {ct:{'А':1, 'Б':1}, mg:{'Хіміків (Благо)':1}, end:['У', 'Н'], bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
   const hc = fn('_healthCollect');
   check('Здоров\'я v7.758: лише читання, 09:00 пн–пт, особисто CFO', 'групи — dryRun:true; жодних setValue у файли; вихідні — пропуск; надсилання — INVOICE_CFO_CHAT_ID; пн–пт клітинки CFO — у цьому звіті',
     {dry:/syncCardGroupsFromPayment\(\{dryRun:true\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('healthReportDaily')), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
      xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
     {dry:true, wk:true, to:true, xp:true, hour:true, sid:true});
+}
+
+// ── v7.758: «Помилки» з браузерів, dry-run сум для деплою ──
+if (src.indexOf('\nfunction _clientErrRow(') >= 0){
+  const E = new Function([varLine('DEPLOY_SUM_KEYS'), ...['_clientErrRow', '_deploySumDigest', '_deploySigHash'].map(fn), 'return {_clientErrRow, _deploySumDigest};'].join('\n'))();
+  const row = E._clientErrRow({page:'index.html', msg:'=HYPERLINK("x")', src:'fin_dash.js', line:12, col:5, stack:'a\u0001b', actorId:'69', role:'founder', ver:'7.758', ua:'UA'}, 'T');
+  const d1 = E._deploySumDigest({ok:true, ms:120, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d2 = E._deploySumDigest({ok:true, ms:999, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d3 = E._deploySumDigest({ok:true, items:[{name:'А', sum:101, was:50}, {name:'Б', sum:25.5}]});
+  const lsw = fs.readFileSync(path.join(__dirname, '..', '..', 'locswitch.js'), 'utf8');
+  check('Помилки v7.758: рядок аркуша і перехоплення в браузері', 'текст як значення (не формула), керівні символи прибрано, порожня помилка — нічого; locswitch.js ловить error і unhandledrejection',
+    {row:[row[1], row[2], row[3], row[4], row[5], row[6]], empty:E._clientErrRow({msg:'  '}, 'T'), front:[/addEventListener\('error'/.test(lsw), /unhandledrejection/.test(lsw), /action=logClientError/.test(lsw)],
+     route:/action === 'logClientError'\) return jsonOut\(logClientError\(e\)\)/.test(src) && src.indexOf("action === 'logClientError'") < src.indexOf("_authGate(body.action")},
+    {row:['index.html', "'=HYPERLINK(\"x\")", 'fin_dash.js:12:5', 'a b', 69, 'founder'], empty:null, front:[true, true, true], route:true});
+  check('Деплой v7.758: відбиток dry-run сум', 'час (ms) не впливає; зміна суми — інший підпис і сума',
+    {same:d1.sig === d2.sig && d1.sum === d2.sum, n:d1.n, sum:d1.sum, diff:d1.sig !== d3.sig && d3.sum === 176.5},
+    {same:true, n:3, sum:175.5, diff:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
