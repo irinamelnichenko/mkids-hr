@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.768"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.769"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -1395,7 +1395,7 @@ async function load(){
   try {
     ST.data = await gGet('ghzdList', {ym:ST.ym, uo:'1'});
     ST.role = ST.data.role;
-    $('meta').textContent = ymLabel(ST.ym) + ' · норматив ' + money(ST.data.rate) + ' грн · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
+    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
     document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir()) : true)); });
     if (ST.data.uoErr && ST.data.uoErr.length) toast('Таблиця УО: ' + ST.data.uoErr.join('; '), true);
     $('gzStart').innerHTML = !ST.data.startYm ? '<div class="wrn">⚠️ «Початок роботи ГХЗД» ще не заповнено (CFO — вкладка «Налаштування», ключ GHZD_START, напр. 2027-01). До того документи й позначки не формуються.</div>'
@@ -1541,7 +1541,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.768'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.769'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
@@ -1822,13 +1822,10 @@ function renderSettings(){
       return '<tr><td class="mut" style="width:180px">' + esc(k) + '</td><td>' + (ed ? '<input data-sec="' + esc(sec) + '" data-key="' + esc(k) + '" value="' + esc(S[sec][k]) + '" style="width:100%">' : esc(S[sec][k])) + '</td></tr>'; }).join('') + '</table></div>';
   });
   if (ed) h += '<div class="row end"><button class="btn" onclick="saveSettings(this)">Зберегти зміни</button></div>';
-  var G = S['Загальні'] || {}, rb = '';
-  Object.keys(G).filter(function(k){ return /^RATE_\d{4}$/.test(k) && +k.slice(5) >= 2027; }).forEach(function(k){ var ok = String(G[k + '_OK'] || '').trim();
-    rb += '<div class="' + (ok ? 'okb' : 'wrn') + '">Норматив ' + k.slice(5) + ': <b>' + esc(G[k]) + ' грн</b> — ' + (ok ? 'підтверджено: ' + esc(ok) : '<b>потребує підтвердження CFO</b>' + (ed ? ' <button class="btn sm" onclick="confirmRate(' + jsq(k) + ', this)">Підтвердити</button>' : '')) + '</div>'; });
+  var G = S['Загальні'] || {}, rb = '', yNow = new Date().getFullYear();
+  [yNow, yNow + 1].forEach(function(y){ if (!(Number(String(G['RATE_' + y] || '').replace(/\s/g, '').replace(',', '.')) > 0)) rb += '<div class="wrn">⛔ Немає нормативу УО на ' + y + ' — заповніть у Налаштуваннях (поле RATE_' + y + ', лише з документів УО). Документи за ' + y + ' не формуються.</div>'; });
   $('setWrap').innerHTML = rb + h;
 }
-async function confirmRate(k, btn){ if (!confirm('Підтвердити норматив ' + k.slice(5) + ' = ' + ST.data.settings['Загальні'][k] + ' грн?')) return;
-  busy(btn, 1); try { await gPost({action:'ghzdSettingsSave', changes:[{sec:'Загальні', key:k + '_OK', value:'так · ' + new Date().toLocaleDateString('uk-UA') + ' · ' + ((S.user && S.user.name) || 'CFO')}]}); toast('Норматив підтверджено'); load(); } catch(e){ toast(e.message, true); } busy(btn, 0); }
 async function saveSettings(btn){
   var S = ST.data.settings, ch = [];
   document.querySelectorAll('#setWrap input[data-key]').forEach(function(i){ if (String(S[i.dataset.sec][i.dataset.key]) !== i.value) ch.push({sec:i.dataset.sec, key:i.dataset.key, value:i.value}); });

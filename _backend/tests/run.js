@@ -4008,8 +4008,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
     fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
-    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'),
-    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm};'].join('\n'))({formatDate: () => ''});
+    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'), fn('_ghzdRate'), fn('_ghzdRateErr'),
+    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm, rate:_ghzdRate, rateErr:_ghzdRateErr};'].join('\n'))({formatDate: () => ''});
   const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
   // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
   const part = [15, 5, 5, 10, 10].map((d) => G.calc(12750, 25500, 7852, 22, true, d).sum);   // v7.765: дні — з табеля, не з частки оплати
@@ -4038,6 +4038,12 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
     {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
     {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], o: ['немає дати договору з батьками', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
+  const RS = {'Загальні': {RATE_2026: '7852', RATE_2027: ''}};
+  check('ГХЗД v7.769: норматив лише з документів УО', 'на рік без значення — помилка «Немає нормативу УО на рррр»; пакет не формується, документ не зберігається; 9000 у коді немає',
+    {r26: G.rate(RS, 2026), e26: G.rateErr(RS, 2026), r27: G.rate(RS, 2027), e27: G.rateErr(RS, 2027), e28: G.rateErr(RS, 2028),
+     pack: /errs\.push\(_ghzdRateErr\(b\.S, y\)\)/.test(src), save: /function ghzdSaveDoc[\s\S]{0,900}_ghzdRateErr\(/.test(src), blocked: /if \(r\.errors\.length\) return \{ok:false/.test(src),
+     no9000: !/\['Загальні','RATE_2027','9000'/.test(src), noOk: src.indexOf("'RATE_' + y + '_OK'") < 0},
+    {r26: 7852, e26: '', r27: 0, e27: 'Немає нормативу УО на 2027 — заповніть у Налаштуваннях', e28: 'Немає нормативу УО на 2028 — заповніть у Налаштуваннях', pack: true, save: true, blocked: true, no9000: true, noOk: true});
   const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
   const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
   check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});
