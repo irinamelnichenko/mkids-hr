@@ -37252,7 +37252,7 @@ function _xProtPiggy(){
   if (Number(Utilities.formatDate(d, 'Europe/Kiev', 'H')) < XPROT_HOUR || P.getProperty('XPROT_DAY') === day) return;
   P.setProperty('XPROT_DAY', day);   // раз на добу, навіть якщо нічого немає (пізніші — завтра о 09:00)
   if (!P.getProperty('XPROT_PENDING')) return;
-  if (_invBankDayKyiv(d) && P.getProperty('HEALTH_ON') === '1') return;   // v7.758: пн–пт клітинки йдуть у ранковому звіті здоров'я (з кнопками)
+  if (_invBankDayKyiv(d) && P.getProperty('HEALTH_ON') === '1' && ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === HEALTH_TRIG; })) return;   // v7.758: пн–пт клітинки йдуть у ранковому звіті здоров'я (з кнопками)
   var r = _xProtDigest({}); if (r && !r.ok) try { _tgErr('xprot:digest', new Error(r.error || 'не надіслано')); } catch(_x){}
 }
 // Кнопка «Записати суму експорту»: лише особистий чат CFO; клітинка мала змінитись не після звіту.
@@ -37457,7 +37457,9 @@ function _healthText(d, dayLabel){
   if (!bad) return {ok:true, text:'✅ все ок' + (dayLabel ? ' · ' + _htmlEsc(dayLabel) : ''), keyboard:[]};
   var head = '🩺 <b>Здоров\'я системи</b>' + (dayLabel ? ' · ' + _htmlEsc(dayLabel) : '') + (d.ver ? ' · ' + _htmlEsc(d.ver) : '');
   var text = head + '\n\n' + L.join('\n');
-  if (text.length > 4000) text = text.slice(0, 3990) + '…';
+  if (text.length > 4000){ var keep = [], n = head.length + 40;   // v7.758: різати цілими рядками — HTML лишається валідним
+    L.some(function(x){ if (n + x.length + 1 > 3900) return true; keep.push(x); n += x.length + 1; return false; });
+    text = head + '\n\n' + keep.join('\n') + '\n… (скорочено: ще ' + (L.length - keep.length) + ' рядків)'; }
   return {ok:false, text:text, keyboard:kb};
 }
 // v7.759 Чиста (тест): «без договору» — з аркуша CONFIG «Договори_Диск» (аудит договорів 20.12): рядки до першого порожнього,
@@ -37522,7 +37524,9 @@ function _healthCollect(){
       else d.cards.error = String((cy && cy.error) || 'не прочитано'); }
     var g = syncCardGroupsFromPayment({dryRun:true}), act = {};
     cardsAll.forEach(function(c){ if (c.status === 'active' || c.status === 'adaptation' || c.status === 'future') act[_nameFold(c.loc) + '|' + _nameFold(c.name)] = 1; });
-    if (g && g.ok) d.cards.groups = (g.changes || []).filter(function(x){ return act[_nameFold(x.loc) + '|' + _nameFold(x.name)]; });   // v7.759 випущені/розірвані — ні else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
+    // v7.759: випущені/розірвані — ні
+    if (g && g.ok) d.cards.groups = (g.changes || []).filter(function(x){ return act[_nameFold(x.loc) + '|' + _nameFold(x.name)]; });
+    else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
   } catch(e){ d.cards.error = String(e && e.message || e); }
   try { d.xprot = _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
   try { d.bank = _healthBankOld(_rcPendList().pending, Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
@@ -37540,9 +37544,10 @@ function _healthReport__impl(opts){
   var s = _invSend(to, r.text, r.keyboard.length ? {reply_markup:{inline_keyboard:r.keyboard}} : {});
   if (s && s.ok && d.xprot.length){   // захищені клітинки пішли в цьому звіті — окремого зведення не буде
     var lock = LockService.getScriptLock(); if (lock.tryLock(10000)){ try { var sh = _xProtSheet(false), rows = _xProtRead(sh), sent = {};
-      d.xprot.forEach(function(x){ sent[x[0]] = String(x[8]) + '→' + Number(x[9]); }); rows.forEach(function(x){ if (sent[x[0]]) x[15] = sent[x[0]]; }); _xProtWrite(sh, rows);
-      PropertiesService.getScriptProperties().deleteProperty('XPROT_PENDING'); } finally { try { lock.releaseLock(); } catch(_l){} } }
+      d.xprot.slice(0, 15).forEach(function(x){ sent[x[0]] = String(x[8]) + '→' + Number(x[9]); });   // лише показані з кнопками; решта — завтра rows.forEach(function(x){ if (sent[x[0]]) x[15] = sent[x[0]]; }); _xProtWrite(sh, rows);
+      if (d.xprot.length <= 15) PropertiesService.getScriptProperties().deleteProperty('XPROT_PENDING'); } finally { try { lock.releaseLock(); } catch(_l){} } }
   }
+  if (!s || !s.ok) _tgErr('healthReport', String((s && s.description) || 'не надіслано'));
   return {ok:!!(s && s.ok), allOk:r.ok, error:s && !s.ok ? String(s.description || '') : ''};
 }
 function healthReportDaily(e){ var _t = Date.now(); try { if (!_invBankDayKyiv(new Date())) return {ok:true, skipped:'вихідний'}; return _healthReport__impl({}); } finally { _trigAcc(HEALTH_TRIG, _t); } }
