@@ -26,7 +26,8 @@ def compare(a, b):
     A, B = json.load(open(a)), json.load(open(b))
     if not A.get('ok') or not B.get('ok'): print('порівняння неможливе: до=%s після=%s' % (A.get('ok'), B.get('ok'))); return 0
     bad = []
-    for loc in sorted(set(A['locs']) | set(B['locs'])):
+    common = set(A['locs']) & set(B['locs']) if os.environ.get('ONLY_COMMON') == '1' else set(A['locs']) | set(B['locs'])   # перевірка частини локацій
+    for loc in sorted(common):
         ra, rb = A['locs'].get(loc, {}), B['locs'].get(loc, {})
         for k in sorted(set(ra) | set(rb)):
             va, vb = ra.get(k, {}), rb.get(k, {})

@@ -53,7 +53,7 @@ if [ "$RC" = "3" ]; then
   echo "   різниця — відкат на версію $PREV і перевірка старою версією"
   clasp deploy -i "$DEPLOY_ID" -V "$PREV" -d "відкат з $VER" > /dev/null; sleep 8
   python3 "$DIR/deploy_sums.py" collect "$LOG-old2.json" "${BAD[@]}" > /dev/null
-  set +e; python3 "$DIR/deploy_sums.py" compare "$LOG-old2.json" "$LOG-after.json" > /dev/null; RC2=$?; set -e
+  set +e; ONLY_COMMON=1 python3 "$DIR/deploy_sums.py" compare "$LOG-old2.json" "$LOG-after.json" > /dev/null; RC2=$?; set -e
   if [ "$RC2" = "0" ]; then echo "   стара версія дає ті самі суми, що й нова — змінились дані, не код; повертаю $VER"; clasp deploy -i "$DEPLOY_ID" -V "$N" -d "$VER" > /dev/null; sleep 5
   else echo "✗ суми експортів змінив код — лишаю відкат на $PREV. Журнал: $LOG-*"; exit 3; fi
 fi
