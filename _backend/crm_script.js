@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.765', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.766', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12083,6 +12083,7 @@ function doGet(e) {
     else if (action === 'ghzdSpec')                    result = ghzdSpec(e.parameter || {});
     else if (action === 'ghzdAccess')                  result = ghzdAccess(e.parameter || {});
     else if (action === 'ghzdFolder')                  result = ghzdFolder(e.parameter || {});   // v7.765
+    else if (action === 'ghzdDriveRead')               result = ghzdDriveRead(e.parameter || {});   // v7.766
     else if (action === 'getDiscounts')                result = getDiscounts(e.parameter || {});           // v7.414 реєстр знижок
     else if (action === 'getPromoReport')              result = getPromoReport(e.parameter || {});         // v7.414 звіт по акціях
     else if (action === 'getPromoAttention')           result = getPromoAttention(e.parameter || {});      // v7.414 передоплати-здогадки + пропозиції
@@ -12229,7 +12230,7 @@ function doPost(e) {
     else if (body.action === 'subLocMoveRecords')         result = subLocMoveRecords(body);        // v7.517 перенос записів дітей під-локації з хоста (CFO, dryRun)
     else if (body.action === 'setUserLocs')               result = setUserLocs(body);              // v7.511 кілька локацій користувачу (CFO, dryRun)
     else if (body.action === 'setupDashSnapshotTrigger')  result = setupDashSnapshotTrigger(body);   // v7.503 тригер знімків дашборда (CFO)
-    else if (/^ghzd(SaveKid|AddTri|Sign|PackSave|UoSync|BankRefresh|JournalAdd|SpecSave|SettingsSave|AccessSet|Seed|Pdf|SaveDoc)$/.test(String(body.action || ''))) result = GHZD_POST[body.action](body);   // v7.764 ГХЗД
+    else if (/^ghzd(SaveKid|AddTri|Sign|PackSave|UoSync|BankRefresh|JournalAdd|SpecSave|SettingsSave|AccessSet|Seed|Pdf|SaveDoc|TrashEmpty)$/.test(String(body.action || ''))) result = GHZD_POST[body.action](body);   // v7.764 ГХЗД
     else if (body.action === 'savePromo')                 result = savePromo(body);             // v7.414 акція: офіс — створює; директор — пропозиція
     else if (body.action === 'decidePromo')               result = decidePromo(body);           // v7.414 підтвердити/відхилити пропозицію (офіс)
     else if (body.action === 'pay27Compact')              result = pay27Compact(body);          // v7.734 порожні рядки в кінець групи (Payment року, CFO; dryRun за замовч.)
@@ -56660,7 +56661,7 @@ var GHZD_HDR = {
 var GHZD_POST = {ghzdSaveKid:function(b){ return ghzdSaveKid(b); }, ghzdAddTri:function(b){ return ghzdAddTri(b); }, ghzdSign:function(b){ return ghzdSign(b); },
   ghzdPackSave:function(b){ return ghzdPackSave(b); }, ghzdUoSync:function(b){ return ghzdUoSync(b); }, ghzdBankRefresh:function(b){ return ghzdBankRefresh(b); },
   ghzdJournalAdd:function(b){ return ghzdJournalAdd(b); }, ghzdSpecSave:function(b){ return ghzdSpecSave(b); }, ghzdSettingsSave:function(b){ return ghzdSettingsSave(b); },
-  ghzdAccessSet:function(b){ return ghzdAccessSet(b); }, ghzdSeed:function(b){ return ghzdSeed(b); }, ghzdPdf:function(b){ return ghzdPdf(b); }, ghzdSaveDoc:function(b){ return ghzdSaveDoc(b); }};
+  ghzdAccessSet:function(b){ return ghzdAccessSet(b); }, ghzdSeed:function(b){ return ghzdSeed(b); }, ghzdPdf:function(b){ return ghzdPdf(b); }, ghzdSaveDoc:function(b){ return ghzdSaveDoc(b); }, ghzdTrashEmpty:function(b){ return ghzdTrashEmpty(b); }};
 var GHZD_LOCS = ['Осокорки', 'Позняки', 'Тичини', 'Кар\'єрна'];
 var GHZD_UO_SHEET_ID = '1lYKKNjH0EjCro0keJnM8cYoIC7QB8ooGSIvKPnJLdOI';
 var GHZD_UO_EDR = ['37448113', '37397216', '37485490'];
@@ -57430,4 +57431,35 @@ function ghzdFolder(p){
   var MF = _ghzdMonthFolder(pack, ym, !au.owner);
   if (!MF) return {ok:false, error:'Папки місяця ще немає'};
   return {ok:true, url:MF.month.getUrl(), scans:MF.scans ? MF.scans.getUrl() : '', path:MF.uo.getName() + ' / ' + MF.year.getName() + ' / ' + MF.month.getName()};
+}
+// ═══ v7.766 ГХЗД — службове читання Диску (лише CFO; лише всередині папки «ГХЗД»; нічого не змінює) ═══
+function _ghzdUnderRoot(f){
+  var root = String((_ghzdSettings()['Загальні'] || {}).FOLDER_ROOT || ''), cur = [f], seen = 0;
+  while (cur.length && seen++ < 8){ var nx = [];
+    for (var i = 0; i < cur.length; i++){ if (cur[i].getId() === root) return true; var it = cur[i].getParents(); while (it.hasNext()) nx.push(it.next()); }
+    cur = nx; }
+  return false;
+}
+// GET ghzdDriveRead&folder=ID → дерево (файли й папки); &file=ID → вміст файлу base64
+function ghzdDriveRead(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au || au.role !== 'cfo') return GHZD_DENY;
+  if (p.file){ var f = DriveApp.getFileById(String(p.file)), par = f.getParents(); if (!par.hasNext() || !_ghzdUnderRoot(par.next())) return {ok:false, error:'поза папкою ГХЗД'};
+    return {ok:true, name:f.getName(), mime:f.getMimeType(), b64:Utilities.base64Encode(f.getBlob().getBytes())}; }
+  var fo = DriveApp.getFolderById(String(p.folder)); if (!_ghzdUnderRoot(fo)) return {ok:false, error:'поза папкою ГХЗД'};
+  function walk(d, depth){ var o = {id:d.getId(), name:d.getName(), files:[], dirs:[]}, fi = d.getFiles(), di = d.getFolders();
+    while (fi.hasNext()){ var x = fi.next(); o.files.push({id:x.getId(), name:x.getName(), mime:x.getMimeType(), size:x.getSize(), owner:(function(){ try { return x.getOwner().getEmail() === Session.getEffectiveUser().getEmail() ? 'я' : 'інший'; } catch(_o){ return '?'; } })()}); }
+    while (di.hasNext()){ var y = di.next(); o.dirs.push(depth < 4 ? walk(y, depth + 1) : {id:y.getId(), name:y.getName()}); }
+    return o; }
+  return {ok:true, tree:walk(fo, 0)};
+}
+// POST ghzdTrashEmpty {folder} — лише CFO; лише папка всередині «ГХЗД», у якій (з підпапками) НЕМАЄ файлів → у кошик
+function ghzdTrashEmpty(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return GHZD_DENY;
+  var fo = DriveApp.getFolderById(String(b.folder || '')); if (!_ghzdUnderRoot(fo)) return {ok:false, error:'поза папкою ГХЗД'};
+  var root = String((_ghzdSettings()['Загальні'] || {}).FOLDER_ROOT || ''); if (fo.getId() === root) return {ok:false, error:'кореневу не чіпаємо'};
+  var files = [];
+  (function walk(d, path){ var fi = d.getFiles(); while (fi.hasNext()) files.push(path + '/' + fi.next().getName()); var di = d.getFolders(); while (di.hasNext()){ var y = di.next(); walk(y, path + '/' + y.getName()); } })(fo, fo.getName());
+  if (files.length) return {ok:false, notEmpty:true, files:files};
+  if (b.dryRun) return {ok:true, dryRun:true, empty:true, name:fo.getName()};
+  fo.setTrashed(true); return {ok:true, trashed:fo.getName()};
 }
