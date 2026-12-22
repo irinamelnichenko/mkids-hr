@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.770', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.771', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -57071,9 +57071,9 @@ function ghzdList(p){
   var ym = /^\d{4}-\d{2}$/.test(String(p.ym || '')) ? String(p.ym) : _ymNow();
   var b = _ghzdBuild(ym, au, {uo:String(p.uo || '') === '1'}), pack = String(p.pack || '').trim();
   var rows = pack ? b.rows.filter(function(k){ return k.pack === pack; }) : b.rows;
-  if (au.role === 'director') rows = rows.map(_ghzdNoSums);   // v7.770: директору — без сум і розрахунку
-  var packs = _ghzdPacks().filter(function(x){ return x.ym === ym; }).map(function(x){ return {pack:x.pack, n:x.n, total:x.total, at:x.at, by:x.by, status:x.status}; });
-  return {ok:true, ym:ym, role:au.role, locs:au.locs || [], rate:b.rate, wd:b.wd, rows:rows, packs:packs, uoErr:b.uoErr, startYm:b.startYm, started:b.started,
+  var dir = au.role === 'director'; if (dir) rows = rows.map(_ghzdNoSums);   // v7.770: директору — без сум і розрахунку
+  var packs = _ghzdPacks().filter(function(x){ return x.ym === ym; }).map(function(x){ return {pack:x.pack, n:x.n, total:dir ? undefined : x.total, at:x.at, by:x.by, status:x.status}; });
+  return {ok:true, ym:ym, role:au.role, locs:au.locs || [], rate:dir ? (b.rate > 0 ? -1 : 0) : b.rate, wd:b.wd, rows:rows, packs:packs, uoErr:b.uoErr, startYm:b.startYm, started:b.started,
     settings:(au.role === 'cfo' || au.role === 'lawyer' || au.role === 'owner') ? b.S : null, locsAll:_ghzdPackList(b.S), packs2:_ghzdPackList(b.S)};
 }
 // GET ghzdCandidates&q= — картки для «Додати дитину» (своя локація для директора)
@@ -57667,7 +57667,13 @@ function _ghzdCycRows(){
 }
 function _ghzdCycWrite(u){
   var row = ["'" + u.ym, u.pack, u.loc, u.st, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), u.by || '', JSON.stringify(u.hist || []), u.sub || '', JSON.stringify(u.uoNos || {}), u.note || '', u.test ? 'так' : ''];
-  var sh = _ghzdSheet('cyc'); if (u.row > 0) sh.getRange(u.row, 1, 1, row.length).setValues([row]); else { sh.appendRow(row); u.row = sh.getLastRow(); }
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);   // v7.771: рядок шукаємо заново під замком (паралельні дії / видалення тесту)
+  try {
+    var sh = _ghzdSheet('cyc'), v = sh.getDataRange().getValues(), at = -1;
+    for (var i = 1; i < v.length; i++) if (_ghzdSigKeyOf(v[i][0]) === u.ym && String(v[i][1]).trim() === u.pack && String(v[i][2]).trim() === u.loc && /^так$/i.test(String(v[i][10] || '')) === !!u.test) at = i + 1;
+    if (at > 0 && u.row < 0 && u.hist.length === 1) return;   // уже сформовано паралельно — дубль не пишемо
+    if (at > 0){ sh.getRange(at, 1, 1, row.length).setValues([row]); u.row = at; } else { sh.appendRow(row); u.row = sh.getLastRow(); }
+  } finally { lock.releaseLock(); }
 }
 function _ghzdCycMove(u, to, who, note){
   u.hist = (u.hist || []).concat([{from:u.st || '', st:to, at:Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), by:who, note:note || ''}]);

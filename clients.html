@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.770"></script>
+<script src="locswitch.js?v=7.771"></script>
 <script src="dev_report.js?v=7.603"></script><script src="growth.js?v=7.603"></script>   <!-- v7.602 «📏 Вага і зріст» -->   <!-- v7.599 «📄 Звіт для батьків (PDF)» у вкладці «Розвиток» -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Клієнти</title>
@@ -1016,7 +1016,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
       <!-- Tab 8: Документи -->
       <div class="tab-pane" id="tp8" data-permission="card-child-banner">
         <!-- v7.389: посилання на документи (Google Drive) -->
-        <div id="gzCardBox"></div>   <!-- v7.770: блок ГХЗД (ті самі дані, що на вкладці ГХЗД) -->
+        <div id="gzCardBox"></div>   <!-- v7.771: блок ГХЗД (ті самі дані, що на вкладці ГХЗД) -->
         <div class="section-hd">📎 ДОКУМЕНТИ (посилання на Google Drive)</div>
         <div id="cDocsBox"></div>
         <div style="margin:4px 0 14px"><button type="button" class="btn btn-secondary btn-sm" onclick="addChildDoc()">＋ Документ</button>
@@ -3382,7 +3382,7 @@ function calcStats(locsArr, groupFilter){
 }
 
 function toggleOnlyDebtors(){ S.onlyDebtors=!S.onlyDebtors; renderClients(); }
-// ═══ v7.770 ГХЗД у картці дитини: позначка, пакет, поля (одне джерело з вкладкою ГХЗД), червоним — чого бракує ═══
+// ═══ v7.771 ГХЗД у картці дитини: позначка, пакет, поля (одне джерело з вкладкою ГХЗД), червоним — чого бракує ═══
 async function _gzGet(action, q){ var u=action+'&actorId='+encodeURIComponent((S.user||{}).id||''); Object.keys(q||{}).forEach(function(k){ u+='&'+k+'='+encodeURIComponent(q[k]); }); return apiGet(u); }
 async function _gzPost(body){ body.actorId=(S.user||{}).id||''; var r=await apiPost(body); if(!r||!r.ok||r._assumed) throw new Error((r&&(r._assumed?'сервер не підтвердив':r.error))||'немає зв\'язку'); return r; }
 async function toggleOnlyGhzd(){
@@ -3604,7 +3604,7 @@ function renderClients(){
     if(!c||!c.name) return false;
     if(payIds[id]) return false;
     if(!_isLiveCardStatus(c.status)) return false;   // v7.280: випускники/розірвані — не «нові»
-    if(S.onlyGhzd && !(S.ghzdIds||{})[id]) return false;   // v7.770
+    if(S.onlyGhzd && !(S.ghzdIds||{})[id]) return false;   // v7.771
     if(!isHR()&&c.loc!==S.user.loc) return false;
     if(S.listLoc&&!searching&&c.loc!==S.listLoc) return false;
     if(S.listLocType&&!searching&&getLocTypeByLoc(c.loc)!==S.listLocType) return false;
@@ -3698,7 +3698,7 @@ function renderClients(){
       var children=grp.children.filter(function(ch){
         if(!_listIsLive(ch)) return false;   // v7.282: лише жива картка в основній таблиці
         if(S.onlyDebtors && ch.status!=='debt' && ch.status!=='nopay') return false;
-        if(S.onlyGhzd && !(S.ghzdIds||{})[ch.id]) return false;   // v7.770
+        if(S.onlyGhzd && !(S.ghzdIds||{})[ch.id]) return false;   // v7.771
         if(S.selStatus){
           var chSt=(ch.status==='nopay'?'debt':ch.status);
           if(chSt!==S.selStatus) return false;
@@ -4567,7 +4567,7 @@ function switchTab(i){
   if(i===8) renderDevelopmentTab();   // v6.47.2: Розвиток — tab 8 (перед Документи)
   if(i===10) renderExtrasHistory();   // v7.108: Додаткові заняття + харчування по дитині
   if(i===11 && window.MkGrowth) MkGrowth.renderTab(true);   // v7.602 вага і зріст
-  if(i===9) renderGhzdCard();   // v7.770 ГХЗД
+  if(i===9) renderGhzdCard();   // v7.771 ГХЗД
 }
 
 // v7.108: історія ДОДАТКОВИХ занять (і харчування) КОНКРЕТНОЇ дитини за рік, по місяцях.

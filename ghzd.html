@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.770"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.771"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -437,7 +437,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
 @media(max-width:768px){#gz .grid2,#gz .cols3{grid-template-columns:1fr}#gz .gz-bar select{flex:1}}
 </style>
 <script src="jszip.min.js?v=7.765"></script>
-<script src="pdf-lib.min.js?v=7.770"></script>   <!-- v7.770: один PDF усього пакета («Звірено») -->
+<script src="pdf-lib.min.js?v=7.771"></script>   <!-- v7.771: один PDF усього пакета («Звірено») -->
 <script src="xlsx.full.min.js"></script>
 </head>
 <body>
@@ -1400,8 +1400,8 @@ async function load(){
   try {
     ST.data = await gGet('ghzdList', {ym:ST.ym, uo:'1'});
     ST.role = ST.data.role;
-    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
-    if (ST.data.packs2 && ST.data.packs2.length) PACKS = ST.data.packs2;   // v7.770: пакети — з налаштувань
+    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : ST.data.rate < 0 ? 'норматив УО є' : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
+    if (ST.data.packs2 && ST.data.packs2.length) PACKS = ST.data.packs2;   // v7.771: пакети — з налаштувань
     document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir())
       : n === 'dir' ? CAN.dir() : n === 'sub' ? CAN.view() : n === 'nodir' ? !CAN.dir() : true)); });
     if (!ST._tab0){ ST._tab0 = 1; ST.tab = CAN.dir() ? 'dir' : CAN.law() ? 'sub' : ST.tab; }
@@ -1419,7 +1419,7 @@ function stLabel(c){ return {full:'<span class="ok">повний</span>', partia
 function renderKids(){
   var pk = $('fPack').value, rows = kidsOf(pk), h = '';
   if (!rows.length){ $('kidsWrap').innerHTML = '<div class="empty">Дітей ГХЗД ще немає. Додайте через «+ Дитина ГХЗД».</div>'; return; }
-  var tot = 0, n = 0, D = CAN.dir();   // v7.770: директору — без сум і розрахунку
+  var tot = 0, n = 0, D = CAN.dir();   // v7.771: директору — без сум і розрахунку
   h += '<table><thead><tr><th>Дитина</th><th>Пакет / картка</th><th>Тристоронній</th>' + (D ? '' : '<th>Оплата місяця</th><th class="num">Факт / договір</th>') + '<th>Місяць</th>' + (D ? '' : '<th class="num">ГХЗД</th>') + '<th>УО</th><th>Підписано</th></tr></thead><tbody>';
   rows.forEach(function(k){
     if (k.orphan){ h += '<tr><td colspan="9" class="bad">' + esc(k.name || k.id) + ' — картку не знайдено</td></tr>'; return; }
@@ -1549,7 +1549,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.770'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.771'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
@@ -1850,7 +1850,7 @@ async function loadAccess(){
 }
 async function setLawyer(id, on){ try { await gPost({action:'ghzdAccessSet', userId:id, on:on}); toast(on ? 'Призначено юристом ГХЗД' : 'Знято'); } catch(e){ toast(e.message, true); loadAccess(); } }
 
-// ══ v7.770 МІСЯЧНИЙ ЦИКЛ: «Мій пакет» (директор), «Подача» (юрист/CFO), «Інструкція» — правила лише з налаштувань ══
+// ══ v7.771 МІСЯЧНИЙ ЦИКЛ: «Мій пакет» (директор), «Подача» (юрист/CFO), «Інструкція» — правила лише з налаштувань ══
 var LIGHT = {red:'🔴', yellow:'🟡', green:'🟢'};
 ST.test = /[?&]test=1/.test(location.search);
 async function cycLoad(force){
