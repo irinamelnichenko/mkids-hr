@@ -3674,8 +3674,9 @@ if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
     {skip:[Q.skip(last, 'a', now, false), Q.skip(last, 'b', now, false), Q.skip(last, 'a', now, true), Q.skip({sig:'a', clean:false, at:now}, 'a', now, false), Q.skip({sig:'a', clean:true, at:0}, 'a', now, false), Q.skip(null, 'a', now, false)],
      clean:[Q.clean({ok:true, cellsWritten:0}), Q.clean({ok:true, cellsWritten:3}), Q.clean({ok:false}), Q.clean({ok:true, notFound:['x']}), Q.clean({ok:true, delegated:true})],
      groups:Object.keys(Q.groups([['Дата', 'Локація', 'x'], ['2027-01-05', 'Бігова', 1], ['2027-01-09', 'Бігова', 2], ['2026-12-30', 'Бігова', 3], ['2027-01-05', 'Кругла', 4]])).sort(),
+     audit:/_guardCanSkip\(_gl\[_ak\], _as, Date\.now\(\), st\.full\)/.test(fn('_auditExpRun')) && /full:_guardFullDay\(now\), sigs:_auditExpSigs/.test(fn('_auditExpPiggy')) && /return \{\};   \/\/ відмітки не прочитано/.test(fn('_auditExpSigs')),
      notes:/var NOTES_TICK_EVERY_MS = 8 \* 3600 \* 1000/.test(src) || /NOTES_TICK_EVERY_MS = 8 \*/.test(src), warm:/return _dsWarm\(c0\)/.test(src)},
-    {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], notes:true, warm:true});
+    {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], audit:true, notes:true, warm:true});
 }
 
 // ── v7.759: усі вбудовані скрипти сторінок компілюються (захист від «проковтнутого» коментарем коду) ──

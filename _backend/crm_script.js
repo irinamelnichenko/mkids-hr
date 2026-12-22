@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.761', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.762', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -17704,6 +17704,18 @@ function _auditExpLoc(loc, now){
   });
   return {loc:loc, issues:_auditEvalLoc(raw)};
 }
+// v7.761: відбиток входів звірки локації — картки + відмітки допів місяців-джерел + довідники + уроки предметників. {} — повний прогін.
+function _auditExpSigs(locs, now){
+  try {
+    now = now || new Date();
+    var y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), m = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M')), M = _auditExpMonths(y, m, PAY_BASE_YEAR, _isMonthClosed);
+    var cs = _guardCardSigs(locs), ms = _guardMarkSigs(locs, M.src), pr = _guardHash(_guardSheetText('Predmetnyky_Lessons') + _guardSheetText('Predmetnyky_Assignments')), out = {};
+    if (M.src.length && !Object.keys(ms).length) return {};   // відмітки не прочитано — без пропуску
+    var mk = M.disc.concat(M.src).map(function(x){ return x.y + '-' + x.m; }).join(',');
+    (locs || []).forEach(function(l){ if (!cs[l]) return; out[l] = _guardHash(cs[l] + '|' + M.src.map(function(x){ return ms[l + '|' + x.y + '|' + x.m] || ''; }).join(',') + '|' + pr + '|' + mk); });
+    return out;
+  } catch(e){ return {}; }
+}
 function _auditExpDay(){ return Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'); }
 function _auditExpSave(st){ PropertiesService.getScriptProperties().setProperty(AUDIT_EXP_KEY, JSON.stringify(st)); }
 function _auditExpLoad(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(AUDIT_EXP_KEY) || 'null'); } catch(_e){ return null; } }
@@ -17716,11 +17728,17 @@ function _auditExpStart(){
 function _auditExpRun(){
   var st = _auditExpLoad(); if (!st || st.pos >= st.locs.length) return;
   var t0 = Date.now();
+  var _gl = _guardSigLoad(), _gd = false;
   while (st.pos < st.locs.length && Date.now() - t0 < AUDIT_EXP_BUDGET_MS){
-    var r = _auditExpLoc(st.locs[st.pos]);
+    var _al = st.locs[st.pos], _ak = 'a|' + _al, _as = (st.sigs || {})[_al] || '';
+    // v7.761: картки, відмітки, довідники й уроки предметників не змінились і минулого разу розбіжностей не було — та сама відповідь (понеділок — повністю)
+    if (_as && _guardCanSkip(_gl[_ak], _as, Date.now(), st.full)){ st.skipped = (st.skipped || 0) + 1; st.pos++; _auditExpSave(st); continue; }
+    var r = _auditExpLoc(_al);
     if (r.issues.length) st.res.push({loc:r.loc, issues:r.issues.map(function(x){ return String(x).slice(0, 400); })});
+    if (_as){ _gl[_ak] = {sig:_as, clean:!r.issues.length, at:Date.now()}; _gd = true; }
     st.pos++; _auditExpSave(st);
   }
+  if (_gd) _guardSigSave(_gl);
   if (st.pos >= st.locs.length){ st.done = new Date().toISOString(); _auditExpSave(st); }
 }
 // v7.611: тригерів у проєкті — ліміт Google (20), тож звірка їде на 5-хвилинному тригері (v7.613: invoiceQueueTick, не tgSlaCheck — SLA лідів першочергово): з 05:00 — пачками ≤ 4 хв,
@@ -17735,7 +17753,7 @@ function _auditExpPiggy(){
   var last = Number(P.getProperty('AUDIT_EXP_LAST')) || 0; if (Date.now() - last < 4 * 60 * 1000) return;
   P.setProperty('AUDIT_EXP_LAST', String(Date.now()));
   var st = _auditExpLoad();
-  if (!st || st.day !== day){ _auditExpSave({day:day, locs:_auditExpLocs(), pos:0, res:[], started:now.toISOString()}); st = _auditExpLoad(); }
+  if (!st || st.day !== day){ var _locs = _auditExpLocs(); _auditExpSave({day:day, locs:_locs, pos:0, res:[], started:now.toISOString(), full:_guardFullDay(now), sigs:_auditExpSigs(_locs, now)}); st = _auditExpLoad(); }
   if (st && st.day === day && st.pos < st.locs.length){
     var _al = LockService.getUserLock();   // два тіки поспіль не ганяють ту саму пачку
     if (_al.tryLock(0)){ try { _auditExpRun(); } finally { _al.releaseLock(); } }
@@ -37604,7 +37622,7 @@ function _healthPrepayLeft(sc, fee){
 // v7.761 Чиста (тест): розбіжність картка ↔ Payment _27 — не різниця, якщо дитина стартує пізніше місяця
 //   (дата адаптації, інакше договору > останній день місяця). → причина або ''
 function _healthLateStart(c, ymLast){
-  var st = (c && (c.adapt || c.contract)) || '';
+  var st = String((c && (c.adapt || c.contract)) || '').slice(0, 10);
   return st && st > ymLast ? 'старт ' + st.split('-').reverse().join('.') : '';
 }
 // v7.761: причина не рахувати різницю (передоплата / онлайн / пізній старт) або ''. getters — для тестів.
