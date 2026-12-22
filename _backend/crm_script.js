@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.767', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.768', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -57283,22 +57283,29 @@ function ghzdSpec(p){
   if (last){ var lk = {}; last.kids.forEach(function(k){ lk[k.id] = k.name; }); var cids = cur.filter(function(k){ return k.inPack; }).map(function(k){ return k.id; });
     comp = _ghzdCompDiff(Object.keys(lk), cids); comp.addedNames = comp.added.map(function(id){ var k = cur.filter(function(x){ return x.id === id; })[0]; return k ? k.name : id; });
     comp.leftNames = comp.left.map(function(id){ return lk[id] || id; }); comp.vs = last.ym; }
-  // v7.767: ЧЕРНЕТКА додаткової угоди й специфікації (за № specNo): без змін — як було; вибулі — отримані місяці × норматив; нові — місяці до кінця року
+  // v7.767: ЧЕРНЕТКА додаткової угоди й специфікації (за № specNo). Зміни — відносно ПОПЕРЕДНЬОГО місяця (поданий пакет / грудневий знімок):
+  //   вибулі — отримані місяці × норматив (= місяці за специфікацією мінус ті, що після останнього поданого місяця); нові — місяці до кінця року; решта — без змін
   var KS = S['Кар\'єрна'] || {}, specYear = Number(KS.specYear) || Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)), draft = [], notes = [];
-  if (spec.length){
-    spec.forEach(function(s){ var key = _ghzdNameKey(s.name), L = left.filter(function(x){ return _ghzdNameKey(x.name) === key; })[0];
-      var rate = s.rate || _ghzdRate(S, specYear);
-      if (L){ var got = L.months.filter(function(mm){ return Number(mm.slice(0, 4)) === specYear; }).length;
-        if (!got){ got = s.months; notes.push(s.name + ': вибув(ла), але отриманих місяців у системі немає — залишено ' + s.months + ' міс. зі специфікації, перевірте'); }
-        draft.push({name:s.name, rate:rate, months:got, sum:rate * got, mark:'вибув(ла)'}); }
-      else draft.push({name:s.name, rate:rate, months:s.months, sum:rate * s.months, mark:''}); });
+  var prevP = P.filter(function(x){ return x.ym < ym; }).sort(function(a, b){ return a.ym < b.ym ? 1 : -1; })[0] || null;
+  var inNow = {}; cur.filter(function(k){ return k.inPack; }).forEach(function(k){ inNow[_ghzdNameKey(k.name)] = k; });
+  var dLeft = prevP ? prevP.kids.filter(function(k){ return !inNow[_ghzdNameKey(k.name)]; }) : [];
+  var dAdded = prevP ? cur.filter(function(k){ return k.inPack && !sk[_ghzdNameKey(k.name)] && !prevP.kids.some(function(x){ return _ghzdNameKey(x.name) === _ghzdNameKey(k.name); }); }) : [];
+  var leftKey = {}; dLeft.forEach(function(k){ leftKey[_ghzdNameKey(k.name)] = k; });
+  if (spec.length && prevP){
     var newYear = Number(ym.slice(0, 4)) > specYear;
-    if (newYear) notes.push('Специфікація № ' + (KS.specNo || '?') + ' — на ' + specYear + ' рік; для ' + ym.slice(0, 4) + ' потрібен новий договір/специфікація з УО. Чернетка лише для звірки.');
-    added.forEach(function(a){ var rate = _ghzdRate(S, newYear ? Number(ym.slice(0, 4)) : specYear), mo = 12 - m + 1; draft.push({name:a.name, rate:rate, months:mo, sum:rate * mo, mark:'новий(а)'}); });
+    spec.forEach(function(s){ var key = _ghzdNameKey(s.name), rate = s.rate || _ghzdRate(S, specYear);
+      if (leftKey[key] && !newYear){ var lastM = P.filter(function(x){ return Number(x.ym.slice(0, 4)) === specYear && x.kids.some(function(k){ return _ghzdNameKey(k.name) === key; }); })
+          .map(function(x){ return Number(x.ym.slice(5, 7)); }).sort(function(a, b){ return b - a; })[0] || (m - 1);
+        var got = Math.max(0, s.months - (12 - lastM));
+        draft.push({name:s.name, rate:rate, months:got, sum:rate * got, mark:'вибув(ла) після ' + GHZD_MON[lastM - 1]}); }
+      else draft.push({name:s.name, rate:rate, months:s.months, sum:rate * s.months, mark:''}); });
+    if (newYear) notes.push('Специфікація № ' + (KS.specNo || '?') + ' — на ' + specYear + ' рік; для ' + ym.slice(0, 4) + ' потрібна нова специфікація до договору з УО. Чернетка лише для звірки.');
+    dAdded.forEach(function(a){ var rate = _ghzdRate(S, newYear ? Number(ym.slice(0, 4)) : specYear), mo = 12 - m + 1; draft.push({name:a.name, rate:rate, months:mo, sum:rate * mo, mark:'новий(а)'}); });
   }
+  if (!prevP) notes.push('Немає поданого пакета за попередній місяць — порівнювати нема з чим');
   var dTotal = draft.reduce(function(a, x){ return a + x.sum; }, 0);
   return {ok:true, ym:ym, spec:spec, uploaded:spec.length ? spec[0].at + ' · ' + spec[0].file : '', left:left, added:added, same:same, composition:comp, rate:B.rate, cur:cur.map(function(k){ return {name:k.name, cardLoc:k.cardLoc, inPack:k.inPack}; }),
-    draft:{needed:!!(left.length || added.length), no:(Number(KS.specNo) || 0) + 1, rows:draft, total:dTotal, totalWords:_ghzdWords(dTotal), notes:notes,
+    draft:{needed:!!(dLeft.length || dAdded.length), vs:prevP ? prevP.ym : '', left:dLeft.map(function(k){ return k.name; }), added:dAdded.map(function(k){ return k.name; }), no:(Number(KS.specNo) || 0) + 1, rows:draft, total:dTotal, totalWords:_ghzdWords(dTotal), notes:notes,
       contractNo:KS.contractNo || '', contractDate:KS.contractDate || '', y:Number(ym.slice(0, 4))}};
 }
 // ── Налаштування й доступ (CFO) ──

@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.767"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.768"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -1541,7 +1541,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.767'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.768'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
@@ -1762,14 +1762,14 @@ async function loadSpec(){
     h += '<div class="mut">Чернетка — нічого не фіналізовано. Попередня специфікація: ' + (j.uploaded ? esc(j.uploaded) + ' (' + j.spec.length + ' дітей)' : 'не завантажена') + '</div>';
     if (j.composition && j.composition.changed) h += '<div class="wrn">⚠️ Змінилась кількість дітей у порівнянні з актом ' + esc(j.composition.vs) + ' — потрібна додаткова угода. Додались: ' + esc(j.composition.addedNames.join(', ') || '—') + '. Вибули: ' + esc(j.composition.leftNames.join(', ') || '—') + '</div>';
     if (j.spec.length){
-      h += '<div class="cols3"><div><h4>Вибули (' + j.left.length + ')</h4><table class="mini"><tr><th>Дитина</th><th>Отримано компенсацію за</th><th class="num">Сума</th></tr>' + j.left.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td>' + (x.n ? x.n + ' міс.: ' + esc(x.months.join(', ')) : '—') + '</td><td class="num">' + money(x.sum) + '</td></tr>'; }).join('') + '</table></div>' +
-        '<div><h4>Додались (' + j.added.length + ')</h4><table class="mini">' + j.added.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td class="mut">' + esc(x.cardLoc) + '</td><td>' + esc(x.tri ? x.tri.no : '') + '</td></tr>'; }).join('') + '</table></div>' +
-        '<div><h4>Без змін (' + j.same.length + ')</h4><table class="mini">' + j.same.map(function(x){ return '<tr><td>' + esc(x.name) + '</td></tr>'; }).join('') + '</table></div></div>';
+      h += '<div class="cols3"><div><h4>У специфікації, але не в поточному складі (' + j.left.length + ')</h4><table class="mini"><tr><th>Дитина</th><th>Отримано компенсацію за</th><th class="num">Сума</th></tr>' + j.left.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td>' + (x.n ? x.n + ' міс.: ' + esc(x.months.join(', ')) : '—') + '</td><td class="num">' + money(x.sum) + '</td></tr>'; }).join('') + '</table></div>' +
+        '<div><h4>Немає в специфікації (' + j.added.length + ')</h4><table class="mini">' + j.added.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td class="mut">' + esc(x.cardLoc) + '</td><td>' + esc(x.tri ? x.tri.no : '') + '</td></tr>'; }).join('') + '</table></div>' +
+        '<div><h4>Є і там, і там (' + j.same.length + ')</h4><table class="mini">' + j.same.map(function(x){ return '<tr><td>' + esc(x.name) + '</td></tr>'; }).join('') + '</table></div></div>';
     }
     if (j.draft && j.draft.rows.length){ var d = j.draft;
       h += '<div class="pcard"><div class="ph"><b>Чернетка додаткової угоди № ' + d.no + ' і специфікації</b> ' + (d.needed ? '<span class="warn">потрібна — склад змінився</span>' : '<span class="mut">склад без змін — угода не потрібна</span>') + '</div>' +
         d.notes.map(function(n){ return '<div class="wrn">' + esc(n) + '</div>'; }).join('') +
-        '<div class="sum">Разом: <b>' + money(d.total) + '</b> грн (' + esc(d.totalWords) + ') · рядків ' + d.rows.length + '</div>' +
+        '<div class="mut">Порівняння з ' + esc(d.vs ? ymLabel(d.vs) : '—') + ': вибули — ' + esc((d.left || []).join(', ') || 'нікого') + '; нові — ' + esc((d.added || []).join(', ') || 'нікого') + '</div>' + '<div class="sum">Разом: <b>' + money(d.total) + '</b> грн (' + esc(d.totalWords) + ') · рядків ' + d.rows.length + '</div>' +
         (CAN.law() ? '<div class="row"><button class="btn ghost" onclick="draftDl()">⬇ Чернетка: угода (docx) + специфікація (xlsx)</button></div>' : '') +
         '<details><summary>Рядки специфікації</summary><table class="mini"><tr><th>#</th><th>Дитина</th><th class="num">Сума/міс</th><th class="num">Місяців</th><th class="num">Сума</th><th></th></tr>' +
         d.rows.map(function(x, i){ return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="num">' + money(x.rate) + '</td><td class="num">' + x.months + '</td><td class="num">' + money(x.sum) + '</td><td class="mut">' + esc(x.mark) + '</td></tr>'; }).join('') + '</table></details></div>';
