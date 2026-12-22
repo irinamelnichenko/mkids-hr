@@ -3535,7 +3535,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {tiles:true, od:[true, true, true, true, true], cred:[true, true, true, true, true, true], toggle:true, loc:[true, true, true], bt:'loc'});
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
   check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
-    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.75[4-9]/.test(sw)}, {click:true, key:true, cache:true});
+    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.7(5[4-9]|[6-9]\d)/.test(sw)}, {click:true, key:true, cache:true});
 }
 
 // ── v7.755: «🔴 Боржники» — ПІБ до 18 символів; «🛡 Захист CFO» — черга, звіт 09:00 особисто CFO, кнопка «Записати суму експорту» ──
@@ -4002,6 +4002,42 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
      pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
     {bal: [true, true, false, true, false], refresh: [false, true], auto: [true, true, false], post: [true, true, true, false, false, false, false], gate: true, fd: true, rc: true, pages: true});
+}
+
+// v7.764 ГХЗД: розрахунок суми, пропис, чинний тристоронній договір, план синхронізації з таблицею УО, склад пакета
+{
+  const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
+    fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
+    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'),
+    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose};'].join('\n'))({formatDate: () => ''});
+  const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
+  // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
+  const part = [15, 5, 5, 10, 10].map((d) => G.calc(d / 22 * 25500, 25500, 7852, 22, true).sum);
+  check('ГХЗД v7.764: сума', 'повний = норматив; неповний (Дарницький) = round(норматив / робочі дні) × оплачені дні; Тичини/Кар\'єрна — неповний не оплачується; пропис і тисячі',
+    {wd, full: c(25500, 25500, true), over: c(26000, 25500, false).status, part, total: 34 * 7852 + part.reduce((a, b) => a + b, 0), no: c(12750, 25500, false).status, nopay: c(0, 25500, true).status,
+     w: [G.words(283033), G.words(7852), G.words(1), G.words(2021000), G.words(329784)], m: G.money(353340)},
+    {wd: 22, full: {status: 'full', days: 22, sum: 7852}, over: 'full', part: [5355, 1785, 1785, 3570, 3570], total: 283033, no: 'partialNo', nopay: 'nopay',
+     w: ['двісті вісімдесят три тисячі тридцять три', 'сім тисяч вісімсот п\'ятдесят дві', 'одна', 'два мільйони двадцять одна тисяча', 'триста двадцять дев\'ять тисяч сімсот вісімдесят чотири'], m: '353 340'});
+  const H = [{no: 'ОП-1', date: '2026-09-01', from: '2026-09'}, {no: 'ОП-2', date: '2027-01-05', from: '2027-01'}];
+  const uo = [['1', 'Іваненко Марія Петрівна', '01.02.2021', 'І-БК', '123456', '01.09.2026', 'видалена', 'Іваненко О.', '', '03.12.2026'],
+              ['2', 'Петренко Іван', '05.05.2021', '1-БК', '654321', '', 'дитина оформлена ЗДО № 5 вибув', '', '', ''], ['', '', '', '', '', '', '', '', '', '']];
+  const P = G.plan(uo, [{id: 'a', name: 'Іваненко Марія', dob: '2021-02-01', series: 'І-БК', no: '123456'}, {id: 'b', name: 'Петренко Іван', dob: '2021-05-06', series: 'I-БК', no: '654321'},
+    {id: 'c', name: 'Новенький Олег', dob: '2022-03-03', series: 'І-БК', no: '777777', parent: 'Новенька Ольга'}, {id: 'd', name: 'Без Свідоцтва', series: '', no: ''}]);
+  check('ГХЗД v7.764: договори й таблиця УО', 'чинний тристоронній — за місяцем; ключ свідоцтва стійкий до 1-/I-/І-; нові — у кінець з наступним №; наявні не перезаписуються, лише розбіжності',
+    {t: [G.tri(H, '2026-08'), (G.tri(H, '2026-12') || {}).no, (G.tri(H, '2027-03') || {}).no], ck: [G.ck('1-БК', '№ 123456'), G.ck('I-БK', '123456'), G.ck('', '1')], cp: G.cp('1-БК № 757597'),
+     add: P.add.map((a) => [a.values.join('|'), a.h]), diffs: P.diffs.map((d) => d.id + ':' + d.diffs.length), matched: P.matched.map((m) => m.row + ':' + m.status), noCert: P.noCert,
+     comp: G.comp(['a', 'b', 'c'], ['b', 'c', 'd']), same: G.comp(['a'], ['a']).changed,
+     purp: [G.purp('Оплата за 11.2026 акт №Ч/2-26/13-11 зг. дог. № Ч/2-26/13', '2026-12-05'), G.purp('ГХЗД акт № 11-12', '2027-01-10')]},
+    {t: [null, 'ОП-1', 'ОП-2'], ck: ['І-БК|123456', 'І-БК|123456', ''], cp: {series: 'І-БК', no: '757597'},
+     add: [['3|Новенький Олег|03.03.2022|І-БК|777777', 'Новенька Ольга']], diffs: ['b:1'], matched: ['4:видалена', '5:дитина оформлена ЗДО № 5 вибув'], noCert: ['d'],
+     comp: {changed: true, added: ['d'], left: ['a']}, same: false, purp: [{ym: '2026-11', tri: 'Ч/2-26/13'}, {ym: '2026-12', tri: ''}]});
+  const k = {calc: {status: 'full', sum: 7852}, tri: null, parentDate: '', gen: '', rep: {name: 'X'}, series: 'І-БК', certNo: '1', uo: {status: 'дитина оформлена ЗДО', diffs: []}, inPack: true, signed: false};
+  check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
+    {d: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
+    {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
+  const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
+  const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
+  check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

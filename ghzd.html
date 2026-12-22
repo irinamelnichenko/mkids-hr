@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<script src="locswitch.js?v=7.764"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>m.kids System — ГХЗД</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#FF6B35">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="m.kids System">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--green:#27ae60;--red:#c0392b;--blue:#2980b9;--dark:#1a2332;--dark2:#2c3e50;--gray:#7f8c8d;--gray2:#bdc3c7;--bg:#f0f4f8;--white:#fff;--r:10px;--org:#e67e22}
+body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
+button{font-family:inherit;cursor:pointer}input,select{font-family:inherit;font-size:14px;padding:7px 10px;border:1.5px solid var(--gray2);border-radius:8px;background:#fff}
+.wrap{max-width:1300px;margin:0 auto;padding:22px 18px 60px}
+.hd{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}.hd h1{font-size:24px;font-weight:900;color:var(--dark)}
+.hd-meta{font-size:12px;color:var(--gray);font-weight:500}
+.btn{padding:8px 14px;border:none;border-radius:var(--r);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px;background:var(--green);color:#fff}
+.btn.ghost{background:#fff;color:var(--dark2);border:1.5px solid var(--gray2)}.btn.sm{padding:5px 10px;font-size:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}.tab{padding:8px 14px;border-radius:20px;border:1.5px solid var(--gray2);background:#fff;font-weight:600;font-size:13px}
+.tab.on{background:var(--dark2);color:#fff;border-color:var(--dark2)}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;padding:9px 8px;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gray);border-bottom:2px solid var(--gray2)}
+td{padding:9px 8px;border-bottom:1px solid #eef2f6;vertical-align:top}td.num,th.num{text-align:right;white-space:nowrap}
+table.mini td,table.mini th{padding:5px 7px;font-size:12px}
+tr.total td{font-weight:800;border-top:2px solid var(--gray2);background:#f4f7fa}
+.flags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.flags span,.chips span{background:#fff4e5;color:#9a5b00;border-radius:10px;padding:1px 8px;font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chips span{font-size:12px;padding:3px 10px}
+.ok{color:var(--green);font-weight:600}.warn{color:var(--org);font-weight:600}.bad{color:var(--red);font-weight:600}.mut{color:var(--gray);font-size:12px}
+.err{background:#fdf2f2;border:1px solid #fca5a5;color:var(--red);padding:9px 12px;border-radius:var(--r);margin:6px 0;font-weight:600}
+.wrn{background:#fff8e6;border:1px solid #f5c26b;color:#8a5300;padding:9px 12px;border-radius:var(--r);margin:6px 0}
+.okb{background:#eafaf0;border:1px solid #9be3b5;color:#1e7a45;padding:9px 12px;border-radius:var(--r);margin:6px 0;font-weight:600}
+.sum{margin:8px 0;font-size:14px}
+.pcard{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.05)}.ph{margin-bottom:8px;font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.row.end{justify-content:flex-end;margin-top:14px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid2 label{display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--gray);gap:3px}
+.grid2 label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--dark2)}
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--blue);font-weight:600;font-size:13px}
+h3{margin-bottom:12px}h4{margin:14px 0 6px;font-size:13px}
+.modal{position:fixed;inset:0;background:rgba(20,30,45,.45);display:flex;align-items:flex-start;justify-content:center;z-index:1000;overflow:auto;padding:40px 12px}
+.mbox{background:#fff;border-radius:14px;padding:20px;max-width:760px;width:100%}
+.cand{padding:6px 0;border-bottom:1px solid #eef2f6;display:flex;gap:8px;align-items:center}
+.loading{display:flex;align-items:center;justify-content:center;padding:30px;gap:12px;color:var(--gray)}
+.spinner{width:26px;height:26px;border:3px solid #e8ecf0;border-top-color:var(--green);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none!important}.empty{text-align:center;padding:26px;color:var(--gray)}
+.toast{position:fixed;right:16px;bottom:16px;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;z-index:2000;max-width:420px}.toast.bad{background:var(--red)}
+tr.hasflag td:first-child{border-left:3px solid #f5c26b}
+@media(max-width:800px){.grid2,.cols3{grid-template-columns:1fr}}
+</style>
+<script src="jszip.min.js?v=7.764"></script>
+<script src="xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="hd"><div style="flex:1;min-width:240px"><h1>⚖️ ГХЗД</h1><div class="hd-meta" id="meta">завантаження…</div></div>
+    <button class="btn ghost" onclick="location.href='index.html'">← До CRM</button></div>
+  <div class="filters"><select id="fYm"></select><select id="fPack"></select>
+    <button class="btn ghost" onclick="load()">🔄 Оновити</button>
+    <button class="btn" data-need="any" onclick="addKidDlg()">+ Дитина ГХЗД</button></div>
+  <div class="tabs">
+    <button class="tab on" data-t="kids">Діти</button><button class="tab" data-t="pack">Пакет місяця</button><button class="tab" data-t="flags">Позначки</button>
+    <button class="tab" data-t="uo" data-need="law">Оплати від УО</button><button class="tab" data-t="spec" data-need="law">Специфікація</button>
+    <button class="tab" data-t="sync" data-need="law">Таблиця УО</button><button class="tab" data-t="set" data-need="law">Налаштування</button><button class="tab" data-t="acc" data-need="cfo">Доступ</button>
+  </div>
+  <div class="pane card" id="p_kids"><div id="kidsWrap"></div></div>
+  <div class="pane hidden" id="p_pack"><div class="mut" style="margin-bottom:8px">Перед видачею документи перевіряються: сума таблиці, «Разом», пропис, однакові списки. Помилка — документ не видається.</div><div id="packWrap"></div></div>
+  <div class="pane hidden" id="p_flags"><div id="flagsWrap"></div></div>
+  <div class="pane hidden card" id="p_uo"><div class="row"><button class="btn" data-need="cfo" onclick="uoBank(this)">🏦 Підтягнути надходження з банку</button><button class="btn ghost" data-need="cfo" onclick="refundDlg()">+ Повернення клієнту</button></div><div id="uoWrap"></div></div>
+  <div class="pane hidden card" id="p_spec"><div class="row"><button class="btn" onclick="specUpload()">📄 Завантажити попередню специфікацію (docx / xlsx)</button><span class="mut">Кар'єрна · лише CFO і юрист</span></div><div id="specWrap"></div></div>
+  <div class="pane hidden card" id="p_sync"><div class="mut">Дарницький район (Осокорки, Позняки): у таблицю УО пишемо лише нових дітей у кінець — стовпці A, B, C, D, E, H. Наявні рядки не змінюються й не видаляються; F, G, J лише читаються.</div>
+    <div class="row"><button class="btn" onclick="uoSync(false,this)">🔍 Перевірити (dryRun)</button><button class="btn ghost" onclick="uoSync(true,this)">✍️ Записати нових</button></div><div id="syncWrap"></div></div>
+  <div class="pane hidden" id="p_set"><div id="setWrap"></div></div>
+  <div class="pane hidden card" id="p_acc"><div id="accWrap"></div></div>
+</div>
+<div class="modal hidden" id="modal" onclick="if(event.target===this)closeM()"><div class="mbox" id="mBody"></div></div>
+<script>
+'use strict';
+/* v7.151 токен-авторизація: ЄДИНИЙ перехоплювач fetch — додає токен у КОЖЕН запит до бекенду
+   (GET -> &token=, POST -> у тіло) і ловить відмову code:'AUTH' (сесія протухла) -> логін.
+   Ідемпотентний: повторне підключення нічого не робить. Усі опції захищені від undefined. */
+(function(){
+  if (window.__mkFetchTokenPatched) return; window.__mkFetchTokenPatched = true;
+  var _of = window.fetch.bind(window);
+  function _tok(){ try { return (JSON.parse(localStorage.getItem('mkids_session')||'null')||{}).token || ''; } catch(e){ return ''; } }
+  /* Сесія протухла -> чистимо і кидаємо на логін. Спрацьовує рівно один раз.
+     Відмову «Доступ лише до своєї локації» НЕ чіпаємо — то не протухла сесія, а брак прав. */
+  function _kick(){
+    if (window.__mkAuthKicked) return; window.__mkAuthKicked = true;
+    try { localStorage.removeItem('mkids_session'); } catch(_e){}
+    try { alert('Сесія закінчилась, увійдіть знову'); } catch(_e){}
+    try { window.location.href = 'index.html'; } catch(_e){}
+  }
+  /* Відповідь Apps Script приходить БЕЗ Content-Length (chunked), тож розмір наперед невідомий:
+     читаємо лише ПЕРШИЙ чанк клона. Оригінал не чіпаємо, виклик не блокуємо. */
+  function _watch(r){
+    try {
+      var c = r.clone();
+      if (!c.body || !c.body.getReader) return r;
+      var rd = c.body.getReader();
+      rd.read().then(function(res){
+        try {
+          if (res && res.value){
+            var s = new TextDecoder('utf-8').decode(res.value);
+            if (s.indexOf('"AUTH"') >= 0 && s.indexOf('Не авторизовано') >= 0) _kick();
+            /* v7.333: бекенд не прийняв ЦЕЙ токен (прострочений / чужий підпис) — один раз на перелогін.
+               Запам'ятовуємо токен, щоб не зациклитись, якщо й новий раптом не прийметься. */
+            else if (s.indexOf('"authStale"') >= 0){
+              var _st = _tok(), _lastSt = ''; try { _lastSt = localStorage.getItem('mk_stale_tok') || ''; } catch(_e){}
+              if (_st && _st !== _lastSt){ try { localStorage.setItem('mk_stale_tok', _st); } catch(_e){} _kick(); }
+            }
+          }
+        } catch(_e){}
+        try { rd.cancel(); } catch(_e){}
+      }, function(){ try { rd.cancel(); } catch(_e){} });
+    } catch(_e){}
+    return r;
+  }
+  /* v7.288: порожній або прострочений токен у живій сесії → на логін одразу, а не
+     тихе опитування щохвилини без токена (бейдж задач). Сесії без user.id
+     (екран логіна, старі) не чіпаємо — їх ведуть readSession/_showStaleSession. */
+  function _tokExpired(t){
+    try {
+      var dot = t.indexOf('.'); if (dot <= 0) return true;
+      var p64 = t.slice(0, dot).replace(/-/g, '+').replace(/_/g, '/');
+      while (p64.length % 4) p64 += '=';
+      var pl = JSON.parse(decodeURIComponent(escape(atob(p64))));
+      return !pl || !pl.exp || Date.now() > Number(pl.exp);
+    } catch(_e){ return false; }   /* нечитабельний payload — хай вирішує бекенд */
+  }
+  function _checkTok(){
+    var s; try { s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); } catch(_e){ return true; }
+    if (!s || !s.user) return true;
+    if (!(Number(s.user.id) > 0)){ _kick(); return false; }   /* v7.491: сесія без id (старий вхід за паролем сторінки) — недійсна */
+    var t = String(s.token || '');
+    if (!t || _tokExpired(t)){ _kick(); return false; }
+    return true;
+  }
+  /* v7.501: кеші даних у браузері — ЧИЇ. Інший користувач (вийшов директор — зайшов CFO) → кеші попереднього видаляємо,
+     інакше картки / Payment / табель з обрізаного директорського набору показувались CFO. Повертає true, якщо очистили. */
+  var MK_DATA_CACHES = ['crm_clients_bday_cache_v4','crm_cli_v3','crm_locs_v3','crm_pay_v3','crm_att_v1','crm_att_v2','crm_year_v1','na_cache_v1',
+    'hr_mkids_cache_v6','hr_mkids_cache_v7','opex_cache_v2','salary_detail_cache_v1','activities_catalog_v2','activities_marks_v1',
+    'activities_ana_marks_v1','activities_payments_v1','analytics_cache_v1','analytics_group_norms_v1','analytics_overview_cache_v1',
+    'analytics_payments_v2','opex_overview_cache_v1','salary_overview_cache_v1','mkids_locs_cache'];
+  window._mkCacheGuard = function(){
+    try {
+      var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'), uid = s && s.user && s.user.id ? String(s.user.id) : '';
+      if (!uid) return false;
+      var own = localStorage.getItem('mkids_cache_owner');
+      if (own === uid) return false;
+      MK_DATA_CACHES.forEach(function(k){ try { localStorage.removeItem(k); } catch(_r){} });
+      for (var i = localStorage.length - 1; i >= 0; i--){ var k = localStorage.key(i); if (k && k.indexOf('crm_health_') === 0) try { localStorage.removeItem(k); } catch(_h){} }
+      localStorage.setItem('mkids_cache_owner', uid);
+      return own != null;                                  // перший запис власника (без попереднього) — перезавантаження не потрібне
+    } catch(_e){ return false; }
+  };
+  try { window._mkCacheGuard(); } catch(_g){}
+  try { _checkTok(); } catch(_e){}   /* v7.491: перевірка сесії одразу при завантаженні, а не лише при першому запиті */
+  // ── v7.403: stale-while-revalidate — дії, які можна віддавати з кешу (лише читання, важкі) ──
+  var SWR_ACTIONS = {   // v7.759: + повільні екрани з замірів
+    getDataQuality:1, getDopAnalytics:1, getUnderpaid:1, getDebtsLive:1, getInvoiceStatusReport:1, getClassPromotion:1, getRcPendingCount:1, getPaymentRowsWithoutCards:1, getOpexExpensesLog:1, getOpexBudgetMatrix:1, getPromos:1, getCatPending:1, getOpexPending:1, getRcPending:1, getPaymentsLive:1, getBankBalances:1, getAttendance:1, getPlan:1, getGrowth:1, getOpexStatsData:1, getHealthRecords:1,
+    getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
+    getLocationCapacity:1, getLocationCards:1, getSalaryOverview:1, getOpexOverview:1, getOverviewAnalytics:1,
+    getVyhovatelRatings:1, getPredmetnyky:1, getPredSplits:1, getActivitiesCatalog:1, getAttendanceMarks:1,
+    getDopMerges:1, getDopSplits:1, getSchoolRoster:1, getSalaryData:1, getOpexData:1, getCategoryAnalytics:1,
+    getLeads:1, getEntryHistory:1, getInvoiceListData:1, getFillStatus:1, getClientMap:1, getUsers:1, getTasks:1,
+    getMealCatalog:1, getMealMarks:1, cashList:1, getErrLog:1, getSalaryExtrasRows:1, getOpexContractors:1,
+    getSalaryFopMap:1, getBdayStatus:1};
+  function _swrNorm(t){ return String(t || '').replace(/"(ts|at|authStale|cachedAt|generatedAt|builtAt|took|ms|elapsedMs|snapAt|ats)":("[^"]*"|-?\d+(\.\d+)?|\[[^\]]*\])/g, ''); }
+  function _swrKey(u){
+    try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); var uid = s && s.user && s.user.id;
+      if (!uid) return ''; return uid + '|' + u.replace(/([?&])token=[^&]*&?/, '$1').replace(/[?&]$/, ''); } catch(_e){ return ''; }
+  }
+  var _swrDbP = null;
+  function _swrDb(){
+    if (_swrDbP) return _swrDbP;
+    _swrDbP = new Promise(function(res){
+      try { var rq = indexedDB.open('mkids_swr', 1);
+        rq.onupgradeneeded = function(){ try { rq.result.createObjectStore('r'); } catch(_e){} };
+        rq.onsuccess = function(){ res(rq.result); }; rq.onerror = function(){ res(null); }; rq.onblocked = function(){ res(null); };
+      } catch(_e){ res(null); }
+    });
+    return _swrDbP;
+  }
+  function _swrGet(k){ return _swrDb().then(function(db){ if (!db) return null; return new Promise(function(res){
+    try { var q = db.transaction('r').objectStore('r').get(k); q.onsuccess = function(){ res(q.result || null); }; q.onerror = function(){ res(null); }; }
+    catch(_e){ res(null); } }); }); }
+  function _swrPut(k, v){ _swrDb().then(function(db){ if (!db) return; try { db.transaction('r', 'readwrite').objectStore('r').put(v, k); } catch(_e){} }); }
+  var _swrFreshActs = {}, _swrFreshTmr = 0;
+  function _swrFresh(act){
+    _swrFreshActs[act] = 1; clearTimeout(_swrFreshTmr);
+    _swrFreshTmr = setTimeout(function(){
+      var acts = Object.keys(_swrFreshActs); _swrFreshActs = {};
+      var ev; try { ev = new CustomEvent('mkids:fresh', {detail: {actions: acts}, cancelable: true}); } catch(_e){ return; }
+      if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
+      if (document.getElementById('mkSwrToast')) return;
+      var d = document.createElement('div'); d.id = 'mkSwrToast';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
+      d.querySelector('button').onclick = function(){ location.reload(); };
+      d.querySelector('span').onclick = function(){ d.remove(); };
+      (document.body || document.documentElement).appendChild(d);
+    }, 800);
+  }
+  // ── v7.404: режим перегляду для власника ──
+  function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
+  var _roToastTs = 0;
+  function _roToast(){
+    if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
+    try { var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:99999;background:#7c3aed;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif';
+      d.textContent = '👁 Режим перегляду — зміни не зберігаються';
+      (document.body || document.documentElement).appendChild(d); setTimeout(function(){ d.remove(); }, 3500); } catch(_e){}
+  }
+  function _roBadge(){
+    if (!_roUser() || document.getElementById('mkRoBadge')) return;
+    try { var b = document.createElement('div'); b.id = 'mkRoBadge';
+      b.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99998;background:#f3e8ff;color:#6d28d9;border:1px solid #d8b4fe;padding:3px 12px;border-radius:12px;font:12px/1.4 system-ui,sans-serif;font-weight:700;pointer-events:none';
+      b.textContent = (_roLegal() ? 'Legal' : 'Founder') + ' · лише перегляд';
+      (document.body || document.documentElement).appendChild(b); } catch(_e){}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _roBadge); else _roBadge();
+  window.addEventListener('storage', _roBadge);
+  window.fetch = function(input, init){
+    var url = '';
+    try { url = (typeof input === 'string') ? input : (input && input.url) || ''; } catch(_e){}
+    if (url.indexOf('script.google.com') < 0) return _of(input, init);   // сторонні запити не чіпаємо
+    if (!_checkTok()) return new Promise(function(){});                    // v7.288: кинуто на логін — запит не шлемо
+    // v7.404: власник (founder) — лише перегляд. Будь-яку зміну не відправляємо зовсім (бекенд теж відхиляє).
+    if (_roUser() && ((init && init.method) || 'GET').toUpperCase() === 'POST'){
+      var _rb = null; try { _rb = JSON.parse((init && init.body) || 'null'); } catch(_e){}
+      var _ra = String((_rb && _rb.action) || '');
+      if (!(/^get/i.test(_ra) || _ra === 'authenticate' || (_rb && _rb.dryRun === true) || (!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview')) || (_roLegal() && (_ra === 'updatePassword' || _ra === 'saveLocationCard')) || /^ghzd/.test(_ra))){
+        _roToast();
+        return Promise.resolve(new Response(JSON.stringify({ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'}),
+          {status: 200, headers: {'Content-Type': 'application/json'}}));
+      }
+    }
+    try {
+      var t = _tok();
+      if (t){
+        init = init || {};
+        var m = ((init && init.method) || 'GET').toUpperCase();
+        if (m === 'POST'){
+          if (typeof init.body === 'string'){ try { var b = JSON.parse(init.body); if (b && b.token == null){ b.token = t; init.body = JSON.stringify(b); } } catch(_e){} }
+        } else if (typeof input === 'string' && !/[?&]token=/.test(input)){
+          input = input + (input.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(t);
+        }
+      }
+    } catch(_e){}
+    // v7.403 МИТТЄВЕ ВІДКРИТТЯ (stale-while-revalidate): важкі запити на читання відповідають одразу з кешу
+    //   браузера (IndexedDB, окремо для кожного користувача, до доби), а свіжа відповідь тягнеться у фоні.
+    //   Змінилась — подія 'mkids:fresh' (дашборд перемальовується сам, на інших сторінках — кнопка «Оновити»).
+    //   Після будь-якого запису (POST) 90 с кеш не віддається — щоб після збереження не блимали старі дані.
+    var _swrM = ((init && init.method) || 'GET').toUpperCase();
+    if (_swrM === 'POST'){ try { localStorage.setItem('mkids_swr_dirty', String(Date.now() + 90000)); } catch(_e){} }
+    var _swrAct = (typeof input === 'string') ? ((/[?&]action=([^&]+)/.exec(input) || [])[1] || '') : '';
+    if (_swrM === 'GET' && SWR_ACTIONS[_swrAct] && !/[?&]nocache=1/.test(input) && window.indexedDB){
+      var _swrK = _swrKey(input);
+      if (_swrK){
+        var _in = input, _it = init;
+        return _swrGet(_swrK).then(function(c){
+          var dirty = false; try { dirty = Date.now() < Number(localStorage.getItem('mkids_swr_dirty') || 0); } catch(_e){}
+          var net = function(served){
+            return _of(_in, _it).then(_watch).then(function(r){
+              try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
+                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && _swrNorm(c.body) !== _swrNorm(t)) _swrFresh(_swrAct);   /* v7.759: службові мітки часу — не зміна */ }
+              } catch(_e){} }); } catch(_e){}
+              return r; });
+          };
+          if (c && c.body && !dirty && Date.now() - c.ts < 86400000){
+            if (Date.now() - c.ts > 15000) net(true).catch(function(){});
+            return new Response(c.body, {status: 200, headers: {'Content-Type': 'application/json'}});
+          }
+          return net(false);
+        });
+      }
+    }
+    // v7.401: getLocations — спільний кеш у браузері на 30 хв для всіх сторінок (було ~8 с на кожному старті)
+    if (typeof input === 'string' && /[?&]action=getLocations(&|$)/.test(input) && !/[?&]nocache=1/.test(input)
+        && ((init && init.method) || 'GET').toUpperCase() === 'GET'){
+      try { var _lc = JSON.parse(localStorage.getItem('mkids_locs_cache') || 'null');
+        if (_lc && _lc.body && Date.now() - _lc.ts < 1800000)
+          return Promise.resolve(new Response(_lc.body, {status: 200, headers: {'Content-Type': 'application/json'}})); } catch(_e){}
+      return _of(input, init).then(_watch).then(function(r){
+        try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
+          if (j && j.ok !== false) localStorage.setItem('mkids_locs_cache', JSON.stringify({ts: Date.now(), body: t})); } catch(_e){} }); } catch(_e){}
+        return r; });
+    }
+    return _of(input, init).then(_watch);
+  };
+  _checkTok();   // v7.288: і одразу при завантаженні сторінки
+})();
+var CFG = { SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec' };
+var MON = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
+var PACKS = ['Осокорки','Позняки','Тичини','Кар\'єрна'];
+var DIST = {'Осокорки':'Дарницький','Позняки':'Дарницький','Тичини':'Дніпровський','Кар\'єрна':'Солом\'янський'};
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function money(n){ return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+function dmy(iso){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(iso || ''); }
+function ymNow(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+function ymPrev(ym){ var y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1; if (!m){ m = 12; y--; } return y + '-' + ('0' + m).slice(-2); }
+function ymLabel(ym){ return MON[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
+function sess(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return s && s.user ? s.user : null; } catch(e){ return null; } }
+async function apiGet(action, q){
+  var u = CFG.SCRIPT_URL + '?action=' + action + '&actorId=' + ((sess() || {}).id || '');
+  Object.keys(q || {}).forEach(function(k){ if (q[k] != null && q[k] !== '') u += '&' + k + '=' + encodeURIComponent(q[k]); });
+  var r = await fetch(u, {redirect:'follow'}); var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка'); return j;
+}
+async function apiPost(body){
+  body.actorId = (sess() || {}).id || '';
+  var r = await fetch(CFG.SCRIPT_URL, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)});
+  var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка'); return j;
+}
+function toast(t, bad){ var d = document.createElement('div'); d.className = 'toast' + (bad ? ' bad' : ''); d.textContent = t; document.body.appendChild(d); setTimeout(function(){ d.remove(); }, bad ? 6000 : 3000); }
+function busy(el, on){ if (el){ el.disabled = !!on; el.style.opacity = on ? .6 : 1; } }
+
+var ST = {role:'', ym:ymNow(), pack:'', data:null, tab:'kids'};
+var CAN = {cfo:function(){ return ST.role === 'cfo'; }, law:function(){ return ST.role === 'cfo' || ST.role === 'lawyer'; }, dir:function(){ return ST.role === 'director'; }};
+
+// ══ вкладки ══
+function setTab(t){
+  ST.tab = t; document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on', b.dataset.t === t); });
+  document.querySelectorAll('.pane').forEach(function(p){ p.classList.toggle('hidden', p.id !== 'p_' + t); });
+  ({kids:renderKids, pack:renderPack, flags:renderFlags, uo:loadUoPays, spec:loadSpec, sync:function(){}, set:renderSettings, acc:loadAccess})[t]();
+}
+async function load(){
+  $('kidsWrap').innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
+  try {
+    ST.data = await apiGet('ghzdList', {ym:ST.ym, uo:'1'});
+    ST.role = ST.data.role;
+    $('meta').textContent = ymLabel(ST.ym) + ' · норматив ' + money(ST.data.rate) + ' грн · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор'}[ST.role] || ST.role);
+    document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : true)); });
+    if (ST.data.uoErr && ST.data.uoErr.length) toast('Таблиця УО: ' + ST.data.uoErr.join('; '), true);
+    setTab(ST.tab);
+  } catch(e){ $('kidsWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+function kidsOf(pack){ return (ST.data ? ST.data.rows : []).filter(function(k){ return !pack || k.pack === pack; }); }
+function stLabel(c){ return {full:'<span class="ok">повний</span>', partial:'<span class="warn">неповний · ' + c.days + ' дн.</span>', partialNo:'<span class="bad">неповний — не подається</span>',
+  nopay:'<span class="bad">не оплачено</span>', nofee:'<span class="bad">немає суми договору</span>', inactive:'<span class="mut">не навчається</span>'}[c.status] || c.status; }
+
+// ══ а) Діти ══
+function renderKids(){
+  var pk = $('fPack').value, rows = kidsOf(pk), h = '';
+  if (!rows.length){ $('kidsWrap').innerHTML = '<div class="empty">Дітей ГХЗД ще немає. Додайте через «+ Дитина ГХЗД».</div>'; return; }
+  var tot = 0, n = 0;
+  h += '<table><thead><tr><th>Дитина</th><th>Пакет / картка</th><th>Тристоронній</th><th>Оплата місяця</th><th class="num">Факт / договір</th><th>Місяць</th><th class="num">ГХЗД</th><th>УО</th><th>Підписано</th></tr></thead><tbody>';
+  rows.forEach(function(k){
+    if (k.orphan){ h += '<tr><td colspan="9" class="bad">' + esc(k.name || k.id) + ' — картку не знайдено</td></tr>'; return; }
+    var pays = (k.pays || []).map(function(p){ return esc(p.date) + ' · ' + esc(p.ref || '—') + ' · <b>' + money(p.sum) + '</b>'; }).join('<br>') || '<span class="mut">—</span>';
+    var uo = k.uo ? (k.uo.missing ? '<span class="bad">немає в таблиці</span>' : esc(k.uo.status || 'без статусу') + (k.uo.checked ? '<div class="mut">на ' + esc(k.uo.checked) + '</div>' : '')) : '<span class="mut">—</span>';
+    if (k.inPack){ tot += k.calc.sum; n++; }
+    h += '<tr class="' + (k.flags && k.flags.length ? 'hasflag' : '') + '"><td><a href="#" onclick="openKid(\'' + esc(k.id) + '\');return false"><b>' + esc(k.name) + '</b></a>' +
+      (k.flags && k.flags.length ? '<div class="flags">' + k.flags.map(function(f){ return '<span>' + esc(f) + '</span>'; }).join('') + '</div>' : '') + '</td>' +
+      '<td>' + esc(k.pack) + (k.cardLoc !== k.pack ? '<div class="mut">картка: ' + esc(k.cardLoc) + '</div>' : '') + '</td>' +
+      '<td>' + (k.tri ? esc(k.tri.no) + '<div class="mut">' + dmy(k.tri.date) + '</div>' : '<span class="bad">—</span>') + '</td>' +
+      '<td style="font-size:12px">' + pays + '</td><td class="num">' + money(k.fact) + ' / ' + money(k.fee) + '</td><td>' + stLabel(k.calc) + '</td>' +
+      '<td class="num"><b>' + (k.calc.sum ? money(k.calc.sum) : '—') + '</b></td><td style="font-size:12px">' + uo + '</td>' +
+      '<td><label class="sg"><input type="checkbox" ' + (k.signed ? 'checked' : '') + ' onchange="sign(\'' + esc(k.id) + '\',this.checked)"> ' + (k.signed ? 'так' : 'ні') + '</label>' +
+      (k.scan ? ' <a href="' + esc(k.scan) + '" target="_blank">скан</a>' : '') + ' <a href="#" onclick="upScan(\'' + esc(k.id) + '\');return false" title="Завантажити скан">📎</a></td></tr>';
+  });
+  h += '<tr class="total"><td colspan="6">До подачі: ' + n + ' дітей</td><td class="num">' + money(tot) + '</td><td colspan="2"></td></tr></tbody></table>';
+  $('kidsWrap').innerHTML = h;
+}
+async function sign(id, on){
+  try { await apiPost({action:'ghzdSign', ym:ST.ym, cardId:id, signed:on}); var k = ST.data.rows.filter(function(x){ return x.id === id; })[0]; if (k) k.signed = on; renderKids(); }
+  catch(e){ toast(e.message, true); renderKids(); }
+}
+function upScan(id){
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,image/*';
+  inp.onchange = function(){ var f = inp.files[0]; if (!f) return; if (f.size > 15e6){ toast('Файл > 15 МБ', true); return; }
+    var rd = new FileReader(); rd.onload = async function(){ try {
+      var r = await apiPost({action:'ghzdSign', ym:ST.ym, cardId:id, signed:true, scan:{name:f.name, mime:f.type, b64:String(rd.result).split(',')[1]}});
+      var k = ST.data.rows.filter(function(x){ return x.id === id; })[0]; if (k){ k.signed = true; k.scan = r.scan; } renderKids(); toast('Скан збережено'); } catch(e){ toast(e.message, true); } };
+    rd.readAsDataURL(f); };
+  inp.click();
+}
+
+// ══ редактор картки ГХЗД ══
+var FIELDS = [['series','Свідоцтво: серія','І-БК'],['certNo','Свідоцтво: №',''],['gen','ПІБ дитини в родовому відмінку (вручну)','Іваненка Петра Олеговича'],
+  ['repName','Представник / платник: ПІБ',''],['repAddr','Представник: адреса',''],['repPassport','Представник: паспорт (серія, №, ким і коли виданий)',''],['repRnokpp','Представник: РНОКПП',''],
+  ['parentNo','Договір з батьками: №',''],['parentDate','Договір з батьками: дата','дд.мм.рррр'],['until','Ходитиме до (рррр-мм)','2027-08']];
+function openKid(id){
+  var k = ST.data.rows.filter(function(x){ return x.id === id; })[0]; if (!k) return;
+  var ro = !(CAN.law() || CAN.dir());
+  var v = {series:k.series, certNo:k.certNo, gen:k.gen, repName:k.rep.name, repAddr:k.rep.addr, repPassport:k.rep.passport, repRnokpp:k.rep.rnokpp, parentNo:k.parentNo, parentDate:dmy(k.parentDate), until:k.until};
+  var h = '<h3>' + esc(k.name) + ' <span class="mut">· картка ' + esc(k.cardLoc) + (k.dob ? ' · нар. ' + dmy(k.dob) : '') + '</span></h3>' +
+    '<div class="grid2"><label>Пакет (локація ГХЗД)<select id="e_pack"' + (ro ? ' disabled' : '') + '>' + PACKS.map(function(p){ return '<option' + (p === k.pack ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="chk"><input type="checkbox" id="e_ghzd" checked' + (ro ? ' disabled' : '') + '> Дитина ГХЗД</label>';
+  FIELDS.forEach(function(f){ h += '<label>' + esc(f[1]) + '<input id="e_' + f[0] + '" value="' + esc(v[f[0]] || '') + '" placeholder="' + esc(f[2]) + '"' + (ro ? ' disabled' : '') + '></label>'; });
+  h += '</div><div class="mut" style="margin:6px 0 12px">Порожні поля підставляються з картки (підписант договору, паспорт, РНОКПП, адреса); тут — лише те, що відрізняється.</div>';
+  h += '<h4>Тристоронні договори з УО (історія)</h4><table class="mini"><tr><th>№</th><th>Дата</th><th>Діє з</th><th>Внесено</th></tr>' +
+    (k.triHist.length ? k.triHist.map(function(t){ return '<tr><td>' + esc(t.no) + '</td><td>' + dmy(t.date) + '</td><td>' + esc(t.from) + '</td><td class="mut">' + esc(t.at) + ' · ' + esc(t.by) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="mut">немає</td></tr>') + '</table>';
+  if (CAN.law()) h += '<div class="row"><input id="t_no" placeholder="№ (напр. ОП-303)"><input id="t_date" placeholder="дата дд.мм.рррр"><input id="t_from" placeholder="діє з рррр-мм (необов.)"><button class="btn sm" onclick="addTri(\'' + esc(id) + '\')">+ Додати договір</button></div>';
+  h += '<div class="row end">' + (ro ? '' : '<button class="btn" onclick="saveKid(\'' + esc(id) + '\')">Зберегти</button>') + '<button class="btn ghost" onclick="closeM()">Закрити</button></div>';
+  openM(h);
+}
+async function saveKid(id){
+  var f = {ghzd:$('e_ghzd').checked, pack:$('e_pack').value}; FIELDS.forEach(function(x){ f[x[0]] = $('e_' + x[0]).value.trim(); });
+  try { await apiPost({action:'ghzdSaveKid', cardId:id, fields:f}); closeM(); toast('Збережено'); load(); } catch(e){ toast(e.message, true); }
+}
+async function addTri(id){
+  try { await apiPost({action:'ghzdAddTri', cardId:id, no:$('t_no').value.trim(), date:$('t_date').value.trim(), from:$('t_from').value.trim()}); closeM(); toast('Договір додано'); await load(); openKid(id); } catch(e){ toast(e.message, true); }
+}
+function addKidDlg(){
+  openM('<h3>Додати дитину ГХЗД</h3><input id="q" placeholder="Прізвище або ім\'я" oninput="findKids()" style="width:100%"><div id="qRes" style="margin-top:10px"></div><div class="row end"><button class="btn ghost" onclick="closeM()">Закрити</button></div>');
+  setTimeout(function(){ $('q').focus(); }, 50);
+}
+var _fkT = 0;
+function findKids(){ clearTimeout(_fkT); _fkT = setTimeout(async function(){ var q = $('q').value.trim(); if (q.length < 2) return;
+  try { var j = await apiGet('ghzdCandidates', {q:q}); $('qRes').innerHTML = j.items.map(function(c){ return '<div class="cand">' + esc(c.name) + ' <span class="mut">' + esc(c.loc) + '</span> ' +
+    (c.ghzd ? '<span class="ok">уже ГХЗД</span>' : '<button class="btn sm" onclick="markKid(\'' + esc(c.id) + '\')">Позначити ГХЗД</button>') + '</div>'; }).join('') || '<div class="mut">Не знайдено</div>'; } catch(e){ toast(e.message, true); } }, 300); }
+async function markKid(id){ try { await apiPost({action:'ghzdSaveKid', cardId:id, fields:{ghzd:true}}); closeM(); toast('Додано'); await load(); openKid(id); } catch(e){ toast(e.message, true); } }
+function openM(h){ $('mBody').innerHTML = h; $('modal').classList.remove('hidden'); }
+function closeM(){ $('modal').classList.add('hidden'); }
+
+// ══ б) Пакет місяця ══
+function packYm(p){ var s = ST.data && ST.data.settings && ST.data.settings[p] || {}; return s.payMode === 'prev' ? ymPrev(ymNow()) : ymNow(); }
+function renderPack(){
+  var h = '';
+  PACKS.forEach(function(p){
+    var dflt = packYm(p), pk = (ST.data.packs || []).filter(function(x){ return x.pack === p; })[0];
+    h += '<div class="pcard"><div class="ph"><b>' + esc(p) + '</b> <span class="mut">' + esc(DIST[p]) + ' район · ' + (p === 'Тичини' ? 'за попередній місяць' : 'за поточний місяць') + '</span></div>' +
+      '<div class="row"><label>Місяць послуги <input type="month" id="pm_' + p.replace(/\W/g, '') + '" value="' + (ST.ym || dflt) + '"></label>' +
+      '<button class="btn" onclick="packCheck(\'' + esc(p) + '\')">Перевірити</button>' +
+      (CAN.law() ? '<button class="btn" onclick="packMake(\'' + esc(p) + '\')">Сформувати</button>' : '') +
+      '<button class="btn ghost" onclick="packDocs(\'' + esc(p) + '\',\'docx\')">⬇ docx</button><button class="btn ghost" onclick="packDocs(\'' + esc(p) + '\',\'pdf\')">🖨 Друк (PDF)</button></div>' +
+      '<div id="pr_' + p.replace(/\W/g, '') + '">' + (pk ? '<div class="mut">Сформовано ' + esc(pk.at) + ' (' + esc(pk.by) + '): ' + pk.n + ' дітей, ' + money(pk.total) + ' грн · ' + esc(pk.status) + '</div>' : '') + '</div></div>';
+  });
+  $('packWrap').innerHTML = h;
+}
+function pid(p){ return p.replace(/\W/g, ''); }
+async function packGet(p){ var ym = $('pm_' + pid(p)).value; return apiGet('ghzdPack', {ym:ym, pack:p}); }
+function packSummary(r){
+  var chk = docCheck(r), h = '<div class="sum"><b>' + r.kids.length + '</b> дітей · <b>' + money(r.total) + '</b> грн (' + esc(r.totalWords) + ') · повних ' + r.nFull + (r.nPart ? ', неповних ' + r.nPart + ' на ' + money(r.partSum) : '') +
+    ' · <b>підписано ' + r.signed + ' з ' + r.kids.length + '</b></div>';
+  (r.errors.concat(chk)).forEach(function(e){ h += '<div class="err">⛔ ' + esc(e) + '</div>'; });
+  r.warnings.forEach(function(w){ h += '<div class="wrn">⚠️ ' + esc(w) + '</div>'; });
+  if (r.composition && r.composition.changed && r.pack === 'Кар\'єрна') h += '<div class="wrn">⚠️ Змінилась кількість дітей — потрібна додаткова угода (у порівнянні з ' + esc(r.prev.ym) + ': +' + r.composition.added.length + ' / −' + r.composition.left.length + ')</div>';
+  h += '<details><summary>Список (' + r.kids.length + ') і хто не входить (' + r.excluded.length + ')</summary><table class="mini"><tr><th>#</th><th>Дитина</th><th>Тристоронній</th><th>Статус</th><th class="num">Сума</th><th>Підпис</th></tr>' +
+    r.kids.map(function(k, i){ return '<tr><td>' + (i + 1) + '</td><td>' + esc(k.name) + '</td><td>' + esc(k.tri ? k.tri.no : '—') + '</td><td>' + stLabel(k.calc) + '</td><td class="num">' + money(k.calc.sum) + '</td><td>' + (k.signed ? '✅' : '—') + '</td></tr>'; }).join('') +
+    r.excluded.map(function(k){ return '<tr class="mut"><td></td><td>' + esc(k.name) + '</td><td>' + esc(k.tri ? k.tri.no : '—') + '</td><td>' + stLabel(k.calc) + '</td><td class="num">—</td><td></td></tr>'; }).join('') + '</table></details>';
+  return {html:h, blocked:!!(r.errors.length || chk.length)};
+}
+async function packCheck(p){ var box = $('pr_' + pid(p)); box.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var r = await packGet(p); box.innerHTML = packSummary(r).html; } catch(e){ box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; } }
+async function packMake(p){
+  var box = $('pr_' + pid(p)); box.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var r = await packGet(p), s = packSummary(r); box.innerHTML = s.html; if (s.blocked){ toast('Пакет заблоковано — виправте помилки', true); return; }
+    await apiPost({action:'ghzdPackSave', ym:r.ym, pack:p}); toast('Пакет сформовано'); box.insertAdjacentHTML('afterbegin', '<div class="okb">✅ Сформовано: ' + r.kids.length + ' дітей, ' + money(r.total) + ' грн</div>');
+  } catch(e){ box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+
+// ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
+var TPL = {};
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.764'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
+// заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
+function fillPar(p, map){
+  var re = /(<w:t)((?: [^>]*)?)>([^<]*)(<\/w:t>)/g, ms = [], m;
+  while ((m = re.exec(p))) ms.push({s:m.index, e:re.lastIndex, t:xun(m[3])});
+  if (!ms.length) return p;
+  var txt = ms.map(function(x){ return x.t; }).join(''); if (txt.indexOf('{{') < 0) return p;
+  var guard = 0, i;
+  while ((i = txt.indexOf('{{')) >= 0 && guard++ < 200){
+    var j = txt.indexOf('}}', i); if (j < 0) break; j += 2;
+    var key = txt.slice(i + 2, j - 2), val = Object.prototype.hasOwnProperty.call(map, key) ? String(map[key] == null ? '' : map[key]) : '';
+    var pos = 0, put = false;
+    ms.forEach(function(x){ var a = pos, b = pos + x.t.length; pos = b; if (b <= i || a >= j) return;
+      var pre = x.t.slice(0, Math.max(0, i - a)), post = j < b ? x.t.slice(j - a) : ''; x.t = pre + (put ? '' : val) + post; put = true; });
+    txt = ms.map(function(x){ return x.t; }).join('');
+  }
+  var out = '', last = 0; ms.forEach(function(x){ out += p.slice(last, x.s) + '<w:t xml:space="preserve">' + xesc(x.t) + '</w:t>'; last = x.e; });
+  return out + p.slice(last);
+}
+function fill(xml, map){ return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, function(p){ return fillPar(p, map); }); }
+// рядок таблиці (або абзац поза таблицею) з {{R_…}} → по копії на кожен елемент
+function expand(xml, items, rowMap){
+  xml = xml.replace(/<w:tr[ >][\s\S]*?<\/w:tr>/g, function(tr){ return rowHas(tr) ? items.map(function(it, i){ return fill(tr, rowMap(it, i)); }).join('') : tr; });
+  return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, function(p){ return rowHas(p) ? items.map(function(it, i){ return fillPar(p, rowMap(it, i)); }).join('') : p; });
+}
+function rowHas(s){ return s.replace(/<[^>]+>/g, '').indexOf('{{R_') >= 0; }
+async function docx(name, mutate){
+  var z = await JSZip.loadAsync(await tpl(name)), x = await z.file('word/document.xml').async('string');
+  x = mutate(x); if (/\{\{[A-Z_]+\}\}/.test(x.replace(/<[^>]+>/g, ''))) throw new Error('у документі лишились незаповнені поля');
+  z.file('word/document.xml', x); return z.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+function bodySplit(x){ var a = x.indexOf('<w:body>') + 8, b = x.lastIndexOf('<w:sectPr'); return {head:x.slice(0, a), body:x.slice(a, b), tail:x.slice(b)}; }
+var PB = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+function perKid(x, kids, mapFn, innerItems, innerMap){
+  var s = bodySplit(x);
+  return s.head + kids.map(function(k, i){ var b = s.body; if (innerItems) b = expand(b, innerItems(k), function(it, j){ return innerMap(k, it, j); }); return (i ? PB : '') + fill(b, mapFn(k, i)); }).join('') + s.tail;
+}
+var MON_LOC = ['січні','лютому','березні','квітні','травні','червні','липні','серпні','вересні','жовтні','листопаді','грудні'];
+var MON_GEN = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
+function dateTxt(iso){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + ' ' + MON_GEN[+m[2] - 1] + ' ' + m[1] + ' року' : ''; }
+function dogovoriv(n){ var a = n % 100, b = n % 10; return a >= 11 && a <= 19 ? 'договорів' : b === 1 ? 'договір' : b >= 2 && b <= 4 ? 'договори' : 'договорів'; }
+function triTxt(k){ return k.tri ? k.tri.no + ' від ' + dateTxt(k.tri.date) : ''; }
+// Автоперевірка перед видачею (п. 6): сума таблиці = Разом = пропис; списки акта й довідки однакові
+function docCheck(r){
+  var e = [], sum = r.kids.reduce(function(a, k){ return a + k.calc.sum; }, 0);
+  if (sum !== r.total) e.push('Сума таблиці ' + money(sum) + ' ≠ Разом ' + money(r.total));
+  if (r.totalWords !== numWords(r.total)) e.push('Пропис не відповідає сумі');
+  var ids = {}; r.kids.forEach(function(k){ if (ids[k.id]) e.push('Дитина двічі: ' + k.name); ids[k.id] = 1; });
+  if (r.pack === 'Тичини' && r.kids.length * r.rate !== r.total) e.push('Тичини: кількість × норматив ≠ сума листа');
+  if (r.pack === 'Кар\'єрна' || r.pack === 'Тичини') r.kids.forEach(function(k){ if (!k.tri) e.push(k.name + ': немає тристороннього договору'); if (!k.rep.name) e.push(k.name + ': немає ПІБ платника/представника'); });
+  if (r.pack === 'Тичини') r.kids.forEach(function(k){ if (!k.gen) e.push(k.name + ': немає ПІБ у родовому'); });
+  return e;
+}
+var U = ['', 'один', 'два', 'три', 'чотири', 'п\'ять', 'шість', 'сім', 'вісім', 'дев\'ять'], UF = ['', 'одна', 'дві', 'три', 'чотири', 'п\'ять', 'шість', 'сім', 'вісім', 'дев\'ять'];
+var TT = ['десять', 'одинадцять', 'дванадцять', 'тринадцять', 'чотирнадцять', 'п\'ятнадцять', 'шістнадцять', 'сімнадцять', 'вісімнадцять', 'дев\'ятнадцять'];
+var DD = ['', '', 'двадцять', 'тридцять', 'сорок', 'п\'ятдесят', 'шістдесят', 'сімдесят', 'вісімдесят', 'дев\'яносто'], HH = ['', 'сто', 'двісті', 'триста', 'чотириста', 'п\'ятсот', 'шістсот', 'сімсот', 'вісімсот', 'дев\'ятсот'];
+function tri3(n, f){ var o = [], h = Math.floor(n / 100), t = Math.floor(n % 100 / 10), u = n % 10; if (h) o.push(HH[h]); if (t === 1) o.push(TT[u]); else { if (t) o.push(DD[t]); if (u) o.push((f ? UF : U)[u]); } return o; }
+function form(n, a, b, c){ var x = n % 100, y = n % 10; return x >= 11 && x <= 19 ? c : y === 1 ? a : y >= 2 && y <= 4 ? b : c; }
+function numWords(n){ n = Math.floor(Math.abs(+n || 0)); if (!n) return 'нуль'; var o = [], ml = Math.floor(n / 1e6), th = Math.floor(n % 1e6 / 1000), r = n % 1000;
+  if (ml){ o = o.concat(tri3(ml, false)); o.push(form(ml, 'мільйон', 'мільйони', 'мільйонів')); } if (th){ o = o.concat(tri3(th, true)); o.push(form(th, 'тисяча', 'тисячі', 'тисяч')); } if (r) o = o.concat(tri3(r, true)); return o.join(' '); }
+
+async function buildDocs(r){
+  var S = r.settings || {}, y = r.y, m = r.m, out = [], base = {YEAR:y, MON:r.month, MON_LOC:r.monthLoc, MON_UP:r.month.toUpperCase(), MON_NUM:m, RATE_FMT:money(r.rate), RATE_WORDS:r.rateWords,
+    TOTAL_FMT:money(r.total), TOTAL_WORDS:r.totalWords, COUNT:r.kids.length, DOGOVORIV:dogovoriv(r.kids.length), CONTRACT_NO:S.contractNo || '', CONTRACT_DATE:S.contractDate || ''};
+  if (r.pack === 'Тичини'){
+    out.push({name:'Тичини — акти ' + r.month + ' ' + y, blob:await docx('tychyny_act.docx', function(x){ return perKid(x, r.kids, function(k){ return Object.assign({}, base, {TRI_NO:k.tri.no, TRI_DATE:dmy(k.tri.date),
+      REP_NAME:k.rep.name, REP_ADDR:k.rep.addr, REP_PASSPORT:k.rep.passport, REP_RNOKPP:k.rep.rnokpp}); }); })});
+    out.push({name:'Тичини — супровідний ' + r.month + ' ' + y, blob:await docx('tychyny_cover.docx', function(x){ return fill(expand(x, r.kids, function(k){ return {R_REP:k.rep.name, R_GEN:k.gen, R_DOB:dateTxt(k.dob)}; }), base); })});
+  } else if (r.pack === 'Кар\'єрна'){
+    out.push({name:'Кар\'єрна — акт, лист, довідка ' + r.month + ' ' + y, blob:await docx('karierna_act.docx', function(x){
+      var rows = r.kids.map(function(k, i){ return {R_N:i + 1, R_NAME:k.name, R_TRI:triTxt(k), R_SUM:money(k.calc.sum), R_PAYER:k.rep.name}; });
+      return fill(expand(x, rows, function(it){ return it; }), base); })});
+    out.push({name:'Кар\'єрна — реєстри оплат ' + r.month + ' ' + y, blob:await docx('karierna_reestr.docx', function(x){
+      return perKid(x, r.kids, function(k){ return Object.assign({}, base, {GEN:k.gen || k.name, TRI_NO:k.tri ? k.tri.no : '', TRI_DATE_TXT:k.tri ? dateTxt(k.tri.date) : '', PARENT_NO:k.parentNo, PARENT_DATE:dmy(k.parentDate),
+        CERT:(k.series + ' № ' + k.certNo).trim()}); },
+        function(k){ return k.pays.length ? k.pays : [{date:'', ref:'', sum:0}]; },
+        function(k, p, j){ return {R_N:(j + 1) + '.', R_MON:r.month.charAt(0).toUpperCase() + r.month.slice(1) + ' ' + y + ' року', R_DATE:p.date ? p.date + ' р.' : '', R_REF:p.ref, CERT:(k.series + ' № ' + k.certNo).trim()}; }); })});
+  } else {
+    out = out.concat(await darnDocs(r, base));
+  }
+  return out;
+}
+// Дарницький — без шаблону: додаток (альбомна) + акт (книжкова), з опису
+function P(t, o){ o = o || {}; return '<w:p><w:pPr>' + (o.c ? '<w:jc w:val="center"/>' : o.r ? '<w:jc w:val="right"/>' : '') + '<w:spacing w:after="' + (o.a || 0) + '"/></w:pPr>' + String(t).split('\n').map(function(l, i){ return (i ? '<w:r><w:br/></w:r>' : '') + '<w:r><w:rPr>' + (o.b ? '<w:b/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : '') + '</w:rPr><w:t xml:space="preserve">' + xesc(l) + '</w:t></w:r>'; }).join('') + '</w:p>'; }
+function TBL(head, rows, widths, sz){
+  var b = '<w:tblBorders>' + ['top','left','bottom','right','insideH','insideV'].map(function(s){ return '<w:' + s + ' w:val="single" w:sz="4" w:space="0" w:color="000000"/>'; }).join('') + '</w:tblBorders>';
+  var cell = function(t, w, bold){ return '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/></w:tcPr>' + P(t, {b:bold, sz:sz}) + '</w:tc>'; };
+  return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + b + '</w:tblPr><w:tblGrid>' + widths.map(function(w){ return '<w:gridCol w:w="' + w + '"/>'; }).join('') + '</w:tblGrid>' +
+    [head].concat(rows).map(function(r, i){ return '<w:tr>' + r.map(function(t, j){ return cell(t, widths[j], i === 0 || (r._b)); }).join('') + '</w:tr>'; }).join('') + '</w:tbl>';
+}
+var SECT_L = '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>';
+var SECT_P = '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1418" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>';
+async function darnDocs(r, base){
+  var S = r.settings || {}, n = r.m, mon = r.month + ' ' + r.y;
+  var head = ['№ п/п', 'Прізвище, ім\'я дитини', 'Дата народження', 'Свідоцтво (Серія, №)', 'Дата подачі заявки', 'Статус заявки', 'Перевірено станом на', 'П.І.Б. паспортні дані', 'Видатки на 1 дитину ' + mon, 'Підпис батьків'];
+  var rows = r.kids.map(function(k, i){ return [String(i + 1), k.name, dmy(k.dob), (k.series + ' ' + k.certNo).trim(), k.uo && k.uo.applied || '', k.uo && k.uo.status || '', k.uo && k.uo.checked || '',
+    [k.rep.name, k.rep.passport].filter(Boolean).join(', '), money(k.calc.sum), '']; });
+  var tot = ['', 'Разом', '', '', '', '', '', '', money(r.total), '']; tot._b = 1;
+  var dod = P('ДОДАТОК до Акту № ' + n, {b:1, c:1, a:120}) + P(S.instName || '', {c:1, a:120}) + TBL(head, rows.concat([tot]), [450, 2300, 1200, 1300, 1200, 2000, 1200, 3000, 1300, 1200], 18) +
+    P('', {a:120}) + P('Разом: ' + money(r.total) + ' грн (' + r.totalWords + ' гривень 00 коп.) без ПДВ', {a:240}) + P('Директор ' + (S.instHeadFull || ''), {a:120}) + P('М.П.');
+  var rowsA = [];
+  if (r.nFull) rowsA.push(['1', 'Надання освітніх послуг закладом дошкільної освіти', String(r.nFull), money(r.rate), money(r.nFull * r.rate)]);
+  if (r.nPart) rowsA.push([String(rowsA.length + 1), 'Надання освітніх послуг закладом дошкільної освіти (неповний місяць)', String(r.nPart), '—', money(r.partSum)]);
+  var all = ['', 'ВСЬОГО', String(r.kids.length), '', money(r.total)]; all._b = 1;
+  var req = function(t){ return t.filter(Boolean).join('\n'); };
+  var reqs = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4800"/><w:gridCol w:w="4800"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4800" w:type="dxa"/></w:tcPr>' +
+    P(req(['Замовник:', S.uoName, S.uoAddr, S.uoIban ? 'IBAN ' + S.uoIban : '', S.uoBank, S.uoEdrpou ? 'ЄДРПОУ ' + S.uoEdrpou : '', '', 'Начальник ____________ ' + (S.uoHead || '')]), {sz:20}) +
+    '</w:tc><w:tc><w:tcPr><w:tcW w:w="4800" w:type="dxa"/></w:tcPr>' + P(req(['Виконавець:', S.instName, S.instAddr, S.instIban ? 'IBAN ' + S.instIban : '', S.instBank, S.instCode ? 'Код ЄДРПОУ ' + S.instCode : '', '', 'Директор ____________ ' + (S.instHead || '')]), {sz:20}) + '</w:tc></w:tr></w:tbl>';
+  var act = P('АКТ № ' + n, {b:1, c:1}) + P('прийому-здачі послуг', {b:1, c:1}) + P('Договір № ' + (S.contractNo || '___') + ' від ' + (S.contractDate || '___'), {c:1, a:240}) +
+    P('м. Київ' + '\t\t\t\t\t\t\t«___» __________ ' + r.y + ' р.', {a:240}) +
+    P('Цей акт складено про те, що ' + (S.instName || '') + ' надано освітні послуги за ' + mon + ' року:', {a:120}) +
+    TBL(['№', 'Назва послуг', 'Кількість дітей', 'Видатки на 1 дитину', 'Сума'], rowsA.concat([all]), [500, 4300, 1300, 1600, 1600], 20) +
+    P('', {a:120}) + P('Разом: ' + money(r.total) + ',00 грн (' + r.totalWords + ' гривень 00 коп.) прописом без ПДВ', {a:360}) + reqs + P('М.П.\t\t\t\t\t\tМ.П.');
+  var mk = async function(body, sect){ var z = await JSZip.loadAsync(await tpl('blank.docx')), x = await z.file('word/document.xml').async('string');
+    z.file('word/document.xml', x.replace('{{BODY}}', body + sect)); return z.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}); };
+  return [{name:r.pack + ' — додаток до акта № ' + n + ' ' + mon, blob:await mk(dod, SECT_L)}, {name:r.pack + ' — акт № ' + n + ' ' + mon, blob:await mk(act, SECT_P)}];
+}
+async function packDocs(p, kind){
+  var box = $('pr_' + pid(p)); box.innerHTML = '<div class="loading"><div class="spinner"></div>Готую документи…</div>';
+  try {
+    var r = await packGet(p), s = packSummary(r); box.innerHTML = s.html;
+    if (s.blocked){ toast('Документи заблоковано: є помилки перевірки', true); return; }
+    if (!r.kids.length){ toast('Немає дітей для документів', true); return; }
+    var docs = await buildDocs(r);
+    for (var i = 0; i < docs.length; i++){
+      var d = docs[i];
+      if (kind === 'docx'){ dl(d.blob, d.name + '.docx'); continue; }
+      var b64 = await blob64(d.blob), j = await apiPost({action:'ghzdPdf', name:d.name, b64:b64});
+      var pdf = new Blob([Uint8Array.from(atob(j.b64), function(c){ return c.charCodeAt(0); })], {type:'application/pdf'});
+      if (p === 'Тичини' && /акти/.test(d.name)) toast('Акти Тичин друкуйте у 3 примірниках');
+      window.open(URL.createObjectURL(pdf), '_blank');
+    }
+  } catch(e){ box.insertAdjacentHTML('afterbegin', '<div class="err">' + esc(e.message) + '</div>'); }
+}
+function dl(blob, name){ var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); }, 500); }
+function blob64(b){ return new Promise(function(res){ var r = new FileReader(); r.onload = function(){ res(String(r.result).split(',')[1]); }; r.readAsDataURL(b); }); }
+
+// ══ в) Позначки ══
+function renderFlags(){
+  var h = '';
+  PACKS.forEach(function(p){
+    var rows = kidsOf(p).filter(function(k){ return k.flags && k.flags.length; }), cnt = {};
+    rows.forEach(function(k){ k.flags.forEach(function(f){ var key = f.replace(/^статус УО: .*/, 'статус УО потребує уваги'); cnt[key] = (cnt[key] || 0) + 1; }); });
+    h += '<div class="pcard"><div class="ph"><b>' + esc(p) + '</b> <span class="mut">' + kidsOf(p).length + ' дітей, з позначками ' + rows.length + '</span></div>' +
+      (Object.keys(cnt).length ? '<div class="chips">' + Object.keys(cnt).sort(function(a, b){ return cnt[b] - cnt[a]; }).map(function(k){ return '<span>' + esc(k) + ' · <b>' + cnt[k] + '</b></span>'; }).join('') + '</div>' : '<div class="ok">Без позначок</div>') +
+      (rows.length ? '<details><summary>По дітях</summary><table class="mini">' + rows.map(function(k){ return '<tr><td><a href="#" onclick="openKid(\'' + esc(k.id) + '\');return false">' + esc(k.name) + '</a></td><td>' + k.flags.map(esc).join('; ') + '</td></tr>'; }).join('') + '</table></details>' : '') + '</div>';
+  });
+  $('flagsWrap').innerHTML = h;
+}
+
+// ══ г) Оплати від УО ══
+async function loadUoPays(){
+  $('uoWrap').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var j = await apiGet('ghzdUoPayments');
+    var h = '<table><thead><tr><th>Пакет</th><th>Місяць</th><th class="num">Акт</th><th class="num">Надійшло від УО</th><th class="num">Різниця</th><th class="num">Повернуто клієнтам</th>' + (j.taxRate ? '<th class="num">Податок</th>' : '') + '<th class="num">Залишок</th><th>Строк 12 міс.</th><th>Статус</th></tr></thead><tbody>';
+    h += j.rows.map(function(o){ return '<tr><td>' + esc(o.pack) + '</td><td>' + esc(o.ym) + '</td><td class="num">' + money(o.act) + '</td><td class="num">' + money(o.got) + '</td><td class="num ' + (o.diff ? 'bad' : '') + '">' + money(o.diff) + '</td><td class="num">' + money(o.back) + '</td>' +
+      (j.taxRate ? '<td class="num">' + money(o.tax) + '</td>' : '') + '<td class="num">' + money(o.left) + '</td><td>' + esc(o.deadline || '') + '</td><td>' + esc(o.status) + '</td></tr>'; }).join('') || '<tr><td colspan="10" class="empty">Поданих пакетів і надходжень ще немає</td></tr>';
+    h += '</tbody></table>';
+    if (j.tychyny.length) h += '<h4>Тичини — по дітях</h4><table class="mini"><tr><th>Місяць</th><th>Дитина</th><th>Договір</th><th class="num">Акт</th><th class="num">Надійшло</th><th class="num">Різниця</th></tr>' +
+      j.tychyny.map(function(t){ return '<tr><td>' + esc(t.ym) + '</td><td>' + esc(t.name) + '</td><td>' + esc(t.tri) + '</td><td class="num">' + money(t.act) + '</td><td class="num">' + money(t.got) + '</td><td class="num ' + (t.diff ? 'bad' : '') + '">' + money(t.diff) + '</td></tr>'; }).join('') + '</table>';
+    if (j.unmatched.length) h += '<h4>Не розпізнано (місяць / дитина)</h4><table class="mini">' + j.unmatched.map(function(x){ return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.pack) + '</td><td class="num">' + money(x.sum) + '</td><td>' + esc(x.purpose) + '</td></tr>'; }).join('') + '</table>';
+    $('uoWrap').innerHTML = h;
+  } catch(e){ $('uoWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function uoBank(btn){ busy(btn, 1); try { var j = await apiPost({action:'ghzdBankRefresh', days:180}); toast('Нових надходжень від УО: ' + j.added); loadUoPays(); } catch(e){ toast(e.message, true); } busy(btn, 0); }
+function refundDlg(){
+  openM('<h3>Повернення клієнту</h3><div class="grid2"><label>Пакет<select id="rf_p">' + PACKS.map(function(p){ return '<option>' + esc(p) + '</option>'; }).join('') + '</select></label><label>Місяць послуги<input type="month" id="rf_ym" value="' + ymPrev(ymNow()) + '"></label>' +
+    '<label>Дата<input id="rf_d" placeholder="дд.мм.рррр"></label><label>Сума<input id="rf_s" type="number"></label><label>Примітка (дитина, платник)<input id="rf_n"></label></div><div class="row end"><button class="btn" onclick="refundSave()">Зберегти</button><button class="btn ghost" onclick="closeM()">Скасувати</button></div>');
+}
+async function refundSave(){ try { await apiPost({action:'ghzdJournalAdd', type:'повернуто', pack:$('rf_p').value, ym:$('rf_ym').value, date:$('rf_d').value, sum:+$('rf_s').value, note:$('rf_n').value}); closeM(); loadUoPays(); } catch(e){ toast(e.message, true); } }
+
+// ══ д) Специфікація (Кар'єрна) ══
+async function loadSpec(){
+  $('specWrap').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var j = await apiGet('ghzdSpec'), h = '';
+    h += '<div class="mut">Чернетка — нічого не фіналізовано. Попередня специфікація: ' + (j.uploaded ? esc(j.uploaded) + ' (' + j.spec.length + ' дітей)' : 'не завантажена') + '</div>';
+    if (j.composition && j.composition.changed) h += '<div class="wrn">⚠️ Змінилась кількість дітей у порівнянні з актом ' + esc(j.composition.vs) + ' — потрібна додаткова угода. Додались: ' + esc(j.composition.addedNames.join(', ') || '—') + '. Вибули: ' + esc(j.composition.leftNames.join(', ') || '—') + '</div>';
+    if (j.spec.length){
+      h += '<div class="cols3"><div><h4>Вибули (' + j.left.length + ')</h4><table class="mini"><tr><th>Дитина</th><th>Отримано компенсацію за</th><th class="num">Сума</th></tr>' + j.left.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td>' + (x.n ? x.n + ' міс.: ' + esc(x.months.join(', ')) : '—') + '</td><td class="num">' + money(x.sum) + '</td></tr>'; }).join('') + '</table></div>' +
+        '<div><h4>Додались (' + j.added.length + ')</h4><table class="mini">' + j.added.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td class="mut">' + esc(x.cardLoc) + '</td><td>' + esc(x.tri ? x.tri.no : '') + '</td></tr>'; }).join('') + '</table></div>' +
+        '<div><h4>Без змін (' + j.same.length + ')</h4><table class="mini">' + j.same.map(function(x){ return '<tr><td>' + esc(x.name) + '</td></tr>'; }).join('') + '</table></div></div>';
+    }
+    $('specWrap').innerHTML = h;
+  } catch(e){ $('specWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+function specUpload(){
+  var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.docx,.xlsx,.xls';
+  inp.onchange = async function(){ var f = inp.files[0]; if (!f) return; try {
+    var buf = await f.arrayBuffer(), names = [];
+    if (/\.docx$/i.test(f.name)){ var z = await JSZip.loadAsync(buf), x = await z.file('word/document.xml').async('string');
+      (x.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || []).forEach(function(tr){ var cs = (tr.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || []).map(function(c){ return xun((c.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map(function(t){ return t.replace(/<[^>]+>/g, ''); }).join('')).trim(); });
+        if (cs.length >= 2 && /^\d+\.?$/.test(cs[0]) && /[А-ЯІЇЄҐ][а-яіїєґ’']+\s+[А-ЯІЇЄҐ]/.test(cs[1])) names.push(cs[1]); });
+    } else { var wb = XLSX.read(buf, {type:'array'}); wb.SheetNames.forEach(function(sn){ XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1}).forEach(function(r){
+        var c = (r || []).map(function(v){ return String(v == null ? '' : v).trim(); }); var i = c.findIndex(function(v){ return /^[А-ЯІЇЄҐ][а-яіїєґ’']+\s+[А-ЯІЇЄҐ][а-яіїєґ’']+/.test(v); });
+        if (i >= 0 && /^\d+\.?$/.test(c[i - 1] || c[0])) names.push(c[i]); }); }); }
+    names = names.filter(function(n, i){ return names.indexOf(n) === i; });
+    if (!names.length) throw new Error('У файлі не знайдено таблицю «№ | ПІБ»');
+    if (!confirm('Знайдено ' + names.length + ' дітей. Зберегти як попередню специфікацію?')) return;
+    await apiPost({action:'ghzdSpecSave', names:names, file:f.name}); loadSpec();
+  } catch(e){ toast(e.message, true); } };
+  inp.click();
+}
+
+// ══ Синхронізація з таблицею УО ══
+async function uoSync(write, btn){
+  if (write && !confirm('Записати НОВИХ дітей у кінець таблиці УО (лише стовпці A, B, C, D, E, H)? Наявні рядки не змінюються.')) return;
+  busy(btn, 1); $('syncWrap').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var j = await apiPost({action:'ghzdUoSync', dryRun:!write}), h = '<div class="mut">' + (j.dryRun ? 'Перевірка (нічого не записано)' : 'Записано') + '</div>';
+    j.result.forEach(function(x){
+      if (x.error){ h += '<div class="err">' + esc(x.pack) + ': ' + esc(x.error) + '</div>'; return; }
+      h += '<div class="pcard"><div class="ph"><b>' + esc(x.pack) + '</b> <span class="mut">вкладка «' + esc(x.tab) + '» · рядків ' + x.uoRows + ' · дітей CRM ' + x.kids + ' · збіг ' + x.matched + '</span></div>' +
+        '<h4>' + (j.dryRun ? 'Буде додано' : 'Додано') + ' (' + (j.dryRun ? x.add.length : x.written) + ')</h4>' + (x.add.length ? '<table class="mini">' + x.add.map(function(a){ return '<tr><td>' + esc(a.name) + '</td><td>' + esc(a.dob) + '</td><td>' + esc(a.cert) + '</td><td>' + esc(a.h) + '</td></tr>'; }).join('') + '</table>' : '<div class="mut">—</div>') +
+        '<h4>Розбіжності CRM ↔ УО (' + x.diffs.length + ')</h4>' + (x.diffs.length ? '<table class="mini">' + x.diffs.map(function(d){ return '<tr><td>' + esc(d.name) + '</td><td>рядок ' + d.row + '</td><td>' + d.diffs.map(esc).join('<br>') + '</td></tr>'; }).join('') + '</table>' : '<div class="mut">—</div>') +
+        '<h4>Статуси, що потребують уваги (' + x.statuses.length + ')</h4>' + (x.statuses.length ? '<table class="mini">' + x.statuses.map(function(s){ return '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.status) + '</td></tr>'; }).join('') + '</table>' : '<div class="mut">—</div>') +
+        (x.noCert.length ? '<div class="wrn">Без свідоцтва (не можна звірити): ' + esc(x.noCert.join(', ')) + '</div>' : '') + '</div>';
+    });
+    $('syncWrap').innerHTML = h;
+  } catch(e){ $('syncWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+  busy(btn, 0);
+}
+
+// ══ Налаштування ══
+function renderSettings(){
+  var S = ST.data.settings || {}, ed = CAN.cfo(), h = '';
+  Object.keys(S).forEach(function(sec){
+    h += '<div class="pcard"><div class="ph"><b>' + esc(sec) + '</b></div><table class="mini">' + Object.keys(S[sec]).map(function(k){
+      return '<tr><td class="mut" style="width:180px">' + esc(k) + '</td><td>' + (ed ? '<input data-sec="' + esc(sec) + '" data-key="' + esc(k) + '" value="' + esc(S[sec][k]) + '" style="width:100%">' : esc(S[sec][k])) + '</td></tr>'; }).join('') + '</table></div>';
+  });
+  if (ed) h += '<div class="row end"><button class="btn" onclick="saveSettings(this)">Зберегти зміни</button></div>';
+  $('setWrap').innerHTML = h;
+}
+async function saveSettings(btn){
+  var S = ST.data.settings, ch = [];
+  document.querySelectorAll('#setWrap input[data-key]').forEach(function(i){ if (String(S[i.dataset.sec][i.dataset.key]) !== i.value) ch.push({sec:i.dataset.sec, key:i.dataset.key, value:i.value}); });
+  if (!ch.length){ toast('Змін немає'); return; }
+  busy(btn, 1); try { var j = await apiPost({action:'ghzdSettingsSave', changes:ch}); toast('Збережено: ' + j.n); load(); } catch(e){ toast(e.message, true); } busy(btn, 0);
+}
+// ══ Доступ (юрист) ══
+async function loadAccess(){
+  $('accWrap').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var j = await apiGet('ghzdAccess'), L = {}; j.lawyers.forEach(function(id){ L[id] = 1; });
+    $('accWrap').innerHTML = '<div class="mut" style="margin-bottom:8px">Роль «юрист» у ГХЗД: бачить усі локації ГХЗД, друкує, вносить тристоронні договори, запускає синхронізацію з таблицею УО. Директори бачать свою локацію автоматично.</div><table class="mini">' +
+      j.users.map(function(u){ return '<tr><td>' + esc(u.name) + '</td><td class="mut">' + esc(u.role) + '</td><td><label><input type="checkbox" ' + (L[u.id] ? 'checked' : '') + ' onchange="setLawyer(' + u.id + ',this.checked)"> юрист ГХЗД</label></td></tr>'; }).join('') + '</table>';
+  } catch(e){ $('accWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function setLawyer(id, on){ try { await apiPost({action:'ghzdAccessSet', userId:id, on:on}); toast(on ? 'Призначено юристом ГХЗД' : 'Знято'); } catch(e){ toast(e.message, true); loadAccess(); } }
+
+(function boot(){
+  var u = sess(); if (!u){ location.href = 'index.html'; return; }
+  var y = new Date().getFullYear(), h = ''; for (var yy = y - 1; yy <= y + 1; yy++) for (var m = 1; m <= 12; m++){ var v = yy + '-' + ('0' + m).slice(-2); h += '<option value="' + v + '">' + ymLabel(v) + '</option>'; }
+  $('fYm').innerHTML = h; $('fYm').value = ST.ym;
+  $('fPack').innerHTML = '<option value="">усі пакети</option>' + PACKS.map(function(p){ return '<option>' + esc(p) + '</option>'; }).join('');
+  $('fYm').onchange = function(){ ST.ym = this.value; load(); }; $('fPack').onchange = function(){ if (ST.tab === 'kids') renderKids(); };
+  document.querySelectorAll('.tab').forEach(function(b){ b.onclick = function(){ setTab(b.dataset.t); }; });
+  load();
+})();
+
+</script>
+</body>
+</html>

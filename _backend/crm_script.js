@@ -11695,7 +11695,7 @@ function _founderAsCfo(u){
 var FOUNDER_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'};
 function _founderPostAllowed(body){
   var a = String((body && body.action) || '');
-  return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true);
+  return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true) || /^ghzd/.test(a);   // v7.764 ГХЗД: власник — як CFO
 }
 // v7.752: засновник (лише перегляд) — для читання того, що відкрито тільки CFO з id 1 (стан перемикачів, залишки банку)
 function _founderView(p){ return _isFounderReq(p || {}); }
@@ -11721,7 +11721,7 @@ function _isLegalReq(p){
 }
 function _legalPostAllowed(body){
   var a = String((body && body.action) || '');
-  return (/^get/i.test(a) && !LEGAL_GET_DENY_RE.test(a)) || a === 'authenticate' || a === 'updatePassword' || a === 'saveLocationCard';
+  return (/^get/i.test(a) && !LEGAL_GET_DENY_RE.test(a)) || a === 'authenticate' || a === 'updatePassword' || a === 'saveLocationCard' || /^ghzd/.test(a);   // v7.764: юрист ГХЗД (права — _ghzdAuth за «ГХЗД_Доступ»)
 }
 function _legalEmp(e){ var o = {}; LEGAL_EMP_FIELDS.forEach(function(k){ if (k in e) o[k] = e[k]; }); return o; }
 function _cliInfo(){   // v7.492: лише ознаки, не значення
@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.763', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.764', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12075,6 +12075,13 @@ function doGet(e) {
     else if (action === 'getInvoiceStatusReport')      result = getInvoiceStatusReport(e.parameter || {}); // v6.50.3; v7.413 фікс дати
     else if (action === 'getInvoiceSendLog')           result = getInvoiceSendLog(e.parameter || {});      // v7.413 журнали розсилок (читання)
     else if (action === 'getPromos')                   result = getPromos(e.parameter || {});              // v7.414 довідник акцій
+    else if (action === 'ghzdMe')                      result = ghzdMe(e.parameter || {});                 // v7.764 ГХЗД
+    else if (action === 'ghzdList')                    result = ghzdList(e.parameter || {});
+    else if (action === 'ghzdCandidates')              result = ghzdCandidates(e.parameter || {});
+    else if (action === 'ghzdPack')                    result = ghzdPack(e.parameter || {});
+    else if (action === 'ghzdUoPayments')              result = ghzdUoPayments(e.parameter || {});
+    else if (action === 'ghzdSpec')                    result = ghzdSpec(e.parameter || {});
+    else if (action === 'ghzdAccess')                  result = ghzdAccess(e.parameter || {});
     else if (action === 'getDiscounts')                result = getDiscounts(e.parameter || {});           // v7.414 реєстр знижок
     else if (action === 'getPromoReport')              result = getPromoReport(e.parameter || {});         // v7.414 звіт по акціях
     else if (action === 'getPromoAttention')           result = getPromoAttention(e.parameter || {});      // v7.414 передоплати-здогадки + пропозиції
@@ -12221,6 +12228,7 @@ function doPost(e) {
     else if (body.action === 'subLocMoveRecords')         result = subLocMoveRecords(body);        // v7.517 перенос записів дітей під-локації з хоста (CFO, dryRun)
     else if (body.action === 'setUserLocs')               result = setUserLocs(body);              // v7.511 кілька локацій користувачу (CFO, dryRun)
     else if (body.action === 'setupDashSnapshotTrigger')  result = setupDashSnapshotTrigger(body);   // v7.503 тригер знімків дашборда (CFO)
+    else if (/^ghzd(SaveKid|AddTri|Sign|PackSave|UoSync|BankRefresh|JournalAdd|SpecSave|SettingsSave|AccessSet|Seed|Pdf)$/.test(String(body.action || ''))) result = GHZD_POST[body.action](body);   // v7.764 ГХЗД
     else if (body.action === 'savePromo')                 result = savePromo(body);             // v7.414 акція: офіс — створює; директор — пропозиція
     else if (body.action === 'decidePromo')               result = decidePromo(body);           // v7.414 підтвердити/відхилити пропозицію (офіс)
     else if (body.action === 'pay27Compact')              result = pay27Compact(body);          // v7.734 порожні рядки в кінець групи (Payment року, CFO; dryRun за замовч.)
@@ -17599,6 +17607,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
   var _t11 = Date.now(); try { _xProtPiggy(); } catch(_xp){ try { _tgErr('xprot:piggy', _xp); } catch(_x){} } _trigAcc('захист CFO — звіт 09:00 (на invoiceQueueTick)', _t11);   // v7.755
   var _t12 = Date.now(); try { _healthPiggy(_t); } catch(_hp){ try { _tgErr('health:piggy', _hp); } catch(_x){} } _trigAcc('звіт здоров\'я 09:05 (на invoiceQueueTick)', _t12);   // v7.759
+  var _t13 = Date.now(); try { _ghzdDaily(); } catch(_gz){ try { _tgErr('ghzd:daily', _gz); } catch(_x){} } _trigAcc('ГХЗД — нагадування юристу (на invoiceQueueTick)', _t13);   // v7.764: без chat_id — нічого
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
   _trigFlush();   // v7.697: лічильники — одним записом (до _quotaWatch, щоб він бачив цей тік)
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
@@ -56624,4 +56633,686 @@ function hrLegacyCleanup(p){
   if (!dry) keys.forEach(function(k){ P.deleteProperty(k); });
   var left = dry ? keys.length : Object.keys(P.getProperties()).filter(_hrLegacyKey).length;
   return {ok:true, dryRun:dry, keys:keys, count:keys.length, left:left};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// v7.764 ГХЗД — гарантована державою компенсація за дошкільну освіту (бюджет м. Києва).
+//   Облік дітей ГХЗД, пакети документів для УО трьох районів, підписи, звірка оплат від УО.
+//   Payment НЕ пишемо; reconcile не чіпаємо. Дані — CONFIG: «ГХЗД_Налаштування», «ГХЗД_Діти», «ГХЗД_Тристоронні»,
+//   «ГХЗД_Підписи», «ГХЗД_Пакети», «ГХЗД_Синхр_Журнал», «ГХЗД_Журнал», «ГХЗД_Специфікація», «ГХЗД_Доступ».
+//   Доступ: CFO (усе), власник (перегляд), юрист (позначка в «ГХЗД_Доступ», призначає CFO), директор — своя локація.
+//   Таблиця УО (Дарницький): лише дві вкладки за gid; пишемо тільки A, B, C, D, E, H нових рядків; F, G, J — лише читаємо.
+// ═══════════════════════════════════════════════════════════════════════════
+var GHZD_SH = {set:'ГХЗД_Налаштування', kids:'ГХЗД_Діти', tri:'ГХЗД_Тристоронні', sig:'ГХЗД_Підписи', pack:'ГХЗД_Пакети',
+  sync:'ГХЗД_Синхр_Журнал', jr:'ГХЗД_Журнал', spec:'ГХЗД_Специфікація', acc:'ГХЗД_Доступ'};
+var GHZD_HDR = {
+  set:['Розділ','Ключ','Значення','Опис'],
+  kids:['ID картки','ПІБ','ГХЗД','Пакет','Свідоцтво серія','Свідоцтво №','ПІБ (родовий)','Представник ПІБ','Представник адреса','Представник паспорт','Представник РНОКПП','Договір з батьками №','Договір з батьками дата','Ходитиме до','Оновлено','Ким'],
+  tri:['ID картки','ПІБ','№','Дата','Діє з (місяць)','Внесено','Ким','Примітка'],
+  sig:['Місяць','Пакет','ID картки','ПІБ','Підписано','Коли','Ким','Скан'],
+  pack:['Місяць','Пакет','Діти (JSON)','Разом','Кількість','Сформовано','Ким','Статус','Примітка'],
+  sync:['Коли','Ким','Вкладка','Рядок','Дія','Ключ','Дані'],
+  jr:['Коли','Тип','Пакет','Дата платежу','Сума','ЄДРПОУ','Рахунок','Призначення','ID картки','Місяць','Банк ID','Ким','Примітка'],
+  spec:['Завантажено','Ким','Файл','ПІБ','Примітка'],
+  acc:['ID користувача','Ім\'я','Роль','Активний','Призначено','Ким']
+};
+var GHZD_POST = {ghzdSaveKid:function(b){ return ghzdSaveKid(b); }, ghzdAddTri:function(b){ return ghzdAddTri(b); }, ghzdSign:function(b){ return ghzdSign(b); },
+  ghzdPackSave:function(b){ return ghzdPackSave(b); }, ghzdUoSync:function(b){ return ghzdUoSync(b); }, ghzdBankRefresh:function(b){ return ghzdBankRefresh(b); },
+  ghzdJournalAdd:function(b){ return ghzdJournalAdd(b); }, ghzdSpecSave:function(b){ return ghzdSpecSave(b); }, ghzdSettingsSave:function(b){ return ghzdSettingsSave(b); },
+  ghzdAccessSet:function(b){ return ghzdAccessSet(b); }, ghzdSeed:function(b){ return ghzdSeed(b); }, ghzdPdf:function(b){ return ghzdPdf(b); }};
+var GHZD_LOCS = ['Осокорки', 'Позняки', 'Тичини', 'Кар\'єрна'];
+var GHZD_UO_SHEET_ID = '1lYKKNjH0EjCro0keJnM8cYoIC7QB8ooGSIvKPnJLdOI';
+var GHZD_UO_EDR = ['37448113', '37397216', '37485490'];
+var GHZD_UO_OK = /^(видалена|немає даних)/i;   // статус УО, що не потребує уваги
+// Значення за замовчуванням (пишуться в «ГХЗД_Налаштування» лише якщо ключа ще немає; CFO змінює в таблиці або на вкладці)
+var GHZD_DEFAULTS = [
+  ['Загальні','RATE_2026','7852','Базовий норматив на дитину в місяць, 2026'],
+  ['Загальні','RATE_2027','9000','Базовий норматив на дитину в місяць, 2027'],
+  ['Загальні','GHZD_TAX_RATE','','Ставка податку (частка, напр. 0.05). Порожнє — податок не рахується'],
+  ['Загальні','LAWYER_CHAT','','Telegram chat_id юриста (порожнє — лише позначки)'],
+  ['Осокорки','district','Дарницький',''], ['Осокорки','uoTab','2090707363','gid вкладки таблиці УО'],
+  ['Осокорки','uoName','Управління освіти Дарницької районної в місті Києві державної адміністрації',''],
+  ['Осокорки','uoAddr','02091, м. Київ, Харківське шосе, 168-к',''], ['Осокорки','uoIban','UA258201720344280002000077966',''],
+  ['Осокорки','uoBank','Державна казначейська служба України',''], ['Осокорки','uoEdrpou','37448113',''], ['Осокорки','uoMfo','',''],
+  ['Осокорки','uoHead','Списовська Є.І.','Начальник'],
+  ['Осокорки','instCode','41402064',''], ['Осокорки','instName','ПЗО «Початкова школа – заклад освіти І ступеня «МАНДАРИНКА»»',''],
+  ['Осокорки','instAddr','02132, м. Київ, вул. Алімпія Галика 75',''], ['Осокорки','instIban','UA813052990000026006016208600',''],
+  ['Осокорки','instBank','АТ КБ «ПриватБанк»',''], ['Осокорки','instHead','Корнієнко Ф.Я.',''], ['Осокорки','instHeadFull','Корнієнко Федір Якович',''],
+  ['Осокорки','contractNo','','Договір з УО: №'], ['Осокорки','contractDate','','Договір з УО: дата'],
+  ['Осокорки','payMode','current','current — за поточний місяць; prev — за попередній'], ['Осокорки','partial','так','Неповний місяць дозволено'],
+  ['Осокорки','parentsDay','10',''], ['Осокорки','formDay','11',''], ['Осокорки','submitDay','20',''], ['Осокорки','deadlineDay','20',''],
+  ['Позняки','district','Дарницький',''], ['Позняки','uoTab','1842788394','gid вкладки таблиці УО'],
+  ['Позняки','uoName','Управління освіти Дарницької районної в місті Києві державної адміністрації',''],
+  ['Позняки','uoAddr','02091, м. Київ, Харківське шосе, 168-к',''], ['Позняки','uoIban','UA258201720344280002000077966',''],
+  ['Позняки','uoBank','Державна казначейська служба України',''], ['Позняки','uoEdrpou','37448113',''], ['Позняки','uoMfo','',''],
+  ['Позняки','uoHead','Списовська Є.І.','Начальник'],
+  ['Позняки','instCode','43038598',''], ['Позняки','instName','ПЗДО «МАНДАРИНКА – ДИТЯЧИЙ САДОК»',''],
+  ['Позняки','instAddr','02098, м. Київ, Дніпровська набережна 19а',''], ['Позняки','instIban','UA293052990000026006000110737',''],
+  ['Позняки','instBank','АТ КБ «ПриватБанк»',''], ['Позняки','instHead','Корнієнко Ф.Я.',''], ['Позняки','instHeadFull','Корнієнко Федір Якович',''],
+  ['Позняки','contractNo','','Договір з Дарницьким УО: № (ще немає)'], ['Позняки','contractDate','','Договір з Дарницьким УО: дата (ще немає)'],
+  ['Позняки','payMode','current',''], ['Позняки','partial','так',''],
+  ['Позняки','parentsDay','10',''], ['Позняки','formDay','11',''], ['Позняки','submitDay','20',''], ['Позняки','deadlineDay','20',''],
+  ['Тичини','district','Дніпровський',''],
+  ['Тичини','uoName','Управління освіти Дніпровської районної в місті Києві державної адміністрації',''],
+  ['Тичини','uoAddr','02105, м. Київ, просп. Миру, 6-А',''], ['Тичини','uoIban','UA148201720344270001000077922',''],
+  ['Тичини','uoBank','ГУДКСУ м. Києва',''], ['Тичини','uoEdrpou','37397216',''], ['Тичини','uoMfo','820172',''], ['Тичини','uoHead','Іваніна Н.В.','Начальник'],
+  ['Тичини','instCode','3265312421','РНОКПП ФОП'], ['Тичини','instName','ФОП Чаус Яна Олександрівна',''],
+  ['Тичини','instIban','UA263052990000026002026232251',''], ['Тичини','instBank','АТ КБ «ПриватБанк»',''], ['Тичини','instHead','Я.О. Чаус',''],
+  ['Тичини','payMode','prev',''], ['Тичини','partial','ні','Лише повний місяць'],
+  ['Тичини','formDay','1',''], ['Тичини','submitDay','8',''], ['Тичини','deadlineDay','10',''],
+  ['Кар\'єрна','district','Солом\'янський',''],
+  ['Кар\'єрна','uoName','Управління освіти Солом\'янської районної в місті Києві державної адміністрації',''],
+  ['Кар\'єрна','uoAddr','03087, м. Київ, вул. Лондонська, 12',''], ['Кар\'єрна','uoIban','UA228201720344240006000077847',''],
+  ['Кар\'єрна','uoBank','ГУДКСУ у Солом\'янському районі м. Києва',''], ['Кар\'єрна','uoEdrpou','37485490',''], ['Кар\'єрна','uoMfo','820019',''],
+  ['Кар\'єрна','uoHead','Панько С.О.','Начальник'],
+  ['Кар\'єрна','instCode','43038598',''], ['Кар\'єрна','instName','ПЗДО «МАНДАРИНКА – ДИТЯЧИЙ САДОК»',''],
+  ['Кар\'єрна','instAddr','02098, м. Київ, Дніпровська набережна 19а',''], ['Кар\'єрна','instIban','UA563052990000026002040115127',''],
+  ['Кар\'єрна','instBank','АТ КБ «ПриватБанк»',''], ['Кар\'єрна','instHead','Корнієнко Ф.Я.',''], ['Кар\'єрна','instHeadFull','Корнієнко Федір Якович',''],
+  ['Кар\'єрна','contractNo','ОП-42-М','Річний договір з УО (CFO змінює щороку)'], ['Кар\'єрна','contractDate','23.02.2026',''],
+  ['Кар\'єрна','payMode','current',''], ['Кар\'єрна','partial','ні','Лише повний місяць'],
+  ['Кар\'єрна','parentsDay','10',''], ['Кар\'єрна','formDay','11',''], ['Кар\'єрна','submitDay','20',''], ['Кар\'єрна','deadlineDay','20','']
+];
+
+// ── чисті функції (тести) ──
+function _ghzdWorkDays(y, m){ var n = new Date(y, m, 0).getDate(), c = 0; for (var d = 1; d <= n; d++){ var w = new Date(y, m - 1, d).getDay(); if (w !== 0 && w !== 6) c++; } return c; }
+// Сума ГХЗД за місяць. fact/fee — «Факт навч» і «Сума договору» місяця; partialOk — неповний місяць дозволено (Дарницький).
+//   Повний = факт ≥ сума договору → rate. Неповний: дні = round(факт / сума × робочі дні), сума = round(rate / робочі дні) × дні
+//   (денна ставка до гривні — так рахує УО: 7852/22 → 357 × 15 = 5355).
+function _ghzdCalc(fact, fee, rate, wd, partialOk){
+  fact = Number(fact) || 0; fee = Number(fee) || 0; rate = Number(rate) || 0; wd = Number(wd) || 0;
+  if (!(fact > 0)) return {status:'nopay', days:0, sum:0};
+  if (!(fee > 0)) return {status:'nofee', days:0, sum:0};
+  if (fact >= fee) return {status:'full', days:wd, sum:rate};
+  var days = Math.min(wd, Math.round(fact / fee * wd));
+  if (days >= wd) return {status:'full', days:wd, sum:rate};
+  if (!partialOk) return {status:'partialNo', days:days, sum:0};
+  if (!days) return {status:'partial', days:0, sum:0};
+  return {status:'partial', days:days, sum:Math.round(rate / wd) * days};
+}
+var _GHZD_U = ['', 'один', 'два', 'три', 'чотири', 'п\'ять', 'шість', 'сім', 'вісім', 'дев\'ять'];
+var _GHZD_UF = ['', 'одна', 'дві', 'три', 'чотири', 'п\'ять', 'шість', 'сім', 'вісім', 'дев\'ять'];
+var _GHZD_T = ['десять', 'одинадцять', 'дванадцять', 'тринадцять', 'чотирнадцять', 'п\'ятнадцять', 'шістнадцять', 'сімнадцять', 'вісімнадцять', 'дев\'ятнадцять'];
+var _GHZD_D = ['', '', 'двадцять', 'тридцять', 'сорок', 'п\'ятдесят', 'шістдесят', 'сімдесят', 'вісімдесят', 'дев\'яносто'];
+var _GHZD_H = ['', 'сто', 'двісті', 'триста', 'чотириста', 'п\'ятсот', 'шістсот', 'сімсот', 'вісімсот', 'дев\'ятсот'];
+function _ghzdTri3(n, fem){
+  var out = [], h = Math.floor(n / 100), t = Math.floor(n % 100 / 10), u = n % 10;
+  if (h) out.push(_GHZD_H[h]);
+  if (t === 1) out.push(_GHZD_T[u]); else { if (t) out.push(_GHZD_D[t]); if (u) out.push((fem ? _GHZD_UF : _GHZD_U)[u]); }
+  return out;
+}
+function _ghzdForm(n, f1, f2, f5){ var a = n % 100, b = n % 10; if (a >= 11 && a <= 19) return f5; if (b === 1) return f1; if (b >= 2 && b <= 4) return f2; return f5; }
+// 283033 → «двісті вісімдесят три тисячі тридцять три» (гривня — жіночий рід)
+function _ghzdWords(n){
+  n = Math.floor(Math.abs(Number(n) || 0)); if (!n) return 'нуль';
+  var out = [], mln = Math.floor(n / 1e6), th = Math.floor(n % 1e6 / 1000), r = n % 1000;
+  if (mln){ out = out.concat(_ghzdTri3(mln, false)); out.push(_ghzdForm(mln, 'мільйон', 'мільйони', 'мільйонів')); }
+  if (th){ out = out.concat(_ghzdTri3(th, true)); out.push(_ghzdForm(th, 'тисяча', 'тисячі', 'тисяч')); }
+  if (r) out = out.concat(_ghzdTri3(r, true));
+  return out.join(' ');
+}
+function _ghzdMoney(n){ n = Math.round(Number(n) || 0); return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+var GHZD_MON = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
+var GHZD_MON_LOC = ['січні','лютому','березні','квітні','травні','червні','липні','серпні','вересні','жовтні','листопаді','грудні'];
+var GHZD_MON_GEN = ['січня','лютого','березня','квітня','травня','червня','липня','серпня','вересня','жовтня','листопада','грудня'];
+// Тристоронній договір, чинний у місяці ym: найпізніший запис, що діє з місяця ≤ ym (діє з — поле, інакше місяць дати).
+function _ghzdTriFor(list, ym){
+  var best = null;
+  (list || []).forEach(function(t){
+    var from = String(t.from || '').slice(0, 7) || _ghzdIsoOf(t.date).slice(0, 7);
+    if (!t.no || !from || from > ym) return;
+    if (!best || from > best._f || (from === best._f && String(t.at || '') >= String(best.at || ''))){ best = t; best._f = from; }
+  });
+  return best;
+}
+function _ghzdIsoOf(v){
+  if (v instanceof Date) return Utilities.formatDate(v, 'Europe/Kiev', 'yyyy-MM-dd');
+  var s = String(v == null ? '' : v).trim(), m;
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) return m[1] + '-' + m[2] + '-' + m[3];
+  if ((m = /^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/.exec(s))) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return '';
+}
+function _ghzdDmy(v){ var i = _ghzdIsoOf(v); return i ? i.split('-').reverse().join('.') : String(v || ''); }
+// Ключ свідоцтва: серія (кирилиця, без пробілів, «1-»/«I-» → «І-») + № (цифри)
+function _ghzdCertKey(series, no){
+  var s = String(series || '').toUpperCase().replace(/\s+/g, '').replace(/^[1IІ]-?/, 'І-');
+  var lat = {A:'А', B:'В', C:'С', E:'Е', H:'Н', I:'І', K:'К', M:'М', O:'О', P:'Р', T:'Т', X:'Х', Y:'У'};
+  s = s.replace(/[ABCEHIKMOPTXY]/g, function(ch){ return lat[ch]; });
+  var n = String(no || '').replace(/\D/g, '');
+  return s && n ? s + '|' + n : '';
+}
+// «І-БК 814268», «1-БК № 757597», «І-БК № 814268» → {series, no}
+function _ghzdCertParse(s){
+  var m = /([1IІ]\s*-?\s*[А-ЯІЇЄҐA-Z]{2})\s*(?:№\s*)?(\d{5,7})/i.exec(String(s || ''));
+  return m ? {series:m[1].replace(/\s+/g, '').toUpperCase().replace(/^[1I]/, 'І'), no:m[2]} : {series:'', no:''};
+}
+// План синхронізації з таблицею УО. uo — рядки з 4-го (A..J), kids — [{id, name, dob, series, no, parent}].
+//   Нова дитина — у кінець (A, B, C, D, E, H); наявні рядки НЕ перезаписуються — розбіжності окремо.
+function _ghzdUoPlan(uo, kids){
+  var byKey = {}, maxNo = 0, last = 0;
+  (uo || []).forEach(function(r, i){
+    var k = _ghzdCertKey(r[3], r[4]); if (k && !byKey[k]) byKey[k] = {i:i, r:r};
+    var n = Number(String(r[0] || '').replace(/\D/g, '')) || 0; if (n > maxNo) maxNo = n;
+    if (String(r[1] || '').trim() || k) last = i + 1;
+  });
+  var add = [], diffs = [], matched = [], noCert = [];
+  (kids || []).forEach(function(k){
+    var key = _ghzdCertKey(k.series, k.no);
+    if (!key){ noCert.push(k.id); return; }
+    var h = byKey[key];
+    if (h){
+      matched.push({id:k.id, row:h.i + 4, status:String(h.r[6] || '').trim(), applied:_ghzdDmy(h.r[5]), checked:_ghzdDmy(h.r[9])});
+      var d = [];
+      if (_nameFold(String(h.r[1] || '')).indexOf(_nameFold(k.name).split(' ').slice(0, 2).join(' ')) !== 0) d.push('ПІБ: УО «' + String(h.r[1] || '').trim() + '» ≠ CRM «' + k.name + '»');
+      var uoD = _ghzdIsoOf(h.r[2]); if (k.dob && uoD && uoD !== k.dob) d.push('дата народження: УО ' + _ghzdDmy(h.r[2]) + ' ≠ CRM ' + _ghzdDmy(k.dob));
+      if (d.length) diffs.push({id:k.id, row:h.i + 4, name:k.name, diffs:d});
+      return;
+    }
+    maxNo++; byKey[key] = {i:-1, r:[]};
+    add.push({id:k.id, values:[String(maxNo), k.name, k.dob ? _ghzdDmy(k.dob) : '', k.series, k.no], h:k.parent || '', rowHint:last + 4 + add.length});
+  });
+  return {add:add, diffs:diffs, matched:matched, noCert:noCert};
+}
+// Склад пакета змінився? prev/cur — масиви ID карток. → {changed, added, left}
+function _ghzdCompDiff(prev, cur){
+  var p = {}, c = {}; (prev || []).forEach(function(x){ p[x] = 1; }); (cur || []).forEach(function(x){ c[x] = 1; });
+  var added = (cur || []).filter(function(x){ return !p[x]; }), left = (prev || []).filter(function(x){ return !c[x]; });
+  return {changed:!!(added.length || left.length), added:added, left:left};
+}
+// Позначки дитини (п. 10). k — рядок «Діти».
+function _ghzdFlagsOf(k, pack, isCur){
+  var f = [], c = k.calc || {};
+  if (c.status === 'nopay') f.push('не оплатив');
+  if (c.status === 'nofee') f.push('немає суми договору');
+  if (c.status === 'partialNo' || (c.status === 'partial' && !c.sum)) f.push('неповний місяць');
+  if (!k.tri) f.push('немає № тристороннього договору');
+  if (!k.parentDate) f.push('немає дати договору з батьками');
+  if (!k.gen) f.push('немає ПІБ у родовому відмінку');
+  if (!k.rep || !k.rep.name || (pack === 'Тичини' && (!k.rep.passport || !k.rep.rnokpp || !k.rep.addr))) f.push('немає даних представника');
+  if (!k.series || !k.certNo) f.push('немає свідоцтва');
+  if (k.uo){
+    if (k.uo.missing) f.push('відсутня в таблиці УО');
+    if (k.uo.diffs && k.uo.diffs.length) f.push('розбіжність CRM ↔ таблиця УО');
+    if (k.uo.status && !GHZD_UO_OK.test(k.uo.status)) f.push('статус УО: ' + k.uo.status);
+  }
+  if (isCur && k.inPack && !k.signed) f.push('не підписано');
+  return f;
+}
+
+// ── аркуші ──
+function _ghzdSheet(key){ return _opexEnsureCfgSheet(GHZD_SH[key], GHZD_HDR[key], true); }
+function _ghzdRows(key){ var sh = _ghzdSheet(key); return sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, GHZD_HDR[key].length).getValues() : []; }
+function _ghzdSettings(){
+  var sh = _ghzdSheet('set'), v = sh.getDataRange().getValues(), have = {}, add = [], out = {};
+  for (var i = 1; i < v.length; i++) have[String(v[i][0]).trim() + '|' + String(v[i][1]).trim()] = 1;
+  GHZD_DEFAULTS.forEach(function(d){ if (!have[d[0] + '|' + d[1]]) add.push(d); });
+  if (add.length){ sh.getRange(sh.getLastRow() + 1, 1, add.length, 4).setValues(add); v = sh.getDataRange().getValues(); }
+  for (var j = 1; j < v.length; j++){ var s = String(v[j][0]).trim(), k = String(v[j][1]).trim(); if (!s || !k) continue;
+    (out[s] = out[s] || {})[k] = v[j][2] instanceof Date ? _ghzdDmy(v[j][2]) : String(v[j][2] == null ? '' : v[j][2]).trim(); }
+  return out;
+}
+function _ghzdRate(S, y){ return Number(String(((S || {})['Загальні'] || {})['RATE_' + y] || '').replace(/\s/g, '').replace(',', '.')) || 0; }
+
+// ── доступ ──
+function _ghzdLawyerIds(){ var o = {}; try { _ghzdRows('acc').forEach(function(r){ if (Number(r[0]) && /юрист/i.test(String(r[2])) && r[3] !== false && !/^(ні|false|0)$/i.test(String(r[3]))) o[Number(r[0])] = 1; }); } catch(_e){} return o; }
+function _ghzdAuth(p){
+  var a = null; try { a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || (p && p.actorId)); } catch(_e){}
+  if (!a) return null;
+  var r = _roleKey(a.role);
+  if (a.founder) return {actor:a, role:'cfo', owner:true, all:true};   // власник — як CFO (усе)
+  if (r === 'cfo') return {actor:a, role:'cfo', all:true};
+  if (_ghzdLawyerIds()[Number(a.id)]) return {actor:a, role:'lawyer', all:true};
+  if (r === 'director'){ var _dl = ''; try { _dl = _dirUserLoc(a.id); } catch(_d){} return {actor:a, role:'director', all:false, locs:_userLocList(_dl || a.loc)}; }
+  return null;
+}
+function _ghzdSeesKid(au, cardLoc, pack){ return au.all || au.locs.some(function(l){ return _nameFold(l) === _nameFold(cardLoc) || _nameFold(l) === _nameFold(pack); }); }
+function _ghzdEditsKid(au, cardLoc){ return au.role === 'cfo' || au.role === 'lawyer' || (au.role === 'director' && au.locs.some(function(l){ return _nameFold(l) === _nameFold(cardLoc); })); }
+function _ghzdWho(au){ return (au && au.actor && au.actor.name) || 'система'; }
+var GHZD_DENY = {ok:false, code:'PERM_DENIED', error:'Немає доступу до ГХЗД'};
+
+// GET ghzdMe → роль у ГХЗД (для меню)
+function ghzdMe(p){ var au = _ghzdAuth(p || {}); return {ok:true, role:au ? au.role : '', locs:au && au.locs || []}; }
+
+// ── дані ──
+var _GHZD_PF = {};
+// Факт навчання з файлу Payment року: {normName: [12]}
+function _ghzdPayFacts(loc, y){
+  var k = _nameFold(loc) + '|' + y; if (_GHZD_PF[k]) return _GHZD_PF[k];
+  var out = {};
+  try {
+    var reg = _payRegFor(loc, Number(y));
+    if (reg && reg.sheetId){
+      var ss = SpreadsheetApp.openById(reg.sheetId), sh = ss.getSheetByName(reg.sheetName || 'Payment') || ss.getSheets()[0];
+      var data = sh.getDataRange().getValues(), C = reg.colsPerMonth || 5, LO = _paymentLayout(C);
+      for (var r = 3; r < data.length; r++){
+        var nm = trim(String(data[r][0] || '')); if (!nm || isGroupHeaderRow(data[r], 1)) continue;
+        var F = [], B = []; for (var m = 0; m < 12; m++){ var c0 = 1 + m * C; F.push(toNum(data[r][c0 + LO.factNavch])); B.push(toNum(data[r][c0 + LO.budNavch])); }
+        var nk = _normNameVac(nm), o = out[nk];
+        if (o){ for (var j = 0; j < 12; j++){ o.F[j] += F[j]; o.B[j] += B[j]; } } else out[nk] = {F:F, B:B};
+      }
+    }
+  } catch(e){ Logger.log('[ghzd] Payment %s %s: %s', loc, y, e && e.message); }
+  _GHZD_PF[k] = out; return out;
+}
+// Платежі батьків із «Звірки_Платежів» за місяць: {loc|normName: [{date, ref, payer, sum}]}
+function _ghzdBankPays(y, m){
+  var out = {};
+  try {
+    var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(RECONCILE_LOG_SHEET); if (!sh || sh.getLastRow() < 2) return out;
+    sh.getRange(2, 1, sh.getLastRow() - 1, 16).getValues().forEach(function(r){
+      if (String(r[14] || '').indexOf('UNDO|') === 0 || Number(r[9]) !== m) return;
+      if (String(r[10] || '').toUpperCase() !== '' && !/навч|^[A-Z]+$/i.test(String(r[10]))) return;
+      var iso = _ghzdIsoOf(r[4]); if (!iso) return;
+      var py = Number(iso.slice(0, 4)), pm = Number(iso.slice(5, 7));
+      if (!(py === y || (m === 12 && py === y + 1 && pm === 1) || (m === 1 && py === y - 1 && pm === 12))) return;
+      var key = _nameFold(r[2]) + '|' + _normNameVac(String(r[7] || ''));
+      (out[key] = out[key] || []).push({date:_ghzdDmy(r[4]), ref:String(r[5] || ''), payer:String(r[6] || ''), sum:Number(r[11]) || 0});
+    });
+  } catch(e){ Logger.log('[ghzd] bank pays: %s', e && e.message); }
+  return out;
+}
+// Таблиця УО: рядки з 4-го (A..J) вкладки gid
+function _ghzdUoRead(gid){
+  var ss = SpreadsheetApp.openById(GHZD_UO_SHEET_ID), sh = null;
+  ss.getSheets().forEach(function(s){ if (String(s.getSheetId()) === String(gid)) sh = s; });
+  if (!sh) throw new Error('у таблиці УО немає вкладки gid ' + gid);
+  var n = sh.getLastRow() - 3;
+  return {sh:sh, rows:n > 0 ? sh.getRange(4, 1, n, 10).getValues() : []};
+}
+function _ghzdKidRows(){
+  var out = {}; _ghzdRows('kids').forEach(function(r, i){ var id = String(r[0] || '').trim(); if (id) out[id] = {row:i + 2, r:r}; }); return out;
+}
+function _ghzdTriMap(){
+  var out = {}; _ghzdRows('tri').forEach(function(r){ var id = String(r[0] || '').trim(); if (!id) return;
+    (out[id] = out[id] || []).push({no:String(r[2] || '').trim(), date:_ghzdIsoOf(r[3]), from:String(r[4] instanceof Date ? Utilities.formatDate(r[4], 'Europe/Kiev', 'yyyy-MM') : r[4] || '').trim().slice(0, 7), at:_ghzdIsoOf(r[5]) || String(r[5] || ''), by:String(r[6] || ''), note:String(r[7] || '')}); });
+  return out;
+}
+function _ghzdDefaultPack(cardLoc){ return GHZD_LOCS.indexOf(cardLoc) >= 0 ? cardLoc : ''; }
+function _ghzdSigMap(ym){
+  var out = {}; _ghzdRows('sig').forEach(function(r){ var m = String(r[0] instanceof Date ? Utilities.formatDate(r[0], 'Europe/Kiev', 'yyyy-MM') : r[0]).slice(0, 7);
+    if (m === ym) out[String(r[2])] = {signed:r[4] === true || /^(так|true|1)$/i.test(String(r[4])), at:String(r[5] || ''), by:String(r[6] || ''), scan:String(r[7] || '')}; });
+  return out;
+}
+function _ghzdPacks(){
+  return _ghzdRows('pack').map(function(r, i){ var kids = _promoJSON(r[2], []);
+    return {row:i + 2, ym:String(r[0] instanceof Date ? Utilities.formatDate(r[0], 'Europe/Kiev', 'yyyy-MM') : r[0]).slice(0, 7), pack:String(r[1]), kids:kids, total:Number(r[3]) || 0, n:Number(r[4]) || 0,
+      at:String(r[5] || ''), by:String(r[6] || ''), status:String(r[7] || ''), note:String(r[8] || '')}; });
+}
+// Основна збірка: усі діти ГХЗД з розрахунком за місяць ym. opts.uo — читати таблицю УО (Дарницький)
+function _ghzdBuild(ym, au, opts){
+  opts = opts || {};
+  var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)), S = _ghzdSettings(), rate = _ghzdRate(S, y), wd = _ghzdWorkDays(y, m);
+  var cards = _promoCards(), KR = _ghzdKidRows(), TM = _ghzdTriMap(), SG = _ghzdSigMap(ym), BP = _ghzdBankPays(y, m), rows = [];
+  var uo = {};
+  if (opts.uo) ['Осокорки', 'Позняки'].forEach(function(L){ try { var gid = (S[L] || {}).uoTab; if (gid) uo[L] = _ghzdUoRead(gid).rows; } catch(e){ uo[L] = {error:String(e && e.message || e)}; } });
+  Object.keys(KR).forEach(function(id){
+    var r = KR[id].r; if (!/^(так|true|1|✓)$/i.test(String(r[2]))) return;
+    var c = cards.byId[id]; if (!c) { rows.push({id:id, name:String(r[1] || ''), orphan:true, flags:['картку не знайдено']}); return; }
+    var pack = String(r[3] || '').trim() || _ghzdDefaultPack(c.loc);
+    if (!_ghzdSeesKid(au, c.loc, pack)) return;
+    var raw = c.raw || {}, cp = _ghzdCertParse(raw['Свідоцтво про народження']);
+    var signer = String(raw['Підписант договору'] || '').trim() === 'dad' ? 'тата' : 'мами';
+    var k = {id:id, name:c.name, cardLoc:c.loc, pack:pack, status:c.status, dob:_ghzdIsoOf(raw['Дата народження']),
+      series:String(r[4] || '').trim() || cp.series, certNo:String(r[5] || '').trim() || cp.no, gen:String(r[6] || '').trim(),
+      rep:{name:String(r[7] || '').trim() || String(raw['ПІБ ' + signer] || '').trim(), addr:String(r[8] || '').trim() || String(raw['Адреса проживання'] || raw['Місце реєстрації дитини'] || '').trim(),
+           passport:String(r[9] || '').trim() || String(raw['Документ ' + signer] || '').trim(), rnokpp:String(r[10] || '').trim() || String(raw['РНОКПП ' + signer] || '').trim()},
+      repOwn:{name:String(r[7] || ''), addr:String(r[8] || ''), passport:String(r[9] || ''), rnokpp:String(r[10] || '')},
+      parentNo:String(r[11] || '').trim() || String(raw['Номер договору'] || '').trim(), parentDate:_ghzdIsoOf(r[12]) || c.contract || '',
+      until:String(r[13] instanceof Date ? Utilities.formatDate(r[13], 'Europe/Kiev', 'yyyy-MM') : r[13] || '').trim().slice(0, 7),
+      triHist:(TM[id] || []).slice().sort(function(a, b){ return (a.from || a.date) < (b.from || b.date) ? -1 : 1; })};
+    var t = _ghzdTriFor(TM[id], ym); k.tri = t ? {no:t.no, date:t.date} : null;
+    k.active = _promoActiveIn(c, ym) && (!k.until || ym <= k.until);
+    var pf = _ghzdPayFacts(c.loc, y)[_normNameVac(c.name)] || null;
+    k.fact = pf ? pf.F[m - 1] : 0; k.budget = pf ? pf.B[m - 1] : 0; k.fee = _promoFeeFor(c, ym); k.payRow = !!pf;
+    var ps = (S[pack] || {}), partialOk = /^(так|true|1)$/i.test(String(ps.partial || ''));
+    k.calc = k.active ? _ghzdCalc(k.fact, k.fee, rate, wd, partialOk) : {status:'inactive', days:0, sum:0};
+    k.pays = BP[_nameFold(c.loc) + '|' + _normNameVac(c.name)] || [];
+    var sg = SG[id] || {}; k.signed = !!sg.signed; k.signedAt = sg.at || ''; k.scan = sg.scan || '';
+    k.inPack = !!(pack && k.active && k.calc.sum > 0);
+    if ((pack === 'Осокорки' || pack === 'Позняки') && uo[pack] && !uo[pack].error){
+      var key = _ghzdCertKey(k.series, k.certNo), hit = null;
+      uo[pack].forEach(function(u, i){ if (!hit && key && _ghzdCertKey(u[3], u[4]) === key) hit = {row:i + 4, u:u}; });
+      if (hit){ var pl = _ghzdUoPlan([hit.u], [{id:id, name:c.name, dob:k.dob, series:k.series, no:k.certNo}]);
+        k.uo = {row:hit.row, status:String(hit.u[6] || '').trim(), applied:_ghzdDmy(hit.u[5]), checked:_ghzdDmy(hit.u[9]), diffs:(pl.diffs[0] || {}).diffs || []}; }
+      else k.uo = {missing:true};
+    }
+    rows.push(k);
+  });
+  var curYm = _ymNow();
+  rows.forEach(function(k){ if (!k.orphan) k.flags = _ghzdFlagsOf(k, k.pack, ym <= curYm); });
+  rows.sort(function(a, b){ return String(a.pack).localeCompare(String(b.pack), 'uk') || String(a.name).localeCompare(String(b.name), 'uk'); });
+  return {S:S, rate:rate, wd:wd, rows:rows, uoErr:Object.keys(uo).filter(function(L){ return uo[L] && uo[L].error; }).map(function(L){ return L + ': ' + uo[L].error; })};
+}
+
+// GET ghzdList&ym=&pack=&uo=1
+function ghzdList(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au) return GHZD_DENY;
+  var ym = /^\d{4}-\d{2}$/.test(String(p.ym || '')) ? String(p.ym) : _ymNow();
+  var b = _ghzdBuild(ym, au, {uo:String(p.uo || '') === '1'}), pack = String(p.pack || '').trim();
+  var rows = pack ? b.rows.filter(function(k){ return k.pack === pack; }) : b.rows;
+  var packs = _ghzdPacks().filter(function(x){ return x.ym === ym; }).map(function(x){ return {pack:x.pack, n:x.n, total:x.total, at:x.at, by:x.by, status:x.status}; });
+  return {ok:true, ym:ym, role:au.role, locs:au.locs || [], rate:b.rate, wd:b.wd, rows:rows, packs:packs, uoErr:b.uoErr,
+    settings:(au.role === 'cfo' || au.role === 'lawyer') ? b.S : null, locsAll:GHZD_LOCS};
+}
+// GET ghzdCandidates&q= — картки для «Додати дитину» (своя локація для директора)
+function ghzdCandidates(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au) return GHZD_DENY;
+  var q = _nameFold(String(p.q || '')), KR = _ghzdKidRows();
+  return {ok:true, items:_promoCards().list.filter(function(c){
+    if (['active','adaptation','future'].indexOf(c.status) < 0) return false;
+    if (!_ghzdEditsKid(au, c.loc) && !(au.role === 'cfo' || au.role === 'lawyer')) return false;
+    return !q || _nameFold(c.name).indexOf(q) >= 0;
+  }).slice(0, 40).map(function(c){ var r = KR[c.id]; return {id:c.id, name:c.name, loc:c.loc, ghzd:!!(r && /^(так|true|1|✓)$/i.test(String(r.r[2])))}; })};
+}
+// POST ghzdSaveKid {cardId, fields:{ghzd, pack, series, certNo, gen, repName, repAddr, repPassport, repRnokpp, parentNo, parentDate, until}}
+function ghzdSaveKid(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au) return GHZD_DENY;
+  var id = String(b.cardId || '').trim(), c = _promoCards().byId[id]; if (!c) return {ok:false, error:'Картку не знайдено'};
+  if (!_ghzdEditsKid(au, c.loc)) return {ok:false, code:'PERM_DENIED', error:'Лише своя локація'};
+  var f = b.fields || {}, lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = _ghzdSheet('kids'), KR = _ghzdKidRows(), cur = KR[id] ? KR[id].r.slice() : [id, c.name, '', '', '', '', '', '', '', '', '', '', '', '', '', ''];
+    var set = function(i, v){ if (v !== undefined && v !== null) cur[i] = String(v).trim(); };
+    if (f.ghzd !== undefined) cur[2] = f.ghzd ? 'так' : 'ні';
+    if (f.pack !== undefined){ var pk = String(f.pack || '').trim(); if (pk && GHZD_LOCS.indexOf(pk) < 0) return {ok:false, error:'Пакет: ' + GHZD_LOCS.join(' / ')}; cur[3] = pk; }
+    set(4, f.series); set(5, f.certNo); set(6, f.gen); set(7, f.repName); set(8, f.repAddr); set(9, f.repPassport); set(10, f.repRnokpp);
+    set(11, f.parentNo); if (f.parentDate !== undefined) cur[12] = _ghzdDmy(f.parentDate); if (f.until !== undefined) cur[13] = String(f.until || '').slice(0, 7);
+    cur[1] = c.name; cur[14] = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'); cur[15] = _ghzdWho(au);
+    if (KR[id]) sh.getRange(KR[id].row, 1, 1, cur.length).setValues([cur]); else sh.appendRow(cur);
+    return {ok:true};
+  } finally { lock.releaseLock(); }
+}
+// POST ghzdAddTri {cardId, no, date, from} — лише CFO і юрист; новий запис не стирає старий
+function ghzdAddTri(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || !(au.role === 'cfo' || au.role === 'lawyer')) return {ok:false, code:'PERM_DENIED', error:'Тристоронній договір вносять лише CFO і юрист'};
+  var id = String(b.cardId || '').trim(), c = _promoCards().byId[id]; if (!c) return {ok:false, error:'Картку не знайдено'};
+  var no = String(b.no || '').trim(), d = _ghzdIsoOf(b.date); if (!no || !d) return {ok:false, error:'Потрібні № і дата'};
+  var from = /^\d{4}-\d{2}$/.test(String(b.from || '')) ? String(b.from) : d.slice(0, 7);
+  _ghzdSheet('tri').appendRow([id, c.name, no, _ghzdDmy(d), from, Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd HH:mm'), _ghzdWho(au), String(b.note || '')]);
+  return {ok:true};
+}
+// POST ghzdSign {ym, cardId, signed, scan:{name, mime, b64}?}
+var GHZD_SCAN_FOLDER_KEY = 'GHZD_SCAN_FOLDER';
+function ghzdSign(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au) return GHZD_DENY;
+  var id = String(b.cardId || '').trim(), c = _promoCards().byId[id]; if (!c) return {ok:false, error:'Картку не знайдено'};
+  if (!_ghzdEditsKid(au, c.loc)) return {ok:false, code:'PERM_DENIED', error:'Лише своя локація'};
+  var ym = /^\d{4}-\d{2}$/.test(String(b.ym || '')) ? String(b.ym) : _ymNow(), KR = _ghzdKidRows(), pack = (KR[id] && String(KR[id].r[3] || '').trim()) || _ghzdDefaultPack(c.loc);
+  var url = '';
+  if (b.scan && b.scan.b64){
+    var P = PropertiesService.getScriptProperties(), fid = P.getProperty(GHZD_SCAN_FOLDER_KEY), folder = null;
+    try { if (fid) folder = DriveApp.getFolderById(fid); } catch(_f){}
+    if (!folder){ folder = DriveApp.createFolder('m.kids ГХЗД — скани'); P.setProperty(GHZD_SCAN_FOLDER_KEY, folder.getId()); }
+    var blob = Utilities.newBlob(Utilities.base64Decode(String(b.scan.b64)), String(b.scan.mime || 'application/pdf'), ym + ' ' + c.name + ' — ' + String(b.scan.name || 'скан'));
+    url = folder.createFile(blob).getUrl();
+  }
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = _ghzdSheet('sig'), v = sh.getDataRange().getValues(), at = -1;
+    for (var i = 1; i < v.length; i++){ var m = String(v[i][0] instanceof Date ? Utilities.formatDate(v[i][0], 'Europe/Kiev', 'yyyy-MM') : v[i][0]).slice(0, 7); if (m === ym && String(v[i][2]) === id) at = i + 1; }
+    var row = ["'" + ym, pack, id, c.name, b.signed === false ? 'ні' : 'так', Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), _ghzdWho(au), url || (at > 0 ? String(v[at - 1][7] || '') : '')];
+    if (at > 0) sh.getRange(at, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+    return {ok:true, scan:row[7]};
+  } finally { lock.releaseLock(); }
+}
+// GET ghzdPack&ym=&pack= — дані для документів (лише діти з сумою > 0) + перевірки
+function ghzdPack(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au) return GHZD_DENY;
+  var ym = /^\d{4}-\d{2}$/.test(String(p.ym || '')) ? String(p.ym) : _ymNow(), pack = String(p.pack || '').trim();
+  if (GHZD_LOCS.indexOf(pack) < 0) return {ok:false, error:'Пакет: ' + GHZD_LOCS.join(' / ')};
+  var b = _ghzdBuild(ym, au, {uo:pack === 'Осокорки' || pack === 'Позняки'}), all = b.rows.filter(function(k){ return k.pack === pack && !k.orphan; });
+  var kids = all.filter(function(k){ return k.inPack; }), y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  var total = kids.reduce(function(a, k){ return a + k.calc.sum; }, 0), full = kids.filter(function(k){ return k.calc.status === 'full'; });
+  var part = kids.filter(function(k){ return k.calc.status === 'partial'; }), errs = [];
+  if (full.length * b.rate + part.reduce(function(a, k){ return a + k.calc.sum; }, 0) !== total) errs.push('Разом ≠ повні × норматив + неповні');
+  if (!b.rate) errs.push('Немає нормативу RATE_' + y + ' у «ГХЗД_Налаштування»');
+  var S = b.S[pack] || {}, warn = [];
+  if (pack === 'Позняки' && (!S.contractNo || !S.contractDate)) warn.push('Позняки: № і дата договору з Дарницьким УО порожні — заповніть у налаштуваннях');
+  kids.forEach(function(k){ if (!k.tri && pack !== 'Осокорки' && pack !== 'Позняки') warn.push(k.name + ': немає тристороннього договору'); });
+  var prev = _ghzdPacks().filter(function(x){ return x.pack === pack && x.ym < ym; }).sort(function(a, c){ return a.ym < c.ym ? 1 : -1; })[0] || null;
+  var comp = prev ? _ghzdCompDiff(prev.kids.map(function(x){ return x.id; }), kids.map(function(k){ return k.id; })) : null;
+  return {ok:true, ym:ym, y:y, m:m, pack:pack, rate:b.rate, wd:b.wd, settings:S, kids:kids, excluded:all.filter(function(k){ return !k.inPack; }),
+    total:total, totalWords:_ghzdWords(total), rateWords:_ghzdWords(b.rate), nFull:full.length, nPart:part.length, partSum:part.reduce(function(a, k){ return a + k.calc.sum; }, 0),
+    month:GHZD_MON[m - 1], monthLoc:GHZD_MON_LOC[m - 1], monthGen:GHZD_MON_GEN[m - 1], errors:errs, warnings:warn, uoErr:b.uoErr,
+    prev:prev ? {ym:prev.ym, n:prev.n} : null, composition:comp, signed:kids.filter(function(k){ return k.signed; }).length};
+}
+// POST ghzdPackSave {ym, pack, status?} — зафіксувати сформований пакет (CFO/юрист). Повторне — перезапис місяця.
+function ghzdPackSave(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || !(au.role === 'cfo' || au.role === 'lawyer')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO і юрист'};
+  var r = ghzdPack({ym:b.ym, pack:b.pack, actorId:b.actorId}); if (!r.ok) return r;
+  if (r.errors.length) return {ok:false, error:'Пакет не сформовано: ' + r.errors.join('; ')};
+  var list = r.kids.map(function(k){ return {id:k.id, name:k.name, sum:k.calc.sum, days:k.calc.days, tri:k.tri && k.tri.no || ''}; });
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var sh = _ghzdSheet('pack'), P = _ghzdPacks(), ex = P.filter(function(x){ return x.ym === r.ym && x.pack === r.pack; })[0];
+    var row = ["'" + r.ym, r.pack, JSON.stringify(list), r.total, list.length, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), _ghzdWho(au), String(b.status || (ex && ex.status) || 'сформовано'), ''];
+    if (ex) sh.getRange(ex.row, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+  } finally { lock.releaseLock(); }
+  if (!b.status) _ghzdTg('📦 ГХЗД: пакет «' + r.pack + '» за ' + r.month + ' ' + r.y + ' сформовано — ' + list.length + ' дітей, ' + _ghzdMoney(r.total) + ' грн');
+  if (r.pack === 'Кар\'єрна' && r.composition && r.composition.changed) _ghzdTg('⚠️ ГХЗД Кар\'єрна: змінилась кількість дітей (+' + r.composition.added.length + ' / −' + r.composition.left.length + ') — потрібна додаткова угода');
+  return {ok:true, n:list.length, total:r.total};
+}
+// POST ghzdUoSync {pack, dryRun(за замовч. true)} — Дарницький: нові діти в кінець (A, B, C, D, E, H), наявні не чіпаємо
+function ghzdUoSync(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || !(au.role === 'cfo' || au.role === 'lawyer')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO і юрист'};
+  var dry = b.dryRun !== false, S = _ghzdSettings(), packs = b.pack ? [String(b.pack)] : ['Осокорки', 'Позняки'], out = [];
+  var ym = _ymNow(), B = _ghzdBuild(ym, au, {});
+  packs.forEach(function(pk){
+    if (pk !== 'Осокорки' && pk !== 'Позняки') return;
+    var gid = (S[pk] || {}).uoTab; if (!gid){ out.push({pack:pk, error:'немає uoTab'}); return; }
+    var U; try { U = _ghzdUoRead(gid); } catch(e){ out.push({pack:pk, error:String(e && e.message || e)}); return; }
+    var kids = B.rows.filter(function(k){ return k.pack === pk && !k.orphan && k.active; }).map(function(k){
+      return {id:k.id, name:k.name, dob:k.dob, series:k.series, no:k.certNo, parent:[k.rep.name, k.rep.passport].filter(Boolean).join(' ')}; });
+    var plan = _ghzdUoPlan(U.rows, kids), written = 0;
+    if (!dry && plan.add.length){
+      var lock = LockService.getScriptLock(); lock.waitLock(30000);
+      try {
+        var start = U.sh.getLastRow() + 1, log = _ghzdSheet('sync');
+        plan.add.forEach(function(a, i){
+          var r = start + i;
+          U.sh.getRange(r, 1, 1, 5).setValues([a.values]);
+          if (a.h) U.sh.getRange(r, 8).setValue(a.h);
+          log.appendRow([Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), _ghzdWho(au), U.sh.getName(), r, 'додано', a.values[3] + ' ' + a.values[4], JSON.stringify({id:a.id, values:a.values, h:a.h})]);
+          written++;
+        });
+      } finally { lock.releaseLock(); }
+      _ghzdTg('🆕 ГХЗД Дарницький (' + pk + '): записано в таблицю УО ' + written + ' — ' + plan.add.map(function(a){ return a.values[1]; }).join(', ') + '. Потрібна перевірка.');
+    }
+    var nm = {}; kids.forEach(function(k){ nm[k.id] = k.name; });
+    out.push({pack:pk, tab:U.sh.getName(), uoRows:U.rows.length, kids:kids.length, add:plan.add.map(function(a){ return {name:a.values[1], dob:a.values[2], cert:a.values[3] + ' ' + a.values[4], h:a.h}; }),
+      diffs:plan.diffs, matched:plan.matched.length, noCert:plan.noCert.map(function(id){ return nm[id] || id; }), written:written,
+      statuses:plan.matched.filter(function(x){ return x.status && !GHZD_UO_OK.test(x.status); }).map(function(x){ return {name:nm[x.id], status:x.status, row:x.row}; })});
+  });
+  return {ok:true, dryRun:dry, result:out};
+}
+// ── Оплати від УО (п. 9) ──
+function _ghzdJr(){ return _ghzdRows('jr').map(function(r, i){ return {row:i + 2, at:String(r[0]), type:String(r[1]), pack:String(r[2]), date:_ghzdDmy(r[3]), sum:Number(r[4]) || 0,
+  edrpou:String(r[5] || ''), iban:String(r[6] || ''), purpose:String(r[7] || ''), cardId:String(r[8] || ''), ym:String(r[9] || '').replace(/^'/, '').slice(0, 7), bankId:String(r[10] || ''), by:String(r[11] || ''), note:String(r[12] || '')}; }); }
+// Призначення платежу УО → місяць (за 11.2026; акт №Ч/2-26/13-12) і № тристороннього договору
+function _ghzdPurpose(s, dateIso){
+  s = String(s || ''); var ym = '', m, tri = '';
+  if ((m = /за\s+(\d{1,2})\.(\d{4})/i.exec(s))) ym = m[2] + '-' + ('0' + m[1]).slice(-2);
+  if ((m = /дог\.?\s*№\s*([А-ЯІЇЄA-Z]{1,3}\/[\d-]+\/\d+)/i.exec(s))) tri = m[1];
+  if (!ym && (m = /акт\s*№\s*[^\s,;]+?[-–](\d{1,2})\b/i.exec(s)) && dateIso){ var mm = Number(m[1]), yy = Number(dateIso.slice(0, 4)); if (mm > Number(dateIso.slice(5, 7))) yy--; ym = yy + '-' + ('0' + mm).slice(-2); }
+  return {ym:ym, tri:tri};
+}
+// POST ghzdBankRefresh {days} — CFO: виписка банку → платежі від ЄДРПОУ УО на рахунки закладів / ФОП Чаус → «ГХЗД_Журнал»
+function ghzdBankRefresh(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO (токени банку)'};
+  var S = _ghzdSettings(), ibs = {}; GHZD_LOCS.forEach(function(L){ var ib = String((S[L] || {}).instIban || '').replace(/\s+/g, '').toUpperCase(); if (ib) ibs[ib] = L; });
+  var all = _pbTokens(), tf = {}; Object.keys(all).forEach(function(k){ Object.keys(all[k].accounts || {}).forEach(function(a){ if (ibs[String(a).replace(/\s+/g, '').toUpperCase()]) tf[k] = 1; }); });
+  if (!Object.keys(tf).length) return {ok:false, error:'Немає токенів банку з рахунками закладів ГХЗД'};
+  var days = Math.min(365, Number(b.days) || 120), to = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), from = Utilities.formatDate(new Date(Date.now() - days * 86400000), 'Europe/Kiev', 'yyyy-MM-dd');
+  var r = _bankFetchCore(from, to, tf), have = {}, add = [], tri2card = {}, TM = _ghzdTriMap();
+  Object.keys(TM).forEach(function(id){ TM[id].forEach(function(t){ tri2card[String(t.no).replace(/\s+/g, '')] = id; }); });
+  _ghzdJr().forEach(function(x){ if (x.bankId) have[x.bankId] = 1; });
+  r.groups.forEach(function(g){
+    var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase(), L = ibs[ib]; if (!L) return;
+    g.payments.forEach(function(x){
+      if (GHZD_UO_EDR.indexOf(String(x.edrpou || '').replace(/\D/g, '')) < 0) return;
+      var bid = x.bankId || (x.ref + '|' + x.date + '|' + x.amount); if (have[bid]) return; have[bid] = 1;
+      var iso = _ghzdIsoOf(x.date), pp = _ghzdPurpose(x.purpose, iso), cid = pp.tri ? (tri2card[pp.tri.replace(/\s+/g, '')] || '') : '';
+      add.push([Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), 'надійшло', L, _ghzdDmy(iso), x.amount, x.edrpou, ib, x.purpose, cid, pp.ym ? "'" + pp.ym : '', bid, 'банк', pp.tri ? 'дог. ' + pp.tri : '']);
+    });
+  });
+  if (add.length) { var sh = _ghzdSheet('jr'); sh.getRange(sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add); }
+  return {ok:true, from:from, to:to, added:add.length, errors:r.errors};
+}
+// POST ghzdJournalAdd {type:'повернуто', pack, date, sum, cardId, ym, note} — CFO
+function ghzdJournalAdd(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var t = String(b.type || 'повернуто'), sum = Number(b.sum) || 0; if (!(sum > 0)) return {ok:false, error:'Сума > 0'};
+  if (['повернуто', 'надійшло'].indexOf(t) < 0) return {ok:false, error:'Тип: надійшло / повернуто'};
+  _ghzdSheet('jr').appendRow([Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), t, String(b.pack || ''), _ghzdDmy(b.date), sum, '', '', String(b.note || ''), String(b.cardId || ''),
+    b.ym ? "'" + String(b.ym).slice(0, 7) : '', '', _ghzdWho(au), String(b.note || '')]);
+  return {ok:true};
+}
+// GET ghzdUoPayments — журнал + звірка з поданими пакетами (Тичини — по кожній дитині)
+function ghzdUoPayments(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au || au.role === 'director') return GHZD_DENY;
+  var S = _ghzdSettings(), tax = Number(String((S['Загальні'] || {}).GHZD_TAX_RATE || '').replace(',', '.')) || 0, J = _ghzdJr(), P = _ghzdPacks();
+  var by = {};
+  P.forEach(function(x){ var k = x.pack + '|' + x.ym; by[k] = {pack:x.pack, ym:x.ym, act:x.total, n:x.n, status:x.status, got:0, back:0, pays:[]}; });
+  J.forEach(function(x){ if (!x.ym) return; var k = x.pack + '|' + x.ym, o = by[k] || (by[k] = {pack:x.pack, ym:x.ym, act:0, n:0, status:'(пакета немає)', got:0, back:0, pays:[]});
+    if (x.type === 'надійшло'){ o.got += x.sum; o.pays.push(x); } else if (x.type === 'повернуто') o.back += x.sum; });
+  var rows = Object.keys(by).map(function(k){ var o = by[k]; o.diff = o.got - o.act; o.tax = tax ? Math.round(o.got * tax * 100) / 100 : null;
+    o.left = Math.round((o.got - o.back - (o.tax || 0)) * 100) / 100;
+    var first = o.pays.map(function(x){ return _ghzdIsoOf(x.date); }).filter(Boolean).sort()[0];
+    if (first){ var d = new Date(first + 'T12:00:00'); d.setMonth(d.getMonth() + 12); o.deadline = Utilities.formatDate(d, 'Europe/Kiev', 'dd.MM.yyyy'); }
+    delete o.pays; return o; }).sort(function(a, b){ return a.ym < b.ym ? 1 : a.ym > b.ym ? -1 : a.pack.localeCompare(b.pack, 'uk'); });
+  // Тичини — по дітях: акт (норматив) ↔ платіж за договором
+  var tyc = [];
+  P.filter(function(x){ return x.pack === 'Тичини'; }).forEach(function(x){ x.kids.forEach(function(k){
+    var got = J.filter(function(j){ return j.type === 'надійшло' && j.pack === 'Тичини' && j.ym === x.ym && j.cardId === k.id; }).reduce(function(a, j){ return a + j.sum; }, 0);
+    tyc.push({ym:x.ym, name:k.name, tri:k.tri, act:k.sum, got:got, diff:got - k.sum}); }); });
+  var unmatched = J.filter(function(j){ return j.type === 'надійшло' && (!j.ym || (j.pack === 'Тичини' && !j.cardId)); });
+  return {ok:true, taxRate:tax || null, rows:rows, tychyny:tyc, unmatched:unmatched, journal:J.slice(-300).reverse()};
+}
+// ── Специфікація (Кар'єрна) ──
+function ghzdSpecSave(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || !(au.role === 'cfo' || au.role === 'lawyer')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO і юрист'};
+  var names = (Array.isArray(b.names) ? b.names : []).map(function(s){ return String(s || '').trim(); }).filter(Boolean).slice(0, 300);
+  if (!names.length) return {ok:false, error:'У файлі не знайдено ПІБ дітей'};
+  var sh = _ghzdSheet('spec'); if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, GHZD_HDR.spec.length).clearContent();
+  var at = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm');
+  sh.getRange(2, 1, names.length, 5).setValues(names.map(function(n){ return [at, _ghzdWho(au), String(b.file || ''), n, '']; }));
+  return {ok:true, n:names.length};
+}
+// Збіг ПІБ: прізвище + ім'я (з пестливими формами)
+var GHZD_NICK = {'міша':'михайло', 'діма':'дмитро', 'лера':'валерія', 'юрко':'юрій', 'коля':'микола', 'саша':'олександр', 'аня':'анна', 'влада':'владислава', 'даня':'данило', 'настя':'анастасія', 'женя':'євген', 'євгеній':'євген', 'катя':'катерина', 'соня':'софія', 'макс':'максим'};
+function _ghzdNameKey(s){
+  var w = _nameFold(String(s || '').replace(/[’'ʼ`]/g, '\'').replace(/\(.*?\)/g, ' ')).split(' ').filter(Boolean);
+  if (!w.length) return '';
+  var f = w[1] || ''; f = GHZD_NICK[f] || f;
+  return w[0] + ' ' + f.slice(0, 4);
+}
+function ghzdSpec(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au || au.role === 'director') return GHZD_DENY;
+  var spec = _ghzdRows('spec').map(function(r){ return {name:String(r[3] || '').trim(), at:String(r[0] || ''), file:String(r[2] || '')}; }).filter(function(x){ return x.name; });
+  var ym = _ymNow(), B = _ghzdBuild(ym, au, {}), cur = B.rows.filter(function(k){ return k.pack === 'Кар\'єрна' && !k.orphan && k.active; });
+  var P = _ghzdPacks().filter(function(x){ return x.pack === 'Кар\'єрна' && /подано|сформовано/.test(x.status); }), S = B.S;
+  var sk = {}; spec.forEach(function(s){ sk[_ghzdNameKey(s.name)] = s; });
+  var ck = {}; cur.forEach(function(k){ ck[_ghzdNameKey(k.name)] = k; });
+  var left = spec.filter(function(s){ return !ck[_ghzdNameKey(s.name)]; }).map(function(s){
+    var key = _ghzdNameKey(s.name), months = [], sum = 0;
+    P.forEach(function(x){ var h = x.kids.filter(function(k){ return _ghzdNameKey(k.name) === key; })[0]; if (h){ months.push(x.ym); sum += Number(h.sum) || _ghzdRate(S, Number(x.ym.slice(0, 4))); } });
+    return {name:s.name, months:months.sort(), n:months.length, sum:sum}; });
+  var added = cur.filter(function(k){ return !sk[_ghzdNameKey(k.name)]; }).map(function(k){ return {name:k.name, cardLoc:k.cardLoc, tri:k.tri}; });
+  var same = cur.filter(function(k){ return !!sk[_ghzdNameKey(k.name)]; }).map(function(k){ return {name:k.name}; });
+  var last = P.sort(function(a, b){ return a.ym < b.ym ? 1 : -1; })[0] || null, comp = null;
+  if (last){ var lk = {}; last.kids.forEach(function(k){ lk[k.id] = k.name; }); var cids = cur.filter(function(k){ return k.inPack; }).map(function(k){ return k.id; });
+    comp = _ghzdCompDiff(Object.keys(lk), cids); comp.addedNames = comp.added.map(function(id){ var k = cur.filter(function(x){ return x.id === id; })[0]; return k ? k.name : id; });
+    comp.leftNames = comp.left.map(function(id){ return lk[id] || id; }); comp.vs = last.ym; }
+  return {ok:true, spec:spec, uploaded:spec.length ? spec[0].at + ' · ' + spec[0].file : '', left:left, added:added, same:same, composition:comp, rate:B.rate, cur:cur.map(function(k){ return {name:k.name, cardLoc:k.cardLoc, inPack:k.inPack}; })};
+}
+// ── Налаштування й доступ (CFO) ──
+function ghzdSettingsSave(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var ch = Array.isArray(b.changes) ? b.changes : [], sh = _ghzdSheet('set'); _ghzdSettings();
+  var v = sh.getDataRange().getValues(), n = 0;
+  ch.forEach(function(c){ for (var i = 1; i < v.length; i++) if (String(v[i][0]).trim() === String(c.sec) && String(v[i][1]).trim() === String(c.key)){ sh.getRange(i + 1, 3).setValue(String(c.value == null ? '' : c.value)); n++; return; } });
+  return {ok:true, n:n};
+}
+function ghzdAccess(p){
+  p = p || {}; var au = _ghzdAuth(p); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var users = (getUsers(au.actor.id).users || []).filter(function(u){ return u.active && ['director','nurse','vyhovatel'].indexOf(_roleKey(u.role)) < 0; }).map(function(u){ return {id:u.id, name:u.name, role:u.role}; });
+  return {ok:true, users:users, lawyers:Object.keys(_ghzdLawyerIds()).map(Number)};
+}
+function ghzdAccessSet(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var id = Number(b.userId) || 0, u = null; try { u = _getActor(id); } catch(_e){}
+  if (!u) return {ok:false, error:'Користувача не знайдено'};
+  var sh = _ghzdSheet('acc'), v = sh.getDataRange().getValues(), at = -1;
+  for (var i = 1; i < v.length; i++) if (Number(v[i][0]) === id) at = i + 1;
+  var row = [id, u.name, 'юрист', b.on ? 'так' : 'ні', Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'), _ghzdWho(au)];
+  if (at > 0) sh.getRange(at, 1, 1, row.length).setValues([row]); else sh.appendRow(row);
+  return {ok:true};
+}
+// ── Telegram юристу ──
+function _ghzdTg(text){
+  try { var chat = String((_ghzdSettings()['Загальні'] || {}).LAWYER_CHAT || '').trim(); if (!chat) return false; return !!(_invSend(chat, text) || {}).ok; } catch(e){ Logger.log('[ghzd tg] %s', e && e.message); return false; }
+}
+// Раз на добу (робочі дні, після 10:00; на invoiceQueueTick): статуси УО, нагадування, строки підписів. Без chat_id — нічого.
+function _ghzdDaily(){
+  var P = PropertiesService.getScriptProperties(), day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), h = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'H'));
+  var wd = Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'u')); if (wd > 5 || h < 10 || P.getProperty('GHZD_DAY') === day) return;
+  P.setProperty('GHZD_DAY', day);
+  var S = _ghzdSettings(), chat = String((S['Загальні'] || {}).LAWYER_CHAT || '').trim(); if (!chat) return;
+  var au = {actor:{name:'система', id:0}, role:'cfo', all:true}, ym = _ymNow(), B = _ghzdBuild(ym, au, {uo:true}), msgs = [];
+  var last = _promoJSON(P.getProperty('GHZD_UO_ST'), {}), now = {};
+  B.rows.forEach(function(k){ if (!k.uo || k.uo.missing) return; now[k.id] = k.uo.status || '';
+    if (k.uo.status && !last[k.id] && last.hasOwnProperty(k.id)) msgs.push('УО перевірило ' + k.name + ': ' + k.uo.status); });
+  P.setProperty('GHZD_UO_ST', JSON.stringify(now));
+  // 3 робочі дні без статусу після запису в таблицю УО
+  _ghzdRows('sync').forEach(function(r){ var d = _ghzdIsoOf(r[0]); if (!d) return; var dd = _promoJSON(r[6], {}); if (!dd.id || now[dd.id]) return;
+    var n = 0, t = new Date(d + 'T12:00:00'); while (Utilities.formatDate(t, 'Europe/Kiev', 'yyyy-MM-dd') < day){ t.setDate(t.getDate() + 1); var w = t.getDay(); if (w && w < 6) n++; }
+    if (n === 3) msgs.push('⏰ 3 робочі дні без статусу УО: ' + (dd.values && dd.values[1] || dd.id)); });
+  // за 2 дні до строку подачі — хто не підписав
+  var dom = Number(day.slice(8, 10));
+  GHZD_LOCS.forEach(function(L){ var sd = Number((S[L] || {}).submitDay) || 0; if (!sd || dom !== sd - 2) return;
+    var mon = (S[L] || {}).payMode === 'prev' ? _ghzdPrevYm(ym) : ym, BB = mon === ym ? B : _ghzdBuild(mon, au, {});
+    var un = BB.rows.filter(function(k){ return k.pack === L && k.inPack && !k.signed; }).map(function(k){ return k.name; });
+    if (un.length) msgs.push('✍️ ' + L + ': до подачі 2 дні, не підписали (' + un.length + '): ' + un.join(', ')); });
+  if (msgs.length) _invSend(chat, '🏛 <b>ГХЗД</b>\n' + msgs.map(_htmlEsc).join('\n'));
+}
+function _ghzdPrevYm(ym){ var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)) - 1; if (!m){ m = 12; y--; } return y + '-' + ('0' + m).slice(-2); }
+// POST ghzdSeed {items:[{cardId, fields, tri:[{no,date,from}]}], dryRun} — CFO: разове заповнення з довідок; заповнені поля НЕ перезаписуються
+function ghzdSeed(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au || au.role !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var dry = b.dryRun !== false, cards = _promoCards().byId, KR = _ghzdKidRows(), TM = _ghzdTriMap(), stat = {kids:0, fields:0, tri:0, skip:[]}, newRows = [], upd = [], triAdd = [];
+  var MAP = {ghzd:2, pack:3, series:4, certNo:5, gen:6, repName:7, repAddr:8, repPassport:9, repRnokpp:10, parentNo:11, parentDate:12, until:13};
+  (b.items || []).forEach(function(it){
+    var id = String(it.cardId || ''), c = cards[id]; if (!c){ stat.skip.push(id); return; }
+    var cur = KR[id] ? KR[id].r.slice() : [id, c.name, '', '', '', '', '', '', '', '', '', '', '', '', '', ''], ch = 0;
+    Object.keys(it.fields || {}).forEach(function(k){ var i = MAP[k], v = it.fields[k]; if (i == null || v == null || String(v).trim() === '') return;
+      if (String(cur[i] || '').trim() === ''){ cur[i] = k === 'ghzd' ? (v ? 'так' : 'ні') : (k === 'parentDate' ? _ghzdDmy(v) : String(v).trim()); ch++; } });
+    if (ch){ cur[1] = c.name; cur[14] = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'); cur[15] = 'довідка (разово)'; stat.fields += ch; stat.kids++;
+      if (KR[id]) upd.push({row:KR[id].row, r:cur}); else { newRows.push(cur); KR[id] = {row:-1, r:cur}; } }
+    (it.tri || []).forEach(function(t){ var no = String(t.no || '').trim(), d = _ghzdIsoOf(t.date); if (!no || !d) return;
+      if ((TM[id] || []).some(function(x){ return x.no.replace(/\s+/g, '') === no.replace(/\s+/g, ''); })) return;
+      (TM[id] = TM[id] || []).push({no:no}); triAdd.push([id, c.name, no, _ghzdDmy(d), t.from || d.slice(0, 7), Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd HH:mm'), 'довідка (разово)', '']); stat.tri++; });
+  });
+  if (!dry){
+    var sh = _ghzdSheet('kids'); upd.forEach(function(u){ sh.getRange(u.row, 1, 1, u.r.length).setValues([u.r]); });
+    if (newRows.length) sh.getRange(sh.getLastRow() + 1, 1, newRows.length, newRows[0].length).setValues(newRows);
+    if (triAdd.length){ var st = _ghzdSheet('tri'); st.getRange(st.getLastRow() + 1, 1, triAdd.length, triAdd[0].length).setValues(triAdd); }
+  }
+  return {ok:true, dryRun:dry, stat:stat};
+}
+// POST ghzdPdf {name, b64} — docx → Google Doc (тимчасово) → PDF для друку. Файл одразу в кошик.
+function ghzdPdf(b){
+  b = b || {}; var au = _ghzdAuth(b); if (!au) return GHZD_DENY;
+  if (!b.b64) return {ok:false, error:'Немає файлу'};
+  if (typeof Drive === 'undefined' || !Drive.Files) return {ok:false, error:'Drive API не ввімкнено'};
+  var docId = '';
+  try {
+    var blob = Utilities.newBlob(Utilities.base64Decode(String(b.b64)), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', String(b.name || 'ГХЗД') + '.docx');
+    var f = Drive.Files.create ? Drive.Files.create({name:'ГХЗД тимч. ' + String(b.name || ''), mimeType:'application/vnd.google-apps.document'}, blob, {supportsAllDrives:true})
+                               : Drive.Files.insert({title:'ГХЗД тимч. ' + String(b.name || ''), mimeType:'application/vnd.google-apps.document'}, blob, {convert:true});
+    docId = f && (f.id || (f.getId && f.getId())); if (!docId) return {ok:false, error:'Drive не повернув id'};
+    var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(docId) + '/export?mimeType=application%2Fpdf',
+      {headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
+    if (r.getResponseCode() !== 200) return {ok:false, error:'PDF: HTTP ' + r.getResponseCode()};
+    return {ok:true, b64:Utilities.base64Encode(r.getContent())};
+  } catch(e){ return {ok:false, error:'PDF: ' + String(e && e.message || e)}; }
+  finally { if (docId){ try { DriveApp.getFileById(docId).setTrashed(true); } catch(_t){} } }
 }
