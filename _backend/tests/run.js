@@ -4008,15 +4008,16 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
     fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
-    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'),
-    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose};'].join('\n'))({formatDate: () => ''});
+    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'),
+    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm};'].join('\n'))({formatDate: () => ''});
   const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
   // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
-  const part = [15, 5, 5, 10, 10].map((d) => G.calc(d / 22 * 25500, 25500, 7852, 22, true).sum);
-  check('ГХЗД v7.764: сума', 'повний = норматив; неповний (Дарницький) = round(норматив / робочі дні) × оплачені дні; Тичини/Кар\'єрна — неповний не оплачується; пропис і тисячі',
+  const part = [15, 5, 5, 10, 10].map((d) => G.calc(12750, 25500, 7852, 22, true, d).sum);   // v7.765: дні — з табеля, не з частки оплати
+  check('ГХЗД v7.765: сума', 'повний = норматив; неповний (Дарницький) = round(норматив / робочі дні) × дні відвідування з табеля; Тичини/Кар\'єрна — неповний не оплачується; пропис і тисячі',
     {wd, full: c(25500, 25500, true), over: c(26000, 25500, false).status, part, total: 34 * 7852 + part.reduce((a, b) => a + b, 0), no: c(12750, 25500, false).status, nopay: c(0, 25500, true).status,
+     spec: [15, 10, 5].map((d) => G.calc(1, 2, 7852, 22, true, d).sum), noAtt: G.calc(1, 2, 7852, 22, true, null), cap: G.calc(1, 2, 7852, 22, true, 30).sum,
      w: [G.words(283033), G.words(7852), G.words(1), G.words(2021000), G.words(329784)], m: G.money(353340)},
-    {wd: 22, full: {status: 'full', days: 22, sum: 7852}, over: 'full', part: [5355, 1785, 1785, 3570, 3570], total: 283033, no: 'partialNo', nopay: 'nopay',
+    {wd: 22, full: {status: 'full', days: 22, sum: 7852}, over: 'full', part: [5355, 1785, 1785, 3570, 3570], total: 283033, no: 'partialNo', nopay: 'nopay', spec: [5355, 3570, 1785], noAtt: {status: 'partial', days: 0, sum: 0, noAtt: true}, cap: 7852,
      w: ['двісті вісімдесят три тисячі тридцять три', 'сім тисяч вісімсот п\'ятдесят дві', 'одна', 'два мільйони двадцять одна тисяча', 'триста двадцять дев\'ять тисяч сімсот вісімдесят чотири'], m: '353 340'});
   const H = [{no: 'ОП-1', date: '2026-09-01', from: '2026-09'}, {no: 'ОП-2', date: '2027-01-05', from: '2027-01'}];
   const uo = [['1', 'Іваненко Марія Петрівна', '01.02.2021', 'І-БК', '123456', '01.09.2026', 'видалена', 'Іваненко О.', '', '03.12.2026'],
@@ -4031,6 +4032,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {t: [null, 'ОП-1', 'ОП-2'], ck: ['І-БК|123456', 'І-БК|123456', ''], cp: {series: 'І-БК', no: '757597'},
      add: [['3|Новенький Олег|03.03.2022|І-БК|777777', 'Новенька Ольга']], diffs: ['b:1'], matched: ['4:видалена', '5:дитина оформлена ЗДО № 5 вибув'], noCert: ['d'],
      comp: {changed: true, added: ['d'], left: ['a']}, same: false, purp: [{ym: '2026-11', tri: 'Ч/2-26/13'}, {ym: '2026-12', tri: ''}]});
+  check('ГХЗД v7.765: початок роботи', 'поле CFO у будь-якому вигляді → рррр-мм; порожнє — модуль не формує документів і позначок',
+    ['2027-01', '01.2027', '1/2027', '01.01.2027', '', 'хз'].map((v) => G.start({'Загальні': {GHZD_START: v}})), ['2027-01', '2027-01', '2027-01', '2027-01', '', '']);
   const k = {calc: {status: 'full', sum: 7852}, tri: null, parentDate: '', gen: '', rep: {name: 'X'}, series: 'І-БК', certNo: '1', uo: {status: 'дитина оформлена ЗДО', diffs: []}, inPack: true, signed: false};
   check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
     {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
