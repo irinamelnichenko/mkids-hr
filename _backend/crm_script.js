@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.757
+// m.kids CRM — Google Apps Script v7.758
+// v7.758: ранковий звіт здоров'я 09:00 пн–пт особисто CFO (бот рахунків): система, помилки й квота, картки ↔ Payment, клітинки CFO (з кнопками),
+//   нерознесені > 3 днів, активні без договору; «✅ все ок» одним рядком; лише читання; ping віддає scriptId (автодеплой clasp).
 // v7.757: «Захист_CFO» — значення з формулою («=500*8 (4000)») пишуться текстом з апострофом (було #ERROR! → кнопка не спрацювала б), шапка — щоразу.
 // v7.756: скан CFO (xProtScan) — dry-run допів → Payment / Salary, предметників і харчування для 2026 і _27, клітинки CFO ≠ експорт → «Захист_CFO»;
 //   xProtMigrateOld — стара черга попереджень → «Захист_CFO»; bankDebtCheckSend — діти без повторів (дитина з двома позиціями — один раз).
@@ -11865,7 +11867,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.757', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.758', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -11904,6 +11906,7 @@ function doGet(e) {
     else if (action === 'bankGroupsStatus')   result = bankGroupsStatus(e.parameter || {});  // v7.556 групи «Банк»: локація, теми, право (CFO)
     else if (action === 'bankDebtDiag')       result = bankDebtDiag(e.parameter || {});      // v7.559 звідки борг: Payment, картка, розрахунок (CFO)
     else if (action === 'bankLinkAll')        result = bankLinkAll(e.parameter || {});       // v7.547 посилання на групи «Банк» усіх локацій (CFO)
+    else if (action === 'healthReportPreview') result = healthReportPreview(e.parameter || {});   // v7.758 ранковий звіт здоров'я (прев'ю / send=1)
     else if (action === 'xProtDigestPreview') result = xProtDigestPreview(e.parameter || {});   // v7.755 ранковий звіт захисту CFO (прев'ю / send=1)
     else if (action === 'bankFeedbackPreview') result = bankFeedbackPreview(e.parameter || {}); // v7.547 зведення відгуків тестових груп (CFO)
     else if (action === 'getCfoClosed')       result = getCfoClosed();                       // v7.648
@@ -12175,6 +12178,7 @@ function doPost(e) {
     else if (body.action === 'bankEntryAdjust')           result = bankEntryAdjust(body);       // v7.560 поправка сплаченого вступного (CFO)
     else if (body.action === 'bankHrGroupsSend')            result = bankHrGroupsSend(body || {});    // v7.694 група вихователя в HR
     else if (body.action === 'bankHrCardsSend')           result = bankHrCardsSend(body);       // v7.692 що виправити в HR-картках — у тему Salary групи «Банк» (CFO; dryRun)
+    else if (body.action === 'healthReportSetup')         result = healthReportSetup(body);     // v7.758 тригер звіту здоров'я 09:00 пн–пт
     else if (body.action === 'xProtScan')                 result = xProtScan(body);             // v7.756 скан CFO: dry-run експортів → «Захист_CFO»
     else if (body.action === 'xProtMigrateOld')           result = xProtMigrateOld(body);       // v7.756 стара черга попереджень → «Захист_CFO»
     else if (body.action === 'bankDebtCheckSend')         result = bankDebtCheckSend(body);     // v7.561 список боржників «перевірте» у тему Боржники, відповіді — у зведення (CFO)
@@ -37246,6 +37250,7 @@ function _xProtPiggy(){
   if (Number(Utilities.formatDate(d, 'Europe/Kiev', 'H')) < XPROT_HOUR || P.getProperty('XPROT_DAY') === day) return;
   P.setProperty('XPROT_DAY', day);   // раз на добу, навіть якщо нічого немає (пізніші — завтра о 09:00)
   if (!P.getProperty('XPROT_PENDING')) return;
+  if (_invBankDayKyiv(d) && P.getProperty('HEALTH_ON') === '1') return;   // v7.758: пн–пт клітинки йдуть у ранковому звіті здоров'я (з кнопками)
   var r = _xProtDigest({}); if (r && !r.ok) try { _tgErr('xprot:digest', new Error(r.error || 'не надіслано')); } catch(_x){}
 }
 // Кнопка «Записати суму експорту»: лише особистий чат CFO; клітинка мала змінитись не після звіту.
@@ -37336,6 +37341,129 @@ function xProtMigrateOld(body){
     if (add.length) _xProtWrite(sh, rows.concat(add));
     return {ok:true, old:Object.keys(old).length, added:add.length, items:out};
   } finally { try { lock.releaseLock(); } catch(_l){} }
+}
+// ═══ v7.758 (CFO 22.12): РАНКОВИЙ ЗВІТ ЗДОРОВ'Я — 09:00 пн–пт, одним повідомленням особисто CFO в бот рахунків. Лише читання. ═══
+//   Бекенд / воркер / вебхуки; помилки (TG_Err) і квота тригерів за добу; картки ↔ Payment (сума / статус — getCardPayYear місяця рахунків,
+//   група — syncCardGroupsFromPayment dryRun); захищені клітинки CFO (черга «Захист_CFO» — з кнопками, позначаються надісланими);
+//   надходження, не рознесені понад 3 дні («Залишилось рознести»); активні діти без договору (дата або номер договору порожні).
+//   Червень–вересень 2026 не перевіряються. Усе гаразд — один рядок «✅ все ок».
+var HEALTH_HOUR = 9, HEALTH_TRIG = 'healthReportDaily', HEALTH_WORKER = 'https://mkids-invoices.irina-melnichenko-1.workers.dev', HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;
+// Місяць звірки карток: наступний (той, що йде в рахунки); червень–вересень 2026 — ні
+function _healthCardYm(d){
+  var y = Number(Utilities.formatDate(d, 'Europe/Kiev', 'yyyy')), m = Number(Utilities.formatDate(d, 'Europe/Kiev', 'M')), n = _nextMonth(m, y);
+  if (n.year === 2026 && n.month >= 6 && n.month <= 9) return null;
+  return {y:n.year, m:n.month};
+}
+function _healthSkipIso(iso){ return /^2026-0[6-9]/.test(String(iso || '')); }
+// Чиста (тест): дані перевірок → текст (HTML) і кнопки захищених клітинок. ok — усе гаразд.
+function _healthText(d, dayLabel){
+  var L = [], bad = 0, more = function(a, n){ return a.length > n ? ['   … ще ' + (a.length - n)] : []; }, money = function(v){ return _bankInt(v) + ' ₴'; };
+  var sys = [];
+  (d.worker || []).forEach(function(w){ if (w.code !== 200) sys.push('воркер ' + w.path + ': ' + (w.code || 'немає відповіді')); });
+  (d.hooks || []).forEach(function(h){ if (h.error) sys.push('вебхук ' + h.bot + ': ' + h.error); else if (h.pending >= 5) sys.push('вебхук ' + h.bot + ': у черзі ' + h.pending); else if (h.lastErr) sys.push('вебхук ' + h.bot + ': ' + h.lastErr); });
+  if (sys.length){ bad++; L.push('🔴 <b>Система</b>'); sys.forEach(function(x){ L.push('• ' + _htmlEsc(x)); }); }
+  var e = d.errs || {n:0, top:[]}, q = d.quota || {};
+  if (e.n || q.min > QUOTA_WARN_MIN){ bad++; L.push('⚠️ <b>Тригери за добу</b>');
+    if (e.n) L.push('• помилок: ' + e.n + ' — ' + e.top.slice(0, 5).map(function(t){ return _htmlEsc(t[0]) + ' ×' + t[1]; }).join(', '));
+    if (q.min > QUOTA_WARN_MIN) L.push('• квота: ' + Math.round(q.min) + ' хв з 90'); }
+  var c = d.cards || {};
+  if (c.error){ bad++; L.push('⚠️ <b>Картки ↔ Payment</b>: не перевірено — ' + _htmlEsc(c.error)); }
+  else if ((c.sum || []).length || (c.groups || []).length || (c.missing || []).length || (c.term || []).length || (c.noCard || []).length){
+    bad++; L.push('🧾 <b>Картки ↔ Payment</b>' + (c.ym ? ' (' + _htmlEsc(c.ym) + ')' : ''));
+    if ((c.sum || []).length){ L.push('• сума різна: ' + c.sum.length); c.sum.slice(0, HEALTH_LIST).forEach(function(x){ L.push('   ' + _htmlEsc(x.loc + ' · ' + x.name) + ': Payment ' + _bankInt(x.payment) + ', картка ' + _bankInt(x.card)); }); L.push.apply(L, more(c.sum, HEALTH_LIST)); }
+    if ((c.missing || []).length) L.push('• активні без рядка в Payment: ' + c.missing.length + ' — ' + _htmlEsc(c.missing.slice(0, 5).map(function(x){ return x.name + ' (' + x.loc + ')'; }).join(', ')));
+    if ((c.term || []).length) L.push('• розірвані з рядком у Payment: ' + c.term.length + ' — ' + _htmlEsc(c.term.slice(0, 5).map(function(x){ return x.name + ' (' + x.loc + ')'; }).join(', ')));
+    if ((c.noCard || []).length) L.push('• рядки Payment без картки: ' + c.noCard.length + ' — ' + _htmlEsc(c.noCard.slice(0, 5).map(function(x){ return x.name + ' (' + x.loc + ')'; }).join(', ')));
+    if ((c.groups || []).length){ L.push('• група різна: ' + c.groups.length); c.groups.slice(0, HEALTH_LIST).forEach(function(x){ L.push('   ' + _htmlEsc(x.loc + ' · ' + x.name) + ': картка «' + _htmlEsc(x.from) + '», Payment «' + _htmlEsc(x.to) + '»'); }); L.push.apply(L, more(c.groups, HEALTH_LIST)); }
+  }
+  var kb = [];
+  if ((d.xprot || []).length){ bad++; L.push('🛡 <b>Клітинки CFO ≠ експорт</b>: ' + d.xprot.length);
+    d.xprot.slice(0, 15).forEach(function(r){ L.push('• ' + _htmlEsc(r[2] + ' · ' + r[3] + ' · ' + r[6] + ' ' + r[7]) + ': зараз ' + _htmlEsc(_xProtWasText(r[8])) + ', експорт дав би ' + _bankInt(r[9]));
+      var bt = '✍️ Записати суму експорту · ' + r[6] + ' ' + r[7]; kb.push([{text:bt.length > 60 ? bt.slice(0, 59) + '…' : bt, callback_data:'xp|' + r[0]}]); });
+    L.push.apply(L, more(d.xprot, 15)); }
+  if ((d.bank || []).length){ bad++; L.push('🏦 <b>Не рознесено понад ' + HEALTH_BANK_DAYS + ' дні</b>: ' + d.bank.length + ' на ' + money(d.bank.reduce(function(a, x){ return a + x.amount; }, 0)));
+    d.bank.slice(0, HEALTH_LIST).forEach(function(x){ L.push('• ' + _htmlEsc(x.date) + ' · ' + money(x.amount) + ' · ' + _htmlEsc(x.loc) + ' — ' + _htmlEsc(String(x.purpose || x.payer || '').slice(0, 70))); });
+    L.push.apply(L, more(d.bank, HEALTH_LIST)); }
+  var ct = d.contracts || {}, ck = Object.keys(ct).filter(function(k){ return ct[k] > 0; }).sort(function(a, b){ return ct[b] - ct[a]; });
+  if (ck.length){ bad++; L.push('📄 <b>Активні без договору</b> (немає дати чи номера): ' + ck.reduce(function(a, k){ return a + ct[k]; }, 0));
+    L.push('• ' + ck.map(function(k){ return _htmlEsc(k) + ' ' + ct[k]; }).join(', ')); }
+  if (!bad) return {ok:true, text:'✅ все ок' + (dayLabel ? ' · ' + _htmlEsc(dayLabel) : ''), keyboard:[]};
+  var head = '🩺 <b>Здоров\'я системи</b>' + (dayLabel ? ' · ' + _htmlEsc(dayLabel) : '') + (d.ver ? ' · ' + _htmlEsc(d.ver) : '');
+  var text = head + '\n\n' + L.join('\n');
+  if (text.length > 4000) text = text.slice(0, 3990) + '…';
+  return {ok:false, text:text, keyboard:kb};
+}
+// Чиста (тест): активні діти без договору по локаціях (статус active / adaptation; немає дати або номера договору)
+function _healthContracts(cards){
+  var out = {};
+  (cards || []).forEach(function(c){
+    if (c.status !== 'active' && c.status !== 'adaptation') return;
+    if (c.loc && _healthSkipIso(c.contract)) return;
+    var num = String((c.raw || {})['Номер договору'] || '').trim();
+    if (c.contract && num) return;
+    out[c.loc || '—'] = (out[c.loc || '—'] || 0) + 1;
+  });
+  return out;
+}
+// Чиста (тест): «Залишилось рознести» → старші за N днів (без червня–вересня 2026)
+function _healthBankOld(pending, todayIso, days){
+  var lim = new Date(todayIso + 'T00:00:00Z'); lim.setUTCDate(lim.getUTCDate() - days); var limIso = lim.toISOString().slice(0, 10);
+  return (pending || []).filter(function(x){ return x.iso && x.iso < limIso && !_healthSkipIso(x.iso); });
+}
+function _healthCollect(){
+  var d = {}, now = new Date();
+  var fetchCode = function(u){ try { return UrlFetchApp.fetch(u, {method:'get', muteHttpExceptions:true, followRedirects:true}).getResponseCode(); } catch(e){ return 0; } };
+  d.worker = ['/health', '/hr', '/invoice', '/leads'].map(function(p){ return {path:p, code:fetchCode(HEALTH_WORKER + p)}; });
+  var hook = function(bot, fn){ try { var r = fn('getWebhookInfo', {}), x = (r && r.result) || {};
+      if (!r || !r.ok) return {bot:bot, error:String((r && r.description) || 'немає відповіді')};
+      var le = Number(x.last_error_date) || 0; return {bot:bot, pending:Number(x.pending_update_count) || 0, lastErr:(le && Date.now() / 1000 - le < 86400) ? String(x.last_error_message || 'помилка') : ''};
+    } catch(e){ return {bot:bot, error:String(e && e.message || e)}; } };
+  d.hooks = [hook('рахунки', _invApi), hook('ліди', _tgApi)];
+  try { var sh = getCRMSpreadsheet().getSheetByName('TG_Err'), cut = Date.now() - 86400000, top = {}, n = 0;
+    if (sh && sh.getLastRow() > 1){ var from = Math.max(2, sh.getLastRow() - 400), v = sh.getRange(from, 1, sh.getLastRow() - from + 1, 2).getValues();
+      v.forEach(function(r){ var t = r[0] instanceof Date ? r[0].getTime() : (_leadMs ? _leadMs(String(r[0])) : null); if (t == null || t < cut) return; n++; var w = String(r[1] || '?').split(':')[0]; top[w] = (top[w] || 0) + 1; }); }
+    d.errs = {n:n, top:Object.keys(top).map(function(k){ return [k, top[k]]; }).sort(function(a, b){ return b[1] - a[1]; })};
+  } catch(e){ d.errs = {n:1, top:[['TG_Err не прочитано', 1]]}; }
+  try { var yd = Utilities.formatDate(new Date(Date.now() - 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), o = JSON.parse(PropertiesService.getScriptProperties().getProperty('trigstat_' + yd) || '{}') || {};
+    d.quota = {day:yd, min:_quotaTotalMin(o)}; } catch(_q){ d.quota = {min:0}; }
+  var ym = _healthCardYm(now); d.cards = {sum:[], groups:[], missing:[], term:[], noCard:[]};
+  try {
+    if (ym){ d.cards.ym = ('0' + ym.m).slice(-2) + '.' + ym.y;
+      var cy = getCardPayYear({year:ym.y, month:ym.m});
+      if (cy && cy.ok){ d.cards.sum = (cy.diffs || []); d.cards.missing = cy.missing || []; d.cards.term = cy.terminatedRows || []; d.cards.noCard = cy.rowsWithoutCard || []; }
+      else d.cards.error = String((cy && cy.error) || 'не прочитано'); }
+    var g = syncCardGroupsFromPayment({dryRun:true}); if (g && g.ok) d.cards.groups = g.changes || []; else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
+  } catch(e){ d.cards.error = String(e && e.message || e); }
+  try { d.xprot = _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
+  try { d.bank = _healthBankOld(_rcPendList().pending, Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS); } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
+  try { d.contracts = _healthContracts(_promoCards().list.filter(function(c){ return !_locClosed(c.loc); })); } catch(e){ d.contracts = {}; }
+  return d;
+}
+function _healthReport__impl(opts){
+  opts = opts || {};
+  var d = _healthCollect(), r = _healthText(d, Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM'));
+  if (opts.dryRun) return {ok:true, text:r.text, allOk:r.ok, buttons:r.keyboard.length, data:{worker:d.worker, hooks:d.hooks, errs:d.errs, quota:d.quota, cards:{ym:d.cards.ym, sum:d.cards.sum.length, groups:d.cards.groups.length, missing:d.cards.missing.length, term:d.cards.term.length, noCard:d.cards.noCard.length, error:d.cards.error}, xprot:d.xprot.length, bank:d.bank.length, contracts:d.contracts}};
+  var to = _invProp('INVOICE_CFO_CHAT_ID'); if (!to) return {ok:false, error:'немає INVOICE_CFO_CHAT_ID'};
+  var s = _invSend(to, r.text, r.keyboard.length ? {reply_markup:{inline_keyboard:r.keyboard}} : {});
+  if (s && s.ok && d.xprot.length){   // захищені клітинки пішли в цьому звіті — окремого зведення не буде
+    var lock = LockService.getScriptLock(); if (lock.tryLock(10000)){ try { var sh = _xProtSheet(false), rows = _xProtRead(sh), sent = {};
+      d.xprot.forEach(function(x){ sent[x[0]] = String(x[8]) + '→' + Number(x[9]); }); rows.forEach(function(x){ if (sent[x[0]]) x[15] = sent[x[0]]; }); _xProtWrite(sh, rows);
+      PropertiesService.getScriptProperties().deleteProperty('XPROT_PENDING'); } finally { try { lock.releaseLock(); } catch(_l){} } }
+  }
+  return {ok:!!(s && s.ok), allOk:r.ok, error:s && !s.ok ? String(s.description || '') : ''};
+}
+function healthReportDaily(e){ var _t = Date.now(); try { if (!_invBankDayKyiv(new Date())) return {ok:true, skipped:'вихідний'}; return _healthReport__impl({}); } finally { _trigAcc(HEALTH_TRIG, _t); } }
+// POST {action:'healthReportSetup', actorId} — тригер 09:00 пн–пт (Київ); GET ?action=healthReportPreview&actorId=[&send=1]
+function healthReportSetup(body){
+  if (!_bankCfo((body || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  ScriptApp.getProjectTriggers().forEach(function(t){ if (t.getHandlerFunction() === HEALTH_TRIG) ScriptApp.deleteTrigger(t); });
+  PropertiesService.getScriptProperties().setProperty('HEALTH_ON', '1');
+  ScriptApp.newTrigger(HEALTH_TRIG).timeBased().atHour(HEALTH_HOUR).nearMinute(0).everyDays(1).inTimezone('Europe/Kiev').create();
+  return {ok:true, at:HEALTH_HOUR + ':00 Europe/Kiev, пн–пт'};
+}
+function healthReportPreview(p){
+  if (!_bankCfo((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  return _healthReport__impl({dryRun:String((p || {}).send || '') !== '1'});
 }
 // GET ?action=xProtDigestPreview&actorId= — що піде о 09:00 (CFO); &send=1 — надіслати зараз
 function xProtDigestPreview(p){
