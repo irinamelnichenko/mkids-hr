@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.758
+// m.kids CRM — Google Apps Script v7.759
+// v7.759: звіт здоров'я — на invoiceQueueTick (тригерів уже 20); клітинки CFO позначаються надісланими (було в коментарі); швидкість: кеш важких екранів.
 // v7.758: ранковий звіт здоров'я 09:00 пн–пт особисто CFO (бот рахунків): система, помилки й квота, картки ↔ Payment, клітинки CFO (з кнопками),
 //   нерознесені > 3 днів, активні без договору; «✅ все ок» одним рядком; лише читання; ping віддає scriptId (автодеплой clasp).
 // v7.757: «Захист_CFO» — значення з формулою («=500*8 (4000)») пишуться текстом з апострофом (було #ERROR! → кнопка не спрацювала б), шапка — щоразу.
@@ -11635,7 +11636,20 @@ var GET_CACHE_SPEC = {
   getCatPending:        {ttl: 300,  ver: ['anyw']},
   getOpexPending:       {ttl: 300,  ver: ['anyw']},
   getRcPending:         {ttl: 300,  ver: ['anyw']},
-  bankStatus:           {ttl: 300,  ver: ['anyw']}
+  bankStatus:           {ttl: 300,  ver: ['anyw']},
+  // v7.759 (заміри 22.12, повільні екрани 10–35 с; кожен запис через систему скидає «anyw», ручні правки — після TTL)
+  getDataQuality:       {ttl: 600,  ver: ['anyw']},              // 23 с
+  getDopAnalytics:      {ttl: 900,  ver: ['att']},               // 20 с
+  getUnderpaid:         {ttl: 300,  ver: ['anyw']},              // 16–18 с
+  getDebtsLive:         {ttl: 300,  ver: ['anyw']},              // до 100 с під навантаженням
+  getInvoiceStatusReport: {ttl: 300, ver: ['anyw']},             // 11–15 с
+  getClassPromotion:    {ttl: 900,  ver: ['clients', 'anyw']},   // 10–15 с
+  getRcPendingCount:    {ttl: 300,  ver: ['anyw']},              // 9–19 с (лічильник у шапці)
+  getPaymentRowsWithoutCards: {ttl: 600, ver: ['anyw']},
+  getOpexExpensesLog:   {ttl: 600,  ver: ['money', 'anyw']},
+  getOpexBudgetMatrix:  {ttl: 600,  ver: ['money', 'anyw']},
+  getVyhovatelRatings:  {ttl: 900,  ver: ['att', 'anyw']},
+  getPromos:            {ttl: 600,  ver: ['anyw']}
 };
 var GC_SKIP_PARAMS = {token:1, nocache:1, action:1, _:1, t:1, ts:1, cb:1};
 function _gcKey(action, p, spec){
@@ -11867,7 +11881,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.758', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.759', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -17373,11 +17387,15 @@ var DSNAP_DAY_MIN_AGE_S = 18000, DSNAP_DAY_MAX_AGE_S = 19800;   // v7.650: мі�
 function _dsDayStale(meta, sig, nowMs){ if (!meta) return false; var age = nowMs - (Number(meta.at) || 0);
   return meta.sig !== sig && !(age < DSNAP_DAY_MIN_AGE_S * 1000); }   // v7.689: без змін не перебудовуємо — застарілий знімок добудує getDashboard на запит (не тригер)
 var DSNAP_DAYTIME_OFF = true;
+// v7.759: знімки дашборда живуть у кеші 6 год — повний прогін о 05:00 до 11:00; другий (пн–пт 08:00–10:00) тримає дашборд миттєвим до ~14:00.
+var DSNAP_WARM_HOUR = 8;
 function _dashSnapshotTick__impl(){
   var now = new Date(), h = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   if (h < 5 || h >= 21) return;
   var P = PropertiesService.getScriptProperties(), c0 = CacheService.getScriptCache(), due;
-  if (P.getProperty('DSNAP_FULL_DAY') !== day){ P.setProperty('DSNAP_FULL_DAY', day); due = Object.keys(DSNAP_FN).map(function(k){ var d = DSNAP_DEPS[k] || [[], 3600]; return {k:k, sig:d[0].map(_cacheVer).join(',')}; }); }
+  var warm = h >= DSNAP_WARM_HOUR && h < DSNAP_WARM_HOUR + 2 && _invBankDayKyiv(now) && P.getProperty('DSNAP_WARM_DAY') !== day;   // v7.759 нічний скан + прогрів перед робочим днем
+  if (warm) P.setProperty('DSNAP_WARM_DAY', day);
+  if (P.getProperty('DSNAP_FULL_DAY') !== day || warm){ P.setProperty('DSNAP_FULL_DAY', day); due = Object.keys(DSNAP_FN).map(function(k){ var d = DSNAP_DEPS[k] || [[], 3600]; return {k:k, sig:d[0].map(_cacheVer).join(',')}; }); }
   else {
     if (DSNAP_DAYTIME_OFF) return;   // v7.724 (Іра): лише раз о 05:00; вдень — тільки на запит (getDashboard добудовує застаріле сам)
     if (!c0.get('dash_seen')) return;   // дашборд не відкривали — вдень не будуємо (getDashboard добудує на запит)
@@ -17557,6 +17575,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
   var _t11 = Date.now(); try { _xProtPiggy(); } catch(_xp){ try { _tgErr('xprot:piggy', _xp); } catch(_x){} } _trigAcc('захист CFO — звіт 09:00 (на invoiceQueueTick)', _t11);   // v7.755
+  var _t12 = Date.now(); try { _healthPiggy(_t); } catch(_hp){ try { _tgErr('health:piggy', _hp); } catch(_x){} } _trigAcc('звіт здоров\'я 09:05 (на invoiceQueueTick)', _t12);   // v7.759
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
   _trigFlush();   // v7.697: лічильники — одним записом (до _quotaWatch, щоб він бачив цей тік)
   try { _quotaWatch(); } catch(_q){} } }   // v7.613: звірка — тут, не в tgSlaCheck; v7.644 автовнесення
@@ -37252,7 +37271,7 @@ function _xProtPiggy(){
   if (Number(Utilities.formatDate(d, 'Europe/Kiev', 'H')) < XPROT_HOUR || P.getProperty('XPROT_DAY') === day) return;
   P.setProperty('XPROT_DAY', day);   // раз на добу, навіть якщо нічого немає (пізніші — завтра о 09:00)
   if (!P.getProperty('XPROT_PENDING')) return;
-  if (_invBankDayKyiv(d) && P.getProperty('HEALTH_ON') === '1' && ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === HEALTH_TRIG; })) return;   // v7.758: пн–пт клітинки йдуть у ранковому звіті здоров'я (з кнопками)
+  if (_invBankDayKyiv(d) && P.getProperty('HEALTH_ON') === '1') return;   // v7.758: пн–пт клітинки йдуть у ранковому звіті здоров'я (з кнопками)
   var r = _xProtDigest({}); if (r && !r.ok) try { _tgErr('xprot:digest', new Error(r.error || 'не надіслано')); } catch(_x){}
 }
 // Кнопка «Записати суму експорту»: лише особистий чат CFO; клітинка мала змінитись не після звіту.
@@ -37411,7 +37430,7 @@ function deploySums(p){
 //   група — syncCardGroupsFromPayment dryRun); захищені клітинки CFO (черга «Захист_CFO» — з кнопками, позначаються надісланими);
 //   надходження, не рознесені понад 3 дні («Залишилось рознести»); активні діти без договору (дата або номер договору порожні).
 //   Червень–вересень 2026 не перевіряються. Усе гаразд — один рядок «✅ все ок».
-var HEALTH_HOUR = 9, HEALTH_TRIG = 'healthReportDaily', HEALTH_WORKER = 'https://mkids-invoices.irina-melnichenko-1.workers.dev', HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;
+var HEALTH_HOUR = 9, HEALTH_WORKER = 'https://mkids-invoices.irina-melnichenko-1.workers.dev', HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;
 // Місяць звірки карток: наступний (той, що йде в рахунки); червень–вересень 2026 — ні
 function _healthCardYm(d){
   var y = Number(Utilities.formatDate(d, 'Europe/Kiev', 'yyyy')), m = Number(Utilities.formatDate(d, 'Europe/Kiev', 'M')), n = _nextMonth(m, y);
@@ -37544,20 +37563,36 @@ function _healthReport__impl(opts){
   var s = _invSend(to, r.text, r.keyboard.length ? {reply_markup:{inline_keyboard:r.keyboard}} : {});
   if (s && s.ok && d.xprot.length){   // захищені клітинки пішли в цьому звіті — окремого зведення не буде
     var lock = LockService.getScriptLock(); if (lock.tryLock(10000)){ try { var sh = _xProtSheet(false), rows = _xProtRead(sh), sent = {};
-      d.xprot.slice(0, 15).forEach(function(x){ sent[x[0]] = String(x[8]) + '→' + Number(x[9]); });   // лише показані з кнопками; решта — завтра rows.forEach(function(x){ if (sent[x[0]]) x[15] = sent[x[0]]; }); _xProtWrite(sh, rows);
+      d.xprot.slice(0, 15).forEach(function(x){ sent[x[0]] = String(x[8]) + '→' + Number(x[9]); });   // лише показані з кнопками; решта — завтра
+      rows.forEach(function(x){ if (sent[x[0]]) x[15] = sent[x[0]]; }); _xProtWrite(sh, rows);
       if (d.xprot.length <= 15) PropertiesService.getScriptProperties().deleteProperty('XPROT_PENDING'); } finally { try { lock.releaseLock(); } catch(_l){} } }
   }
   if (!s || !s.ok) _tgErr('healthReport', String((s && s.description) || 'не надіслано'));
   return {ok:!!(s && s.ok), allOk:r.ok, error:s && !s.ok ? String(s.description || '') : ''};
 }
-function healthReportDaily(e){ var _t = Date.now(); try { if (!_invBankDayKyiv(new Date())) return {ok:true, skipped:'вихідний'}; return _healthReport__impl({}); } finally { _trigAcc(HEALTH_TRIG, _t); } }
-// POST {action:'healthReportSetup', actorId} — тригер 09:00 пн–пт (Київ); GET ?action=healthReportPreview&actorId=[&send=1]
+// v7.759: окремого тригера немає (у проєкті вже 20 — межа Apps Script). Звіт — на invoiceQueueTick: пн–пт з 09:05 до 13:00, раз на добу,
+//   лише якщо тік ще не зайнятий понад 2 хв (о 09:00 тік розсилає чергу рахунків). Увімкнення — властивість HEALTH_ON=1 (healthReportSetup).
+// Чиста (тест): чи час для звіту
+function _healthDue(now, kyivH, kyivM, bankDay, on, lastDay, today, busyMs){
+  if (!on || !bankDay || lastDay === today) return false;
+  if (kyivH < HEALTH_HOUR || (kyivH === HEALTH_HOUR && kyivM < 5) || kyivH >= 13) return false;
+  return busyMs <= 120000;
+}
+function _healthPiggy(t0){
+  var P = PropertiesService.getScriptProperties(), now = new Date(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
+  if (!_healthDue(now, Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), Number(Utilities.formatDate(now, 'Europe/Kiev', 'm')), _invBankDayKyiv(now),
+                  P.getProperty('HEALTH_ON') === '1', P.getProperty('HEALTH_DAY'), day, Date.now() - (t0 || Date.now()))) return;
+  P.setProperty('HEALTH_DAY', day);
+  _healthReport__impl({});
+}
+// POST {action:'healthReportSetup', actorId[, off:true]} — увімкнути / вимкнути ранковий звіт
 function healthReportSetup(body){
   if (!_bankCfo((body || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
-  ScriptApp.getProjectTriggers().forEach(function(t){ if (t.getHandlerFunction() === HEALTH_TRIG) ScriptApp.deleteTrigger(t); });
-  PropertiesService.getScriptProperties().setProperty('HEALTH_ON', '1');
-  ScriptApp.newTrigger(HEALTH_TRIG).timeBased().atHour(HEALTH_HOUR).nearMinute(0).everyDays(1).inTimezone('Europe/Kiev').create();
-  return {ok:true, at:HEALTH_HOUR + ':00 Europe/Kiev, пн–пт'};
+  var P = PropertiesService.getScriptProperties();
+  if (body.off === true){ P.deleteProperty('HEALTH_ON'); return {ok:true, on:false}; }
+  P.setProperty('HEALTH_ON', '1');
+  if (body.sentToday === true) P.setProperty('HEALTH_DAY', Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'));
+  return {ok:true, on:true, at:'пн–пт з 09:05 (на invoiceQueueTick)'};
 }
 function healthReportPreview(p){
   if (!_bankCfo((p || {}).actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};

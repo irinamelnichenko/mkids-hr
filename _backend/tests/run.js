@@ -3624,9 +3624,24 @@ if (src.indexOf('\nfunction _healthText(') >= 0){
     {ct:{'А':1, 'Б':1}, mg:{'Хіміків (Благо)':1}, end:['У', 'Н'], bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
   const hc = fn('_healthCollect');
   check('Здоров\'я v7.758: лише читання, 09:00 пн–пт, особисто CFO', 'групи — dryRun:true; жодних setValue у файли; вихідні — пропуск; надсилання — INVOICE_CFO_CHAT_ID; пн–пт клітинки CFO — у цьому звіті',
-    {dry:/syncCardGroupsFromPayment\(\{dryRun:true\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('healthReportDaily')), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
-     xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
-    {dry:true, wk:true, to:true, xp:true, hour:true, sid:true});
+    {dry:/syncCardGroupsFromPayment\(\{dryRun:true\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('_healthPiggy')) && /_healthPiggy\(_t\)/.test(src), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
+     xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), marked:/\n\s+rows\.forEach\(function\(x\)\{ if \(sent\[x\[0\]\]\) x\[15\]/.test(fn('_healthReport__impl')), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
+    {dry:true, wk:true, to:true, xp:true, hour:true, marked:true, sid:true});
+  const due = new Function('var HEALTH_HOUR = 9;\n' + fn('_healthDue') + '\nreturn _healthDue;')();
+  check('Здоров\'я v7.759: коли звіт', 'пн–пт з 09:05 до 13:00, раз на добу, лише коли увімкнено і тік не зайнятий > 2 хв',
+    [due(0, 9, 4, true, true, '', 'D', 0), due(0, 9, 5, true, true, '', 'D', 0), due(0, 12, 59, true, true, '', 'D', 0), due(0, 13, 0, true, true, '', 'D', 0), due(0, 10, 0, false, true, '', 'D', 0), due(0, 10, 0, true, false, '', 'D', 0), due(0, 10, 0, true, true, 'D', 'D', 0), due(0, 10, 0, true, true, '', 'D', 130000)],
+    [false, true, true, false, false, false, false, false]);
+}
+
+// ── v7.759: усі вбудовані скрипти сторінок компілюються (захист від «проковтнутого» коментарем коду) ──
+{
+  const root = path.join(__dirname, '..', '..'), bad = [];
+  fs.readdirSync(root).filter((f) => f.endsWith('.html')).forEach((f) => {
+    const t = fs.readFileSync(path.join(root, f), 'utf8'), re = /<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g; let m, i = 0;
+    while ((m = re.exec(t))){ i++; try { new Function(m[1]); } catch(e){ bad.push(f + ' #' + i + ': ' + e.message); } }
+  });
+  ['locswitch.js', 'fin_dash.js', 'growth.js', 'pl_reconcile.js', 'dev_report.js', 'sw.js'].forEach((f) => { try { new Function(fs.readFileSync(path.join(root, f), 'utf8')); } catch(e){ if (!/import|export/.test(e.message)) bad.push(f + ': ' + e.message); } });
+  check('Фронт v7.759: синтаксис усіх сторінок', 'кожен вбудований <script> і спільні .js компілюються', bad, []);
 }
 
 // ── v7.758: «Помилки» з браузерів, dry-run сум для деплою ──

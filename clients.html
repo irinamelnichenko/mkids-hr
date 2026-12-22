@@ -2458,13 +2458,16 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
   try { window._mkCacheGuard(); } catch(_g){}
   try { _checkTok(); } catch(_e){}   /* v7.491: перевірка сесії одразу при завантаженні, а не лише при першому запиті */
   // ── v7.403: stale-while-revalidate — дії, які можна віддавати з кешу (лише читання, важкі) ──
-  var SWR_ACTIONS = {getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
+  var SWR_ACTIONS = {   // v7.759: + повільні екрани з замірів
+    getDataQuality:1, getDopAnalytics:1, getUnderpaid:1, getDebtsLive:1, getInvoiceStatusReport:1, getClassPromotion:1, getRcPendingCount:1, getPaymentRowsWithoutCards:1, getOpexExpensesLog:1, getOpexBudgetMatrix:1, getPromos:1, getCatPending:1, getOpexPending:1, getRcPending:1, getPaymentsLive:1, getBankBalances:1, getAttendance:1, getPlan:1, getGrowth:1, getOpexStatsData:1, getHealthRecords:1,
+    getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
     getLocationCapacity:1, getLocationCards:1, getSalaryOverview:1, getOpexOverview:1, getOverviewAnalytics:1,
     getVyhovatelRatings:1, getPredmetnyky:1, getPredSplits:1, getActivitiesCatalog:1, getAttendanceMarks:1,
     getDopMerges:1, getDopSplits:1, getSchoolRoster:1, getSalaryData:1, getOpexData:1, getCategoryAnalytics:1,
     getLeads:1, getEntryHistory:1, getInvoiceListData:1, getFillStatus:1, getClientMap:1, getUsers:1, getTasks:1,
     getMealCatalog:1, getMealMarks:1, cashList:1, getErrLog:1, getSalaryExtrasRows:1, getOpexContractors:1,
     getSalaryFopMap:1, getBdayStatus:1};
+  function _swrNorm(t){ return String(t || '').replace(/"(ts|at|authStale|cachedAt|generatedAt|builtAt|took|ms|elapsedMs|snapAt|ats)":("[^"]*"|-?\d+(\.\d+)?|\[[^\]]*\])/g, ''); }
   function _swrKey(u){
     try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); var uid = s && s.user && s.user.id;
       if (!uid) return ''; return uid + '|' + u.replace(/([?&])token=[^&]*&?/, '$1').replace(/[?&]$/, ''); } catch(_e){ return ''; }
@@ -2563,7 +2566,7 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
           var net = function(served){
             return _of(_in, _it).then(_watch).then(function(r){
               try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
-                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && c.body !== t) _swrFresh(_swrAct); }
+                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && _swrNorm(c.body) !== _swrNorm(t)) _swrFresh(_swrAct);   /* v7.759: службові мітки часу — не зміна */ }
               } catch(_e){} }); } catch(_e){}
               return r; });
           };
