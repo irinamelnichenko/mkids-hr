@@ -4033,8 +4033,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      comp: {changed: true, added: ['d'], left: ['a']}, same: false, purp: [{ym: '2026-11', tri: 'Ч/2-26/13'}, {ym: '2026-12', tri: ''}]});
   const k = {calc: {status: 'full', sum: 7852}, tri: null, parentDate: '', gen: '', rep: {name: 'X'}, series: 'І-БК', certNo: '1', uo: {status: 'дитина оформлена ЗДО', diffs: []}, inPack: true, signed: false};
   check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
-    {d: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
-    {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
+    {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
+    {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], o: ['немає дати договору з батьками', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
   const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
   const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
   check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});

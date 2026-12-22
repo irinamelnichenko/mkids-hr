@@ -56824,9 +56824,10 @@ function _ghzdFlagsOf(k, pack, isCur){
   if (c.status === 'nopay') f.push('не оплатив');
   if (c.status === 'nofee') f.push('немає суми договору');
   if (c.status === 'partialNo' || (c.status === 'partial' && !c.sum)) f.push('неповний місяць');
-  if (!k.tri) f.push('немає № тристороннього договору');
+  var perKid = pack === 'Тичини' || pack === 'Кар\'єрна';   // Дарницький: акт по закладу, родовий і тристоронній у документах не потрібні
+  if (perKid && !k.tri) f.push('немає № тристороннього договору');
   if (!k.parentDate) f.push('немає дати договору з батьками');
-  if (!k.gen) f.push('немає ПІБ у родовому відмінку');
+  if (perKid && !k.gen) f.push('немає ПІБ у родовому відмінку');
   if (!k.rep || !k.rep.name || (pack === 'Тичини' && (!k.rep.passport || !k.rep.rnokpp || !k.rep.addr))) f.push('немає даних представника');
   if (!k.series || !k.certNo) f.push('немає свідоцтва');
   if (k.uo){
@@ -56839,7 +56840,12 @@ function _ghzdFlagsOf(k, pack, isCur){
 }
 
 // ── аркуші ──
-function _ghzdSheet(key){ return _opexEnsureCfgSheet(GHZD_SH[key], GHZD_HDR[key], true); }
+function _ghzdSheet(key){
+  var sh = _opexEnsureCfgSheet(GHZD_SH[key], GHZD_HDR[key], true);
+  // самовідновлення: аркуш створено, а заголовок не записався (перерваний запит) — дані почались з рядка 1
+  if (sh.getLastRow() >= 1 && String(sh.getRange(1, 1).getValue()) !== GHZD_HDR[key][0]){ sh.insertRowBefore(1); sh.getRange(1, 1, 1, GHZD_HDR[key].length).setValues([GHZD_HDR[key]]); sh.setFrozenRows(1); }
+  return sh;
+}
 function _ghzdRows(key){ var sh = _ghzdSheet(key); return sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, GHZD_HDR[key].length).getValues() : []; }
 function _ghzdSettings(){
   var sh = _ghzdSheet('set'), v = sh.getDataRange().getValues(), have = {}, add = [], out = {};
