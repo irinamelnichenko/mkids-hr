@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.769"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.770"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -437,6 +437,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
 @media(max-width:768px){#gz .grid2,#gz .cols3{grid-template-columns:1fr}#gz .gz-bar select{flex:1}}
 </style>
 <script src="jszip.min.js?v=7.765"></script>
+<script src="pdf-lib.min.js?v=7.770"></script>   <!-- v7.770: один PDF усього пакета («Звірено») -->
 <script src="xlsx.full.min.js"></script>
 </head>
 <body>
@@ -743,10 +744,14 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
       <div class="gz-bar"><select id="fYm"></select><select id="fPack"></select>
         <button class="btn" data-need="edit" onclick="addKidDlg()">+ Дитина ГХЗД</button></div>
       <div class="att-mode-bar" id="gzTabs">
-        <button class="att-mode-btn active" data-t="kids">👧 Діти</button><button class="att-mode-btn" data-t="pack">📦 Пакет місяця</button><button class="att-mode-btn" data-t="flags">🚩 Позначки</button>
+        <button class="att-mode-btn" data-t="dir" data-need="dir">🗓 Мій пакет</button><button class="att-mode-btn" data-t="sub" data-need="sub">📮 Подача</button>
+        <button class="att-mode-btn active" data-t="kids">👧 Діти</button><button class="att-mode-btn" data-t="pack" data-need="nodir">📦 Пакет місяця</button><button class="att-mode-btn" data-t="flags">🚩 Позначки</button>
         <button class="att-mode-btn" data-t="uo" data-need="view">🏛 Оплати від УО</button><button class="att-mode-btn" data-t="spec" data-need="view">📄 Специфікація</button>
-        <button class="att-mode-btn" data-t="sync" data-need="law">🔄 Таблиця УО</button><button class="att-mode-btn" data-t="set" data-need="view">⚙️ Налаштування</button><button class="att-mode-btn" data-t="acc" data-need="cfo">🔑 Доступ</button>
+        <button class="att-mode-btn" data-t="sync" data-need="law">🔄 Таблиця УО</button><button class="att-mode-btn" data-t="set" data-need="view">⚙️ Налаштування</button><button class="att-mode-btn" data-t="acc" data-need="cfo">🔑 Доступ</button><button class="att-mode-btn" data-t="ins">📘 Інструкція</button>
       </div>
+      <div class="pane hidden" id="p_dir"><div id="dirWrap"></div></div>
+      <div class="pane hidden" id="p_sub"><div id="subTest" data-need="cfo"></div><div id="subWrap"></div></div>
+      <div class="pane hidden gz-card" id="p_ins"><div id="insWrap"></div></div>
       <div class="pane gz-card" id="p_kids"><div id="kidsWrap"></div></div>
       <div class="pane hidden" id="p_pack"><div class="mut" style="margin-bottom:8px">Перед видачею документи перевіряються: сума таблиці, «Разом», пропис, однакові списки. Помилка — документ не видається. «Сформувати» зберігає docx і PDF у папку місяця на Диску.</div><div id="packWrap"></div></div>
       <div class="pane hidden" id="p_flags"><div id="flagsWrap"></div></div>
@@ -1388,7 +1393,7 @@ var CAN = {cfo:function(){ return ST.role === 'cfo'; }, law:function(){ return S
 function setTab(t){
   ST.tab = t; document.querySelectorAll('#gzTabs .att-mode-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.t === t); });
   document.querySelectorAll('.pane').forEach(function(p){ p.classList.toggle('hidden', p.id !== 'p_' + t); });
-  ({kids:renderKids, pack:renderPack, flags:renderFlags, uo:loadUoPays, spec:loadSpec, sync:function(){}, set:renderSettings, acc:loadAccess})[t]();
+  ({kids:renderKids, pack:renderPack, flags:renderFlags, uo:loadUoPays, spec:loadSpec, sync:function(){}, set:renderSettings, acc:loadAccess, dir:renderDir, sub:renderSub, ins:renderIns})[t]();
 }
 async function load(){
   $('kidsWrap').innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
@@ -1396,7 +1401,10 @@ async function load(){
     ST.data = await gGet('ghzdList', {ym:ST.ym, uo:'1'});
     ST.role = ST.data.role;
     $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
-    document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir()) : true)); });
+    if (ST.data.packs2 && ST.data.packs2.length) PACKS = ST.data.packs2;   // v7.770: пакети — з налаштувань
+    document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir())
+      : n === 'dir' ? CAN.dir() : n === 'sub' ? CAN.view() : n === 'nodir' ? !CAN.dir() : true)); });
+    if (!ST._tab0){ ST._tab0 = 1; ST.tab = CAN.dir() ? 'dir' : CAN.law() ? 'sub' : ST.tab; }
     if (ST.data.uoErr && ST.data.uoErr.length) toast('Таблиця УО: ' + ST.data.uoErr.join('; '), true);
     $('gzStart').innerHTML = !ST.data.startYm ? '<div class="wrn">⚠️ «Початок роботи ГХЗД» ще не заповнено (CFO — вкладка «Налаштування», ключ GHZD_START, напр. 2027-01). До того документи й позначки не формуються.</div>'
       : (!ST.data.started ? '<div class="wrn">ГХЗД працює з ' + esc(ymLabel(ST.data.startYm)) + '. За цей місяць документи й позначки не формуються.</div>' : '');
@@ -1411,8 +1419,8 @@ function stLabel(c){ return {full:'<span class="ok">повний</span>', partia
 function renderKids(){
   var pk = $('fPack').value, rows = kidsOf(pk), h = '';
   if (!rows.length){ $('kidsWrap').innerHTML = '<div class="empty">Дітей ГХЗД ще немає. Додайте через «+ Дитина ГХЗД».</div>'; return; }
-  var tot = 0, n = 0;
-  h += '<table><thead><tr><th>Дитина</th><th>Пакет / картка</th><th>Тристоронній</th><th>Оплата місяця</th><th class="num">Факт / договір</th><th>Місяць</th><th class="num">ГХЗД</th><th>УО</th><th>Підписано</th></tr></thead><tbody>';
+  var tot = 0, n = 0, D = CAN.dir();   // v7.770: директору — без сум і розрахунку
+  h += '<table><thead><tr><th>Дитина</th><th>Пакет / картка</th><th>Тристоронній</th>' + (D ? '' : '<th>Оплата місяця</th><th class="num">Факт / договір</th>') + '<th>Місяць</th>' + (D ? '' : '<th class="num">ГХЗД</th>') + '<th>УО</th><th>Підписано</th></tr></thead><tbody>';
   rows.forEach(function(k){
     if (k.orphan){ h += '<tr><td colspan="9" class="bad">' + esc(k.name || k.id) + ' — картку не знайдено</td></tr>'; return; }
     var pays = (k.pays || []).map(function(p){ return esc(p.date) + ' · ' + esc(p.ref || '—') + ' · <b>' + money(p.sum) + '</b>'; }).join('<br>') || '<span class="mut">—</span>';
@@ -1422,12 +1430,12 @@ function renderKids(){
       (k.flags && k.flags.length ? '<div class="flags">' + k.flags.map(function(f){ return '<span>' + esc(f) + '</span>'; }).join('') + '</div>' : '') + '</td>' +
       '<td>' + esc(k.pack) + (k.cardLoc !== k.pack ? '<div class="mut">картка: ' + esc(k.cardLoc) + '</div>' : '') + '</td>' +
       '<td>' + (k.tri ? esc(k.tri.no) + '<div class="mut">' + dmy(k.tri.date) + '</div>' : '<span class="bad">—</span>') + '</td>' +
-      '<td style="font-size:12px;white-space:nowrap">' + pays + '</td><td class="num">' + money(k.fact) + ' / ' + money(k.fee) + '</td><td>' + stLabel(k.calc) + '</td>' +
-      '<td class="num"><b>' + (k.calc.sum ? money(k.calc.sum) : '—') + '</b></td><td style="font-size:12px">' + uo + '</td>' +
+      (D ? '' : '<td style="font-size:12px;white-space:nowrap">' + pays + '</td><td class="num">' + money(k.fact) + ' / ' + money(k.fee) + '</td>') + '<td>' + stLabel(k.calc) + '</td>' +
+      (D ? '' : '<td class="num"><b>' + (k.calc.sum ? money(k.calc.sum) : '—') + '</b></td>') + '<td style="font-size:12px">' + uo + '</td>' +
       '<td><label class="sg"><input type="checkbox" ' + (k.signed ? 'checked' : '') + ' onchange="sign(' + jsq(k.id) + ',this.checked)"> ' + (k.signed ? 'так' : 'ні') + '</label>' +
       (k.scan ? ' <a href="' + esc(k.scan) + '" target="_blank">скан</a>' : '') + ' <a href="#" onclick="upScan(' + jsq(k.id) + ');return false" title="Завантажити скан">📎</a></td></tr>';
   });
-  h += '<tr class="total"><td colspan="6">До подачі: ' + n + ' дітей</td><td class="num">' + money(tot) + '</td><td colspan="2"></td></tr></tbody></table>';
+  h += D ? '<tr class="total"><td colspan="6">До подачі: ' + n + ' дітей</td></tr></tbody></table>' : '<tr class="total"><td colspan="6">До подачі: ' + n + ' дітей</td><td class="num">' + money(tot) + '</td><td colspan="2"></td></tr></tbody></table>';
   $('kidsWrap').innerHTML = h;
 }
 async function sign(id, on){
@@ -1453,8 +1461,8 @@ function openKid(id){
   var ro = !(CAN.law() || CAN.dir());
   var v = {series:k.series, certNo:k.certNo, gen:k.gen, repName:k.rep.name, repAddr:k.rep.addr, repPassport:k.rep.passport, repRnokpp:k.rep.rnokpp, parentNo:k.parentNo, parentDate:dmy(k.parentDate), until:k.until};
   var h = '<h3>' + esc(k.name) + ' <span class="mut">· картка ' + esc(k.cardLoc) + (k.dob ? ' · нар. ' + dmy(k.dob) : '') + '</span></h3>' +
-    '<div class="grid2"><label>Пакет (локація ГХЗД)<select id="e_pack"' + (ro ? ' disabled' : '') + '>' + PACKS.map(function(p){ return '<option' + (p === k.pack ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
-    '<label class="chk"><input type="checkbox" id="e_ghzd" checked' + (ro ? ' disabled' : '') + '> Дитина ГХЗД</label>';
+    '<div class="grid2"><label>Пакет (локація ГХЗД)<select id="e_pack"' + (ro || !CAN.law() ? ' disabled title="Пакет змінюють лише юрист і CFO"' : '') + '>' + PACKS.map(function(p){ return '<option' + (p === k.pack ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="chk"><input type="checkbox" id="e_ghzd" checked' + (ro || !CAN.law() ? ' disabled title="Зняти позначку можуть лише юрист і CFO"' : '') + '> Дитина ГХЗД</label>';
   FIELDS.forEach(function(f){ h += '<label>' + esc(f[1]) + '<input id="e_' + f[0] + '" value="' + esc(v[f[0]] || '') + '" placeholder="' + esc(f[2]) + '"' + (ro ? ' disabled' : '') + '></label>'; });
   h += '</div><div class="mut" style="margin:6px 0 12px">Порожні поля підставляються з картки (підписант договору, паспорт, РНОКПП, адреса); тут — лише те, що відрізняється.</div>';
   h += '<h4>Тристоронні договори з УО (історія)</h4><table class="mini"><tr><th>№</th><th>Дата</th><th>Діє з</th><th>Внесено</th></tr>' +
@@ -1464,7 +1472,7 @@ function openKid(id){
   openM(h);
 }
 async function saveKid(id){
-  var f = {ghzd:$('e_ghzd').checked, pack:$('e_pack').value}; FIELDS.forEach(function(x){ f[x[0]] = $('e_' + x[0]).value.trim(); });
+  var f = CAN.law() ? {ghzd:$('e_ghzd').checked, pack:$('e_pack').value} : {}; FIELDS.forEach(function(x){ f[x[0]] = $('e_' + x[0]).value.trim(); });
   try { await gPost({action:'ghzdSaveKid', cardId:id, fields:f}); closeM(); toast('Збережено'); load(); } catch(e){ toast(e.message, true); }
 }
 async function addTri(id){
@@ -1478,7 +1486,7 @@ var _fkT = 0;
 function findKids(){ clearTimeout(_fkT); _fkT = setTimeout(async function(){ var q = $('q').value.trim(); if (q.length < 2) return;
   try { var j = await gGet('ghzdCandidates', {q:q}); $('qRes').innerHTML = j.items.map(function(c){ return '<div class="cand">' + esc(c.name) + ' <span class="mut">' + esc(c.loc) + '</span> ' +
     (c.ghzd ? '<span class="ok">уже ГХЗД</span>' : '<button class="btn sm" onclick="markKid(' + jsq(c.id) + ')">Позначити ГХЗД</button>') + '</div>'; }).join('') || '<div class="mut">Не знайдено</div>'; } catch(e){ toast(e.message, true); } }, 300); }
-async function markKid(id){ try { await gPost({action:'ghzdSaveKid', cardId:id, fields:{ghzd:true}}); closeM(); toast('Додано'); await load(); openKid(id); } catch(e){ toast(e.message, true); } }
+async function markKid(id){ try { var j = await gPost({action:'ghzdSaveKid', cardId:id, fields:{ghzd:true}}); closeM(); toast(j.warn || 'Додано'); await load(); openKid(id); } catch(e){ toast(e.message, true); } }
 function openM(h){ $('mBody').innerHTML = h; $('modal').classList.remove('hidden'); }
 function closeM(){ $('modal').classList.add('hidden'); }
 
@@ -1541,7 +1549,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.769'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.770'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
@@ -1627,7 +1635,7 @@ async function buildDocs(r, opt){
   var S = r.settings || {}, y = r.y, m = r.m, out = [], MMY = ('0' + m).slice(-2) + '.' + y, D = function(doc, blob, x){ return {doc:doc, name:doc + ' ' + MMY, blob:blob, xlsx:!!x}; }, base = {YEAR:y, MON:r.month, MON_LOC:r.monthLoc, MON_UP:r.month.toUpperCase(), MON_NUM:m, RATE_FMT:money(r.rate), RATE_WORDS:r.rateWords,
     TOTAL:r.total, TOTAL_FMT:money(r.total), TOTAL_WORDS:r.totalWords, COUNT:r.kids.length, DOGOVORIV:dogovoriv(r.kids.length), CONTRACT_NO:S.contractNo || '', CONTRACT_DATE:S.contractDate || ''};
   if (r.pack === 'Тичини'){
-    out.push(D('Тичини — Акти', await docx('tychyny_act.docx', function(x){ return perKid(x, r.kids, function(k){ return Object.assign({}, base, {TRI_NO:k.tri.no, TRI_DATE:dmy(k.tri.date),
+    out.push(D('Тичини — Акти', await docx('tychyny_act.docx', function(x){ return perKid(x, r.kids, function(k){ return Object.assign({}, base, {TRI_NO:k.tri ? k.tri.no : '', TRI_DATE:k.tri ? dmy(k.tri.date) : '',
       REP_NAME:k.rep.name, REP_ADDR:k.rep.addr, REP_PASSPORT:k.rep.passport, REP_RNOKPP:k.rep.rnokpp}); }); })));
     out.push(D('Тичини — Супровідний лист', await docx('tychyny_cover.docx', function(x){ return fill(expand(x, r.kids, function(k){ return {R_REP:k.rep.name, R_GEN:k.gen, R_DOB:dateTxt(k.dob)}; }), base); })));
   } else if (r.pack === 'Кар\'єрна'){
@@ -1841,6 +1849,199 @@ async function loadAccess(){
   } catch(e){ $('accWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
 async function setLawyer(id, on){ try { await gPost({action:'ghzdAccessSet', userId:id, on:on}); toast(on ? 'Призначено юристом ГХЗД' : 'Знято'); } catch(e){ toast(e.message, true); loadAccess(); } }
+
+// ══ v7.770 МІСЯЧНИЙ ЦИКЛ: «Мій пакет» (директор), «Подача» (юрист/CFO), «Інструкція» — правила лише з налаштувань ══
+var LIGHT = {red:'🔴', yellow:'🟡', green:'🟢'};
+ST.test = /[?&]test=1/.test(location.search);
+async function cycLoad(force){
+  if (ST.cyc && !force) return ST.cyc;
+  ST.cyc = await gGet('ghzdCycle', ST.test ? {test:'1'} : {}); return ST.cyc;
+}
+function stBadge(u){ return LIGHT[u.light] + ' <b>' + esc(u.status || 'ще не сформовано') + '</b>'; }
+function dlTxt(u){ return '<span class="' + (u.overdue ? 'bad' : 'mut') + '">подача до ' + dmy(u.deadline) + (u.overdue ? ' — прострочено' : '') + '</span>'; }
+function histHtml(u){ return (u.hist || []).length ? '<details><summary>Історія (' + u.hist.length + ')</summary><table class="mini">' + u.hist.map(function(h){ return '<tr><td class="mut">' + esc(h.at) + '</td><td>' + esc(h.from || '—') + ' → <b>' + esc(h.st) + '</b></td><td>' + esc(h.by) + '</td><td class="mut">' + esc(h.note || '') + '</td></tr>'; }).join('') + '</table></details>' : ''; }
+function whyHtml(ev, all){
+  var rows = ev.kids.filter(function(k){ return k.why.length; });
+  if (!rows.length) return '<div class="ok">Дані всіх дітей повні</div>';
+  return '<h4>Діти з неповними даними (' + rows.length + ')</h4><table class="mini">' + rows.map(function(k){ return '<tr><td>' + (k.block ? '⛔' : '◽') + '</td><td><b>' + esc(k.name) + '</b></td><td class="' + (k.block ? 'bad' : 'mut') + '">' + k.why.map(esc).join('; ') + '</td></tr>'; }).join('') + '</table>' +
+    '<div class="mut">⛔ — заважає «Готово»; ◽ — дитина просто не йде в пакет цього місяця.</div>';
+}
+function testTag(){ return ST.test ? ' <span class="warn">🧪 тест</span>' : ''; }
+// ── директор ──
+async function renderDir(){
+  var w = $('dirWrap'); w.innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
+  try { var j = await cycLoad(true), h = '';
+    if (!j.units.length) h = '<div class="empty">Немає пакетів ГХЗД для вашої локації' + (j.startYm ? '' : ' (CFO ще не вказав початок роботи ГХЗД)') + '.</div>';
+    j.units.forEach(function(u, i){
+      var ev = u.eval, R = (j.rules || {})[u.pack] || {}, ready = u.status === 'Сформовано' || u.status === 'Директор готує';
+      h += '<div class="pcard"><div class="ph"><b>' + esc(u.loc) + '</b> · ' + esc(ymLabel(u.ym)) + testTag() + ' <span class="mut">· ' + esc(u.district) + ' (пакет ' + esc(u.pack) + ')</span></div>' +
+        '<div class="row">' + stBadge(u) + ' · ' + dlTxt(u) + ' · дітей у пакеті: <b>' + ev.inPackN + '</b></div>';
+      if (!u.formed){ h += '<div class="wrn">Пакет ще не сформовано — система сформує ' + dmy(u.form) + ' (за графіком району).</div>' + whyHtml(ev) + '</div>'; return; }
+      h += '<div class="row"><button class="btn" onclick="printParents(' + i + ',this)">🖨 Друк для батьків</button><span class="mut">' + esc((R.parentDocs || []).join(', ')) + '</span></div>';
+      if (ev.scanMode === 'dodatok') h += '<div class="row">Скан підписаного Додатку: ' + (ev.dodScan ? '<a href="' + esc(ev.dodScan) + '" target="_blank">✅ завантажено</a>' : '<span class="bad">немає</span>') +
+        (ready ? ' <button class="btn ghost sm" onclick="dirScan(' + i + ',&quot;&quot;)">📎 Завантажити скан</button>' : '') + '</div>';
+      else if (ev.scanMode === 'kid') h += '<h4>Скани підписаних (' + ev.kids.filter(function(k){ return k.inPack && k.scan; }).length + ' з ' + ev.inPackN + ')</h4><table class="mini">' +
+        ev.kids.filter(function(k){ return k.inPack; }).map(function(k){ return '<tr><td>' + esc(k.name) + '</td><td>' + (k.scan ? '<a href="' + esc(k.scan) + '" target="_blank">✅ скан</a>' : '<span class="bad">немає</span>') + '</td><td>' + (ready ? '<button class="btn ghost sm" onclick="dirScan(' + i + ',' + jsq(k.id) + ')">📎</button>' : '') + '</td></tr>'; }).join('') + '</table>';
+      h += whyHtml(ev);
+      if (ready) h += '<div class="row end"><button class="btn" ' + (u.canDir ? '' : 'disabled style="opacity:.5" title="' + esc(ev.reasons.join('; ')) + '"') + ' onclick="dirReady(' + i + ',this)">✅ Готово</button></div>' +
+        (u.canDir ? '' : '<div class="mut" style="text-align:right">Кнопка стане активною, коли: ' + esc(ev.reasons.join('; ')) + '</div>');
+      else h += '<div class="okb">Пакет передано юристу (' + esc(u.status) + ')</div>';
+      var back = (u.hist || []).filter(function(x){ return x.st === 'Директор готує' && x.from === 'Готово директором'; }).pop();
+      if (back && u.status === 'Директор готує') h += '<div class="wrn">↩️ Юрист повернув: ' + esc(back.note) + '</div>';
+      h += histHtml(u) + '</div>';
+    });
+    w.innerHTML = h;
+  } catch(e){ w.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+// Підмножина пакета: лише діти однієї локації (суми перераховано, без чернетки угоди)
+function subsetPack(r, loc){
+  var kids = loc ? r.kids.filter(function(k){ return k.cardLoc === loc; }) : r.kids, x = Object.assign({}, r, {kids:kids, needAgreement:false});
+  x.total = kids.reduce(function(a, k){ return a + k.calc.sum; }, 0); x.totalWords = numWords(x.total);
+  var part = kids.filter(function(k){ return k.calc.status === 'partial'; }); x.nFull = kids.filter(function(k){ return k.calc.status === 'full'; }).length; x.nPart = part.length; x.partSum = part.reduce(function(a, k){ return a + k.calc.sum; }, 0);
+  return x;
+}
+function testErrs(r){ return ST.test ? r.errors.filter(function(e){ return !/початку роботи|Початок роботи/.test(e); }) : r.errors; }
+async function pdfOf(d){ var j = await gPost({action:'ghzdPdf', name:d.name, b64:await blob64(d.blob), xlsx:!!d.xlsx, landscape:!/Специфікація/.test(d.name)}); return Uint8Array.from(atob(j.b64), function(c){ return c.charCodeAt(0); }); }
+async function printParents(i, btn){
+  var u = ST.cyc.units[i], R = (ST.cyc.rules || {})[u.pack] || {}; busy(btn, 1);
+  try {
+    var r = await gGet('ghzdPack', {ym:u.ym, pack:u.pack}), errs = testErrs(r); if (errs.length) throw new Error(errs.join('; '));
+    var sub = subsetPack(r, u.loc); if (!sub.kids.length) throw new Error('Немає дітей, що йдуть у пакет цього місяця');
+    var docs = (await buildDocs(sub)).filter(function(d){ return !(R.parentDocs || []).length || R.parentDocs.indexOf(d.doc) >= 0; });
+    if (!docs.length) throw new Error('У налаштуваннях не задано документів для батьків (parentDocs)');
+    for (var k = 0; k < docs.length; k++) window.open(URL.createObjectURL(new Blob([await pdfOf(docs[k])], {type:'application/pdf'})), '_blank');
+    try { await gPost({action:'ghzdCycleAct', ym:u.ym, pack:u.pack, loc:u.loc, to:'Директор готує', test:ST.test}); } catch(_e){}
+    toast('Документи для підпису батьками відкрито (' + docs.length + ')');
+  } catch(e){ toast(e.message, true); }
+  busy(btn, 0);
+}
+function dirScan(i, id){
+  var u = ST.cyc.units[i], inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,image/*';
+  inp.onchange = function(){ var f = inp.files[0]; if (!f) return; if (f.size > 15e6){ toast('Файл > 15 МБ', true); return; }
+    var rd = new FileReader(); rd.onload = async function(){ try {
+      var b = {action:'ghzdSign', ym:u.ym, signed:true, test:ST.test, scan:{name:f.name, mime:f.type, b64:String(rd.result).split(',')[1]}};
+      if (id) b.cardId = id; else { b.kind = 'dodatok'; b.pack = u.pack; }
+      await gPost(b); toast('Скан збережено в «Скани підписаних»'); renderDir(); } catch(e){ toast(e.message, true); } };
+    rd.readAsDataURL(f); };
+  inp.click();
+}
+async function dirReady(i, btn){
+  var u = ST.cyc.units[i]; busy(btn, 1);
+  try { await gPost({action:'ghzdCycleAct', ym:u.ym, pack:u.pack, loc:u.loc, to:'Готово директором', test:ST.test}); toast('Готово — юрист отримав повідомлення'); renderDir(); } catch(e){ toast(e.message, true); busy(btn, 0); }
+}
+// ── юрист / CFO: «Подача» ──
+function packUnits(pack, ym){ return ST.cyc.units.filter(function(u){ return u.pack === pack && u.ym === ym; }); }
+async function renderSub(){
+  var w = $('subWrap'); w.innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
+  if (CAN.cfo()) $('subTest').innerHTML = '<div class="pcard"><div class="row"><label><input type="checkbox" ' + (ST.test ? 'checked' : '') + ' onchange="ST.test=this.checked;ST.cyc=null;renderSub()"> 🧪 Тестовий цикл</label>' +
+    (ST.test ? '<select id="tsPack">' + PACKS.map(function(p){ return '<option>' + esc(p) + '</option>'; }).join('') + '</select><input type="month" id="tsYm" value="' + ymPrev(ymNow()) + '"><button class="btn ghost sm" onclick="testForm(this)">Сформувати тестовий</button><button class="btn ghost sm" onclick="testClean(this)">🧹 Прибрати тест</button><span class="mut">тест не пише в «ГХЗД_Пакети», скани — у «ММ Місяць (тест)», Telegram — лише в тест-чат</span>' : '') + '</div></div>';
+  try { var j = await cycLoad(true), h = '', groups = [], gi = {};
+    j.units.forEach(function(u){ var k = u.pack + '|' + u.ym; if (gi[k] == null){ gi[k] = groups.length; groups.push({pack:u.pack, ym:u.ym, district:u.district, units:[]}); } groups[gi[k]].units.push(u); });
+    if (!groups.length){ w.innerHTML = '<div class="empty">Пакетів у роботі немає' + (j.startYm ? '' : ' — CFO ще не вказав «Початок роботи ГХЗД»') + '.</div>'; return; }
+    h += '<table><thead><tr><th>Район</th><th>Локація</th><th>Місяць</th><th>Статус</th><th>Термін</th><th>Готовність</th><th></th></tr></thead><tbody>';
+    groups.forEach(function(g, gidx){
+      var all = g.units, allReady = all.every(function(u){ return u.status === 'Готово директором'; }), allVer = all.every(function(u){ return u.status === 'Звірено юристом'; }), anyNot = all.some(function(u){ return !u.formed; });
+      all.forEach(function(u, ui){ var ev = u.eval;
+        h += '<tr><td>' + (ui ? '' : '<b>' + esc(g.district) + '</b><div class="mut">пакет ' + esc(g.pack) + '</div>') + '</td><td>' + esc(u.loc) + testTag() + '</td><td>' + esc(ymLabel(u.ym)) + '</td><td>' + stBadge(u) + (u.sub ? '<div class="mut">подано ' + esc(u.sub) + '</div>' : '') + '</td>' +
+          '<td>' + dlTxt(u) + '</td><td>' + (ev.canReady ? '<span class="ok">дані й скани є</span>' : '<span class="warn">' + esc(ev.reasons.join('; ')) + '</span>') + '<div class="mut">у пакеті ' + ev.inPackN + '</div></td><td>' +
+          (u.status === 'Готово директором' && CAN.law() ? '<button class="btn ghost sm" onclick="backDlg(' + jsq(u.pack) + ',' + jsq(u.ym) + ',' + jsq(u.loc) + ')">↩️ Повернути</button>' : '') + '</td></tr>'; });
+      h += '<tr class="total"><td colspan="7"><div class="row" style="margin:0">' +
+        '<button class="btn ghost" onclick="openPackView(' + gidx + ')">📂 Відкрити пакет</button>' +
+        (CAN.law() && anyNot ? '<button class="btn ghost" onclick="formNow(' + jsq(g.pack) + ',' + jsq(g.ym) + ',this)">📦 Сформувати зараз</button>' : '') +
+        (CAN.law() ? '<button class="btn" ' + (allReady ? '' : 'disabled style="opacity:.5" title="Усі локації пакета мають бути «Готово директором»"') + ' onclick="verifyPack(' + jsq(g.pack) + ',' + jsq(g.ym) + ',this)">✅ Звірено → один PDF</button>' +
+          '<button class="btn" ' + (allVer ? '' : 'disabled style="opacity:.5" title="Спершу «Звірено юристом»"') + ' onclick="submitDlg(' + gidx + ')">📮 Подано в УО</button>' : '') +
+        (g.pack === 'Кар\'єрна' ? '<span class="mut">специфікацію Солом\'янського CFO готує вручну — система дає лише чернетку (вкладка «Специфікація»)</span>' : '') +
+        '</div><div id="pv_' + gidx + '"></div></td></tr>';
+    });
+    h += '</tbody></table>'; ST.subGroups = groups; w.innerHTML = h;
+  } catch(e){ w.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function formNow(pack, ym, btn){ busy(btn, 1); try { var j = await gPost({action:'ghzdCycleAct', ym:ym, pack:pack, to:'Сформовано', test:ST.test}); toast('Сформовано: ' + (j.made.join(', ') || 'нічого нового')); renderSub(); } catch(e){ toast(e.message, true); busy(btn, 0); } }
+function backDlg(pack, ym, loc){
+  openM('<h3>Повернути директору — ' + esc(loc) + '</h3><label style="display:block">Що виправити<textarea id="bk_n" rows="3" style="width:100%"></textarea></label><div class="row end"><button class="btn" onclick="backSave(' + jsq(pack) + ',' + jsq(ym) + ',' + jsq(loc) + ')">Повернути</button><button class="btn ghost" onclick="closeM()">Скасувати</button></div>');
+}
+async function backSave(pack, ym, loc){ try { await gPost({action:'ghzdCycleAct', ym:ym, pack:pack, loc:loc, to:'Директор готує', note:$('bk_n').value.trim(), test:ST.test}); closeM(); toast('Повернуто директору'); renderSub(); } catch(e){ toast(e.message, true); } }
+async function openPackView(gidx){
+  var g = ST.subGroups[gidx], box = $('pv_' + gidx); box.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var r = await gGet('ghzdPack', {ym:g.ym, pack:g.pack}), s = packSummary(r), h = s.html, fo = null;
+    try { fo = await gGet('ghzdFolder', {pack:g.pack, ym:g.ym}); } catch(_f){}
+    g.units.forEach(function(u){ var ev = u.eval; h += '<h4>' + esc(u.loc) + ' — ' + esc(u.status || 'не сформовано') + '</h4>' +
+      (ev.scanMode === 'dodatok' ? '<div>Скан Додатку: ' + (ev.dodScan ? '<a href="' + esc(ev.dodScan) + '" target="_blank">відкрити</a>' : '<span class="bad">немає</span>') + '</div>' : '') +
+      (ev.scanMode === 'kid' ? '<div>Скани: ' + (ev.kids.filter(function(k){ return k.scan; }).map(function(k){ return '<a href="' + esc(k.scan) + '" target="_blank">' + esc(k.name) + '</a>'; }).join(' · ') || '<span class="bad">немає</span>') + '</div>' : '') + whyHtml(ev) + histHtml(u); });
+    h += '<div class="row"><button class="btn ghost" onclick="viewDocs(' + gidx + ',&quot;pdf&quot;,this)">🖨 Усі документи (PDF)</button><button class="btn ghost" onclick="viewDocs(' + gidx + ',&quot;docx&quot;,this)">⬇ docx / xlsx</button>' +
+      (fo && fo.url ? '<a class="btn ghost" href="' + esc(fo.url) + '" target="_blank">📁 Папка місяця на Диску</a>' : '') + '</div>';
+    box.innerHTML = h;
+  } catch(e){ box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
+async function viewDocs(gidx, kind, btn){
+  var g = ST.subGroups[gidx]; busy(btn, 1);
+  try { var r = await gGet('ghzdPack', {ym:g.ym, pack:g.pack}), errs = testErrs(r).concat(docCheck(r)); if (errs.length) throw new Error(errs.join('; '));
+    var docs = await buildDocs(r);
+    for (var i = 0; i < docs.length; i++){ if (kind === 'docx') dl(docs[i].blob, docs[i].name + (docs[i].xlsx ? '.xlsx' : '.docx')); else window.open(URL.createObjectURL(new Blob([await pdfOf(docs[i])], {type:'application/pdf'})), '_blank'); }
+  } catch(e){ toast(e.message, true); }
+  busy(btn, 0);
+}
+// «Звірено»: документи → Диск (docx + PDF) → один PDF усього пакета на друк + копія в папку місяця → статус
+async function verifyPack(pack, ym, btn){
+  if (!confirm('Звірити пакет «' + pack + '» за ' + ymLabel(ym) + '? Документи буде збережено в папку місяця на Диску й зібрано в один PDF.')) return;
+  busy(btn, 1); toast('Готую пакет…');
+  try {
+    var r = await gGet('ghzdPack', {ym:ym, pack:pack}), errs = testErrs(r).concat(docCheck(r)); if (errs.length) throw new Error(errs.join('; '));
+    var docs = await buildDocs(r), merged = await PDFLib.PDFDocument.create();
+    for (var i = 0; i < docs.length; i++){
+      var sv = await gPost({action:'ghzdSaveDoc', ym:ym, pack:pack, doc:docs[i].doc, b64:await blob64(docs[i].blob), wantPdf:true, test:ST.test});
+      var src = await PDFLib.PDFDocument.load(Uint8Array.from(atob(sv.pdfB64), function(c){ return c.charCodeAt(0); }));
+      (await merged.copyPages(src, src.getPageIndices())).forEach(function(pg){ merged.addPage(pg); });
+    }
+    var bytes = await merged.save(), blob = new Blob([bytes], {type:'application/pdf'});
+    window.open(URL.createObjectURL(blob), '_blank');
+    var up = await gPost({action:'ghzdSaveMerged', ym:ym, pack:pack, b64:await blob64(blob), test:ST.test});
+    await gPost({action:'ghzdCycleAct', ym:ym, pack:pack, to:'Звірено юристом', test:ST.test});
+    toast('Звірено. Один PDF (' + merged.getPageCount() + ' стор.) — ' + (up.trashed ? 'тест: файл одразу в кошику' : 'у папці місяця'));
+    renderSub();
+  } catch(e){ toast(e.message, true); busy(btn, 0); }
+}
+function submitDlg(gidx){
+  var g = ST.subGroups[gidx], R = (ST.cyc.rules || {})[g.pack] || {}, today = new Date(), d = ('0' + today.getDate()).slice(-2) + '.' + ('0' + (today.getMonth() + 1)).slice(-2) + '.' + today.getFullYear();
+  var kids = []; g.units.forEach(function(u){ u.eval.kids.forEach(function(k){ if (k.inPack) kids.push({id:k.id, name:k.name, no:(u.uoNos || {})[k.id] || ''}); }); });
+  openM('<h3>Подано в УО — ' + esc(g.pack) + ', ' + esc(ymLabel(g.ym)) + '</h3><div class="grid2"><label>Дата подачі<input id="sb_d" value="' + d + '" placeholder="дд.мм.рррр"></label></div>' +
+    (R.needUoNo ? '<h4>№ договору від УО на кожну дитину</h4><table class="mini">' + kids.map(function(k){ return '<tr><td>' + esc(k.name) + '</td><td><input class="sb_no" data-id="' + esc(k.id) + '" value="' + esc(k.no) + '" placeholder="№ договору"></td></tr>'; }).join('') + '</table>' : '') +
+    '<div class="row end"><button class="btn" onclick="submitSave(' + gidx + ',this)">📮 Подано</button><button class="btn ghost" onclick="closeM()">Скасувати</button></div>');
+}
+async function submitSave(gidx, btn){
+  var g = ST.subGroups[gidx], nos = {}; document.querySelectorAll('#mBody .sb_no').forEach(function(i){ nos[i.dataset.id] = i.value.trim(); });
+  busy(btn, 1); try { await gPost({action:'ghzdCycleAct', ym:g.ym, pack:g.pack, to:'Подано в УО', date:$('sb_d').value.trim(), uoNos:nos, test:ST.test}); closeM(); toast('Позначено «Подано в УО»'); renderSub(); } catch(e){ toast(e.message, true); busy(btn, 0); }
+}
+async function testForm(btn){ busy(btn, 1); try { var j = await gPost({action:'ghzdCycleAct', ym:$('tsYm').value, pack:$('tsPack').value, to:'Сформовано', test:true}); toast('Тестовий цикл: ' + (j.made.join(', ') || 'уже є')); renderSub(); } catch(e){ toast(e.message, true); busy(btn, 0); } }
+async function testClean(btn){ if (!confirm('Прибрати всі тестові цикли, тестові підписи й файли «(тест)»?')) return; busy(btn, 1); try { var j = await gPost({action:'ghzdTestCleanup'}); toast('Прибрано: рядків циклу ' + j.removed.cyc + ', підписів ' + j.removed.sig + ', файлів ' + j.removed.files); ST.cyc = null; renderSub(); } catch(e){ toast(e.message, true); busy(btn, 0); } }
+// ── інструкція (генерується з налаштувань) ──
+async function renderIns(){
+  var w = $('insWrap'); w.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try { var j = await cycLoad(), R = j.rules || {}, h = '';
+    var sc = function(r){ return r.scanMode === 'dodatok' ? 'скан підписаного батьками Додатку (один на локацію)' : r.scanMode === 'kid' ? 'скан підписаного документа по кожній дитині' : 'скани не потрібні'; };
+    var dt = function(r){ return r.payMode === 'prev' ? 'за попередній місяць: формування ' + (r.formDay || '1') + '-го, подача в УО до ' + (r.submitDay || '?') + '-го' : 'за поточний місяць' + (r.parentsDay ? ' (батьки оплачують до ' + r.parentsDay + '-го)' : '') + ': формування ' + (r.formDay || '?') + '-го, подача в УО до ' + (r.submitDay || '?') + '-го'; };
+    h += '<h3>Графік і правила районів</h3><table class="mini"><tr><th>Район</th><th>Пакет / локації</th><th>Цикл</th><th>Неповний місяць</th><th>Обов\'язкові дані</th><th>Скани</th><th>Друк для батьків</th></tr>' +
+      Object.keys(R).map(function(p){ var r = R[p]; return '<tr><td><b>' + esc(r.district) + '</b></td><td>' + esc([p].concat(r.alsoLocs).join(', ')) + '</td><td>' + esc(dt(r)) + '</td><td>' + (r.partial ? 'так — за днями з табеля' : 'ні — лише повний') + '</td><td>' + esc(r.req.join(', ')) + '</td><td>' + esc(sc(r)) + '</td><td>' + esc(r.parentDocs.join(', ')) + '</td></tr>'; }).join('') + '</table>';
+    h += '<h3 style="margin-top:18px">Директор — кроки</h3><ol style="line-height:1.8;padding-left:20px">' +
+      '<li>Відмічаєте дитину в картці: «⚖️ Бере участь у ГХЗД» — вона сама йде в пакет своєї локації, юрист отримує повідомлення.</li>' +
+      '<li>У блоці ГХЗД картки заповнюєте, що підсвічено червоним: ' + esc(Array.from(new Set([].concat.apply([], Object.keys(R).map(function(p){ return R[p].req; })))).join(', ')) + '.</li>' +
+      '<li>У день формування (див. таблицю) система формує пакет і надсилає нагадування в Telegram — щодня, доки не натиснете «Готово».</li>' +
+      '<li>Вкладка «🗓 Мій пакет» → «🖨 Друк для батьків» → батьки підписують.</li>' +
+      '<li>Завантажуєте скани підписаних (📎) — вони лягають у папку місяця «Скани підписаних» на Диску.</li>' +
+      '<li>Список «Діти з неповними даними» має бути без ⛔ (табель — для неповного місяця, якщо район дозволяє).</li>' +
+      '<li>«✅ Готово» — стає активною, коли всі дані й обов\'язкові скани є. Сум і розрахунку директор не бачить.</li></ol>';
+    h += '<h3>Юрист ГХЗД — кроки</h3><ol style="line-height:1.8;padding-left:20px">' +
+      '<li>Вкладка «📮 Подача»: район × локація, статус 🔴/🟡/🟢 і термін подачі (прострочка — червоним).</li>' +
+      '<li>«📂 Відкрити пакет» — склад, скани, хто не входить і чому, усі документи місяця (PDF / docx).</li>' +
+      '<li>Щось не так — «↩️ Повернути» директору з коментарем.</li>' +
+      '<li>Коли всі локації пакета «Готово директором» — «✅ Звірено»: документи зберігаються в папку місяця, і відкривається один PDF усього пакета на друк (копія — на Диску).</li>' +
+      '<li>Після подачі — «📮 Подано в УО» з датою' + (Object.keys(R).some(function(p){ return R[p].needUoNo; }) ? '; для ' + esc(Object.keys(R).filter(function(p){ return R[p].needUoNo; }).join(', ')) + ' — № договору від УО на кожну дитину' : '') + '.</li>' +
+      '<li>Специфікацію Солом\'янського CFO готує вручну; система дає лише чернетку (вкладка «Специфікація»).</li>' +
+      '<li>Функцію можна передати іншій людині: CFO ставить позначку «юрист ГХЗД» у вкладці «🔑 Доступ» — усі дії прив\'язані до ролі, не до людини.</li></ol>';
+    h += '<div class="mut">Усі дати, правила, реквізити УО й договори — у вкладці «⚙️ Налаштування» (змінює CFO); ця інструкція оновлюється з них автоматично.</div>';
+    w.innerHTML = h;
+  } catch(e){ w.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+}
 
 async function init(){
   S.user = readSession(); if (!S.user){ goLogin(); return; }
