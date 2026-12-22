@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.765"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.767"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -1360,7 +1360,7 @@ function markKey(child,date,itemId){ return child+'||'+date+'||'+itemId; }
 // ═══ v7.765 ГХЗД ═══
 var MON = ['січень','лютий','березень','квітень','травень','червень','липень','серпень','вересень','жовтень','листопад','грудень'];
 var PACKS = ['Осокорки','Позняки','Тичини','Кар\'єрна'];
-var DIST = {'Осокорки':'Дарницький','Позняки':'Дарницький','Тичини':'Дніпровський','Кар\'єрна':'Солом\'янський'};
+var DIST = {'Осокорки':'Дарницький район','Позняки':'Дарницький район','Тичини':'Дніпровський район','Кар\'єрна':'Солом\'янський район: Кар\'єрна + Голосієво + Позняки'};
 function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function money(n){ return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 function dmy(iso){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(iso || ''); }
@@ -1488,12 +1488,12 @@ function renderPack(){
   var h = '';
   PACKS.forEach(function(p){
     var dflt = packYm(p), pk = (ST.data.packs || []).filter(function(x){ return x.pack === p; })[0];
-    h += '<div class="pcard"><div class="ph"><b>' + esc(p) + '</b> <span class="mut">' + esc(DIST[p]) + ' район · ' + (p === 'Тичини' ? 'за попередній місяць' : 'за поточний місяць') + '</span></div>' +
+    h += '<div class="pcard"><div class="ph"><b>' + esc(p) + '</b> <span class="mut">' + esc(DIST[p]) + ' · ' + esc(cycleTxt(p)) + '</span></div>' +
       '<div class="row"><label>Місяць послуги <input type="month" id="pm_' + pid(p) + '" value="' + dflt + '"></label>' +
       '<button class="btn" onclick="packCheck(' + jsq(p) + ')">Перевірити</button>' +
       (CAN.law() ? '<button class="btn" onclick="packMake(' + jsq(p) + ')">Сформувати</button>' : '') +
-      '<button class="btn ghost" onclick="packDocs(' + jsq(p) + ',&quot;docx&quot;)">⬇ docx</button><button class="btn ghost" onclick="packDocs(' + jsq(p) + ',&quot;pdf&quot;)">🖨 Друк (PDF)</button>' +
-      '<button class="btn ghost" onclick="openFolder(' + jsq(p) + ')">📁 Відкрити папку місяця</button>' +
+      '<button class="btn ghost" onclick="packDocs(' + jsq(p) + ',&quot;docx&quot;)">⬇ docx / xlsx</button><button class="btn ghost" onclick="packDocs(' + jsq(p) + ',&quot;pdf&quot;)">🖨 Друк (PDF)</button>' +
+      '<button class="btn ghost" onclick="openFolder(' + jsq(p) + ')">📁 Відкрити папку місяця</button>' + (p === 'Кар\'єрна' ? '<button class="btn ghost sm" onclick="openFolder(' + jsq(p) + ',&quot;Голосієво&quot;)">📁 Голосієво</button><button class="btn ghost sm" onclick="openFolder(' + jsq(p) + ',&quot;Позняки&quot;)">📁 Позняки (Солом\'янське УО)</button>' : '') +
       ((p === 'Осокорки' || p === 'Позняки') && (CAN.law() || CAN.dir()) ? '<button class="btn ghost" onclick="dodScan(' + jsq(p) + ')">📎 Скан підписаного Додатку</button>' : '') + '</div>' +
       '<div id="pr_' + pid(p) + '">' + (pk ? '<div class="mut">Сформовано ' + esc(pk.at) + ' (' + esc(pk.by) + '): ' + pk.n + ' дітей, ' + money(pk.total) + ' грн · ' + esc(pk.status) + '</div>' : '') + '</div></div>';
   });
@@ -1506,13 +1506,17 @@ function packSummary(r){
     ' · <b>підписано ' + r.signed + ' з ' + r.kids.length + '</b></div>';
   (r.errors.concat(chk)).forEach(function(e){ h += '<div class="err">⛔ ' + esc(e) + '</div>'; });
   r.warnings.forEach(function(w){ h += '<div class="wrn">⚠️ ' + esc(w) + '</div>'; });
-  if (r.composition && r.composition.changed && r.pack === 'Кар\'єрна') h += '<div class="wrn">⚠️ Змінилась кількість дітей — потрібна додаткова угода (у порівнянні з ' + esc(r.prev.ym) + ': +' + r.composition.added.length + ' / −' + r.composition.left.length + ')</div>';
+  if (r.composition){ var c = r.composition;
+    h += '<div class="' + (c.changed ? 'wrn' : 'mut') + '">Порівняння з ' + esc(ymLabel(c.vs)) + (c.vsStatus ? ' (' + esc(c.vsStatus) + ')' : '') + ': ' + (c.changed ? 'додались (' + c.added.length + '): ' + esc(c.addedNames.join(', ') || '—') + '; вибули (' + c.left.length + '): ' + esc(c.leftNames.join(', ') || '—') : 'склад без змін') + '</div>';
+    if (r.needAgreement) h += '<div class="wrn">📝 <b>Потрібна додаткова угода</b> — чернетку угоди й специфікації (за № ' + esc((r.settings || {}).specNo || '') + ') додано до документів; CFO перевіряє і править вручну</div>'; }
   h += '<details><summary>Список (' + r.kids.length + ') і хто не входить (' + r.excluded.length + ')</summary><table class="mini"><tr><th>#</th><th>Дитина</th><th>Тристоронній</th><th>Статус</th><th class="num">Сума</th><th>Підпис</th></tr>' +
     r.kids.map(function(k, i){ return '<tr><td>' + (i + 1) + '</td><td>' + esc(k.name) + '</td><td>' + esc(k.tri ? k.tri.no : '—') + '</td><td>' + stLabel(k.calc) + '</td><td class="num">' + money(k.calc.sum) + '</td><td>' + (k.signed ? '✅' : '—') + '</td></tr>'; }).join('') +
     r.excluded.map(function(k){ return '<tr class="mut"><td></td><td>' + esc(k.name) + '</td><td>' + esc(k.tri ? k.tri.no : '—') + '</td><td>' + stLabel(k.calc) + '</td><td class="num">—</td><td></td></tr>'; }).join('') + '</table></details>';
   return {html:h, blocked:!!(r.errors.length || chk.length)};
 }
-async function openFolder(p){ var w = window.open('', '_blank'); try { var j = await gGet('ghzdFolder', {pack:p, ym:$('pm_' + pid(p)).value}); if (w) w.location.href = j.url; else location.href = j.url; } catch(e){ if (w) w.close(); toast(e.message, true); } }
+function cycleTxt(p){ var s = ST.data && ST.data.settings && ST.data.settings[p] || {}, prev = s.payMode ? s.payMode === 'prev' : p === 'Тичини';
+  return (prev ? 'оплата за попередній місяць' : 'оплата за поточний місяць до ' + (s.parentsDay || 10) + '-го') + ' · формування ' + (s.formDay || (prev ? 1 : 11)) + '-го · подача до ' + (s.submitDay || (prev ? 8 : 20)) + '-го · ' + (/^(так|true|1)$/i.test(String(s.partial || '')) ? 'неповний місяць — за табелем' : 'лише повний місяць'); }
+async function openFolder(p, sub){ var w = window.open('', '_blank'); try { var j = await gGet('ghzdFolder', {pack:p, ym:$('pm_' + pid(p)).value, sub:sub || ''}); if (w) w.location.href = j.url; else location.href = j.url; } catch(e){ if (w) w.close(); toast(e.message, true); } }
 function dodScan(p){
   var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,image/*';
   inp.onchange = function(){ var f = inp.files[0]; if (!f) return; if (f.size > 15e6){ toast('Файл > 15 МБ', true); return; }
@@ -1529,7 +1533,7 @@ async function packMake(p){
     box.insertAdjacentHTML('afterbegin', '<div class="okb" id="pmk_' + pid(p) + '">✅ Сформовано: ' + r.kids.length + ' дітей, ' + money(r.total) + ' грн. Зберігаю документи на Диск…</div>');
     var docs = await buildDocs(r), links = [];
     for (var i = 0; i < docs.length; i++){ var sv = await gPost({action:'ghzdSaveDoc', ym:r.ym, pack:p, doc:docs[i].doc, b64:await blob64(docs[i].blob)});
-      links.push('<a href="' + esc(sv.docx) + '" target="_blank">' + esc(docs[i].name) + ' (docx)</a> · <a href="' + esc(sv.pdf) + '" target="_blank">PDF</a>' + (sv.archived ? ' <span class="mut">попередня версія — в «Архів версій»</span>' : '')); }
+      links.push('<a href="' + esc(sv.file || sv.docx) + '" target="_blank">' + esc(docs[i].name) + (docs[i].xlsx ? ' (xlsx)' : ' (docx)') + '</a> · <a href="' + esc(sv.pdf) + '" target="_blank">PDF</a>' + (sv.archived ? ' <span class="mut">попередня версія — в «Архів версій»</span>' : '')); }
     $('pmk_' + pid(p)).innerHTML = '✅ Сформовано: ' + r.kids.length + ' дітей, ' + money(r.total) + ' грн. На Диску:<br>' + links.join('<br>');
     toast('Пакет сформовано і збережено на Диск');
   } catch(e){ box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
@@ -1537,7 +1541,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.764'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.767'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
@@ -1570,6 +1574,24 @@ async function docx(name, mutate){
   x = mutate(x); if (/\{\{[A-Z_]+\}\}/.test(x.replace(/<[^>]+>/g, ''))) throw new Error('у документі лишились незаповнені поля');
   z.file('word/document.xml', x); return z.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
 }
+// v7.767: xlsx із шаблону (рядок з {{R_…}} розмножується; нижні рядки й об'єднання зсуваються)
+function xSerial(iso){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); if (!m){ var d = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(iso || '')); if (!d) return null; m = [0, d[3], d[2], d[1]]; } return (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 864e5; }
+function xFill(s, map){ return s.replace(/\{\{([A-Z_]+)\}\}/g, function(t, k){ return map.hasOwnProperty(k) ? xesc(map[k] == null ? '' : map[k]) : t; }); }
+async function xlsx(name, base, items, rowMap){
+  var z = await JSZip.loadAsync(await tpl(name)), x = await z.file('xl/worksheets/sheet1.xml').async('string');
+  var rows = x.match(/<row [^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) || [], tr = rows.filter(function(r){ return r.indexOf('{{R_') >= 0; })[0];
+  if (!tr) throw new Error('шаблон ' + name + ': немає рядка даних');
+  var rn = +(/ r="(\d+)"/.exec(tr)[1]), n = Math.max(items.length, 1), sh = n - 1;
+  var mv = function(seg, from){ return seg.replace(/( r="[A-Z]*)(\d+)"/g, function(m0, a, d){ return +d > from ? a + (+d + sh) + '"' : m0; }); };
+  var gen = items.map(function(it, i){ var map = rowMap(it, i); return xFill(tr.replace(/( r="[A-Z]*)(\d+)"/g, function(m0, a){ return a + (rn + i) + '"'; }), map); }).join('');
+  var a = x.indexOf(tr), head = x.slice(0, a), tail = x.slice(a + tr.length);
+  var sd = tail.indexOf('</sheetData>'); tail = mv(tail.slice(0, sd), rn) + tail.slice(sd).replace(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"\/>/g, function(m0, c1, r1, c2, r2){ return '<mergeCell ref="' + c1 + (+r1 > rn ? +r1 + sh : r1) + ':' + c2 + (+r2 > rn ? +r2 + sh : r2) + '"/>'; });
+  x = xFill(head + gen + tail, base);
+  x = x.replace(/<c ([^>]*?)><v>([^<]*)<\/v><\/c>/g, function(m0, at, v){ if (v === '') return '<c ' + at + '/>'; if (/^-?\d+(\.\d+)?$/.test(v)) return m0; return '<c ' + at.replace(/\s*t="\w+"/, '') + ' t="inlineStr"><is><t xml:space="preserve">' + v + '</t></is></c>'; });
+  if (/\{\{[A-Z_]+\}\}/.test(x)) throw new Error('у ' + name + ' лишились незаповнені поля');
+  z.file('xl/worksheets/sheet1.xml', x);
+  return z.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
 function bodySplit(x){ var a = x.indexOf('<w:body>') + 8, b = x.lastIndexOf('<w:sectPr'); return {head:x.slice(0, a), body:x.slice(a, b), tail:x.slice(b)}; }
 var PB = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 function perKid(x, kids, mapFn, innerItems, innerMap){
@@ -1600,9 +1622,10 @@ function form(n, a, b, c){ var x = n % 100, y = n % 10; return x >= 11 && x <= 1
 function numWords(n){ n = Math.floor(Math.abs(+n || 0)); if (!n) return 'нуль'; var o = [], ml = Math.floor(n / 1e6), th = Math.floor(n % 1e6 / 1000), r = n % 1000;
   if (ml){ o = o.concat(tri3(ml, false)); o.push(form(ml, 'мільйон', 'мільйони', 'мільйонів')); } if (th){ o = o.concat(tri3(th, true)); o.push(form(th, 'тисяча', 'тисячі', 'тисяч')); } if (r) o = o.concat(tri3(r, true)); return o.join(' '); }
 
-async function buildDocs(r){
-  var S = r.settings || {}, y = r.y, m = r.m, out = [], MMY = ('0' + m).slice(-2) + '.' + y, D = function(doc, blob){ return {doc:doc, name:doc + ' ' + MMY, blob:blob}; }, base = {YEAR:y, MON:r.month, MON_LOC:r.monthLoc, MON_UP:r.month.toUpperCase(), MON_NUM:m, RATE_FMT:money(r.rate), RATE_WORDS:r.rateWords,
-    TOTAL_FMT:money(r.total), TOTAL_WORDS:r.totalWords, COUNT:r.kids.length, DOGOVORIV:dogovoriv(r.kids.length), CONTRACT_NO:S.contractNo || '', CONTRACT_DATE:S.contractDate || ''};
+async function buildDocs(r, opt){
+  opt = opt || {};
+  var S = r.settings || {}, y = r.y, m = r.m, out = [], MMY = ('0' + m).slice(-2) + '.' + y, D = function(doc, blob, x){ return {doc:doc, name:doc + ' ' + MMY, blob:blob, xlsx:!!x}; }, base = {YEAR:y, MON:r.month, MON_LOC:r.monthLoc, MON_UP:r.month.toUpperCase(), MON_NUM:m, RATE_FMT:money(r.rate), RATE_WORDS:r.rateWords,
+    TOTAL:r.total, TOTAL_FMT:money(r.total), TOTAL_WORDS:r.totalWords, COUNT:r.kids.length, DOGOVORIV:dogovoriv(r.kids.length), CONTRACT_NO:S.contractNo || '', CONTRACT_DATE:S.contractDate || ''};
   if (r.pack === 'Тичини'){
     out.push(D('Тичини — Акти', await docx('tychyny_act.docx', function(x){ return perKid(x, r.kids, function(k){ return Object.assign({}, base, {TRI_NO:k.tri.no, TRI_DATE:dmy(k.tri.date),
       REP_NAME:k.rep.name, REP_ADDR:k.rep.addr, REP_PASSPORT:k.rep.passport, REP_RNOKPP:k.rep.rnokpp}); }); })));
@@ -1611,16 +1634,37 @@ async function buildDocs(r){
     out.push(D('Кар\'єрна — Акт, лист, довідка', await docx('karierna_act.docx', function(x){
       var rows = r.kids.map(function(k, i){ return {R_N:i + 1, R_NAME:k.name, R_TRI:triTxt(k), R_SUM:money(k.calc.sum), R_PAYER:k.rep.name}; });
       return fill(expand(x, rows, function(it){ return it; }), base); })));
-    out.push(D('Кар\'єрна — Реєстри', await docx('karierna_reestr.docx', function(x){
-      return perKid(x, r.kids, function(k){ return Object.assign({}, base, {GEN:k.gen || k.name, TRI_NO:k.tri ? k.tri.no : '', TRI_DATE_TXT:k.tri ? dateTxt(k.tri.date) : '', PARENT_NO:k.parentNo, PARENT_DATE:dmy(k.parentDate),
-        CERT:(k.series + ' № ' + k.certNo).trim()}); },
-        function(k){ return k.pays.length ? k.pays : [{date:'', ref:'', sum:0}]; },
-        function(k, p, j){ return {R_N:(j + 1) + '.', R_MON:r.month.charAt(0).toUpperCase() + r.month.slice(1) + ' ' + y + ' року', R_DATE:p.date ? p.date + ' р.' : '', R_REF:p.ref, CERT:(k.series + ' № ' + k.certNo).trim()}; }); })));
+    // реєстри — як у грудні: окремо за локацією картки (Кар'єрна / Голосієво / Позняки в акті Солом'янського)
+    var groups = [['Кар\'єрна — Реєстри', function(k){ return k.cardLoc !== 'Голосієво' && k.cardLoc !== 'Позняки'; }], ['Голосієво — Реєстри', function(k){ return k.cardLoc === 'Голосієво'; }], ['Позняки (Солом\'янське УО) — Реєстри', function(k){ return k.cardLoc === 'Позняки'; }]];
+    for (var g = 0; g < groups.length; g++){ var gk = r.kids.filter(groups[g][1]); if (!gk.length) continue;
+      out.push(D(groups[g][0], await docx('karierna_reestr.docx', function(x){
+        return perKid(x, gk, function(k){ return Object.assign({}, base, {GEN:k.gen || k.name, TRI_NO:k.tri ? k.tri.no : '', TRI_DATE_TXT:k.tri ? dateTxt(k.tri.date) : '', PARENT_NO:k.parentNo, PARENT_DATE:dmy(k.parentDate),
+          CERT:(k.series + ' № ' + k.certNo).trim()}); },
+          function(k){ return k.pays.length ? k.pays : [{date:'', ref:'', sum:0}]; },
+          function(k, p, j){ return {R_N:(j + 1) + '.', R_MON:r.month.charAt(0).toUpperCase() + r.month.slice(1) + ' ' + y + ' року', R_DATE:p.date ? p.date + ' р.' : '', R_REF:p.ref, CERT:(k.series + ' № ' + k.certNo).trim()}; }); }))); }
+    if (r.needAgreement || opt.draft){ var sp = opt.spec || await gGet('ghzdSpec', {ym:r.ym}); if (sp.draft && sp.draft.rows.length) out = out.concat(await draftDocs(sp.draft, S)); }
   } else {
-    out.push(D(r.pack + ' — Акт і Додаток', await darnDocs(r, base)));
+    var tplA = r.pack === 'Осокорки' ? 'osokorky_act.docx' : 'pozniaky_act.docx', tplD = r.pack === 'Осокорки' ? 'osokorky_dod.xlsx' : 'pozniaky_dod.xlsx';
+    var rowsA = []; if (r.nFull) rowsA.push({R_N:'1.', R_NAME:'Надання освітніх послуг закладом дошкільної освіти', R_CNT:r.nFull, R_RATE:money(r.rate) + ',00', R_SUM:money(r.nFull * r.rate) + ',00'});
+    if (r.nPart) rowsA.push({R_N:(rowsA.length + 1) + '.', R_NAME:'Надання освітніх послуг закладом дошкільної освіти (неповний місяць)', R_CNT:r.nPart, R_RATE:'—', R_SUM:money(r.partSum) + ',00'});
+    out.push(D(r.pack + ' — Акт', await docx(tplA, function(x){ return fill(expand(x, rowsA, function(it){ return it; }), base); })));
+    var num = function(v){ return String(v == null ? '' : v).trim(); };
+    out.push(D(r.pack + ' — Додаток', await xlsx(tplD, base, r.kids, function(k, i){ var u = k.uo || {};
+      return {R_N:i + 1, R_NAME:k.name, R_DOB:xSerial(k.dob) == null ? (k.dob || '') : xSerial(k.dob), R_SERIES:k.series, R_CERTNO:num(k.certNo),
+        R_APPLIED:xSerial(u.applied) == null ? (u.applied || 'немає даних') : xSerial(u.applied), R_STATUS:u.status || (u.missing ? 'немає в таблиці УО' : 'немає даних'),
+        R_CHECKED:xSerial(u.checked) == null ? (u.checked || '') : xSerial(u.checked), R_REP:[k.rep.name, k.rep.passport].filter(Boolean).join(' '), R_SUM:k.calc.sum}; }), true));
   }
   return out;
 }
+// Чернетка додаткової угоди + специфікації (Солом'янський, за зразком № 15) — CFO перевіряє і править вручну
+async function draftDocs(d, S){
+  var base = {SPEC_NO:d.no, CONTRACT_NO:d.contractNo || S.contractNo || '', CONTRACT_DATE:d.contractDate || S.contractDate || '', CONTRACT_DATE_TXT:dateTxt(isoOf(d.contractDate || S.contractDate)).replace(/ року$/, ''),
+    YEAR:d.y, RATE:(d.rows[0] || {}).rate || '', TOTAL:d.total, TOTAL_FMT:money(d.total), TOTAL_WORDS:d.totalWords};
+  var a = await docx('karierna_dodugoda.docx', function(x){ return fill(x, base); });
+  var b = await xlsx('karierna_spec.xlsx', base, d.rows, function(x, i){ return {R_N:i + 1, R_NAME:x.name, R_RATE:x.rate, R_MONTHS:x.months, R_SUM:x.sum}; });
+  return [{doc:'Кар\'єрна — Додаткова угода (чернетка)', name:'Кар\'єрна — Додаткова угода (чернетка)', blob:a}, {doc:'Кар\'єрна — Специфікація (чернетка)', name:'Кар\'єрна — Специфікація (чернетка)', blob:b, xlsx:true}];
+}
+function isoOf(v){ var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '')); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(v || ''); }
 // Дарницький — без шаблону: додаток (альбомна) + акт (книжкова), з опису
 function P(t, o){ o = o || {}; return '<w:p><w:pPr>' + (o.c ? '<w:jc w:val="center"/>' : o.r ? '<w:jc w:val="right"/>' : '') + '<w:spacing w:after="' + (o.a || 0) + '"/></w:pPr>' + String(t).split('\n').map(function(l, i){ var rp = '<w:rPr>' + (o.b ? '<w:b/>' : '') + (o.sz ? '<w:sz w:val="' + o.sz + '"/><w:szCs w:val="' + o.sz + '"/>' : '') + '</w:rPr>';
     return (i ? '<w:r><w:br/></w:r>' : '') + l.split('\t').map(function(seg, j){ return (j ? '<w:r>' + rp + '<w:tab/></w:r>' : '') + '<w:r>' + rp + '<w:t xml:space="preserve">' + xesc(seg) + '</w:t></w:r>'; }).join(''); }).join('') + '</w:p>'; }
@@ -1666,8 +1710,8 @@ async function packDocs(p, kind){
     var docs = await buildDocs(r);
     for (var i = 0; i < docs.length; i++){
       var d = docs[i];
-      if (kind === 'docx'){ dl(d.blob, d.name + '.docx'); continue; }
-      var b64 = await blob64(d.blob), j = await gPost({action:'ghzdPdf', name:d.name, b64:b64});
+      if (kind === 'docx'){ dl(d.blob, d.name + (d.xlsx ? '.xlsx' : '.docx')); continue; }
+      var b64 = await blob64(d.blob), j = await gPost({action:'ghzdPdf', name:d.name, b64:b64, xlsx:!!d.xlsx, landscape:!/Специфікація/.test(d.name)});
       var pdf = new Blob([Uint8Array.from(atob(j.b64), function(c){ return c.charCodeAt(0); })], {type:'application/pdf'});
       if (p === 'Тичини' && /Акти/.test(d.name)) toast('Акти Тичин друкуйте у 3 примірниках');
       window.open(URL.createObjectURL(pdf), '_blank');
@@ -1722,23 +1766,32 @@ async function loadSpec(){
         '<div><h4>Додались (' + j.added.length + ')</h4><table class="mini">' + j.added.map(function(x){ return '<tr><td>' + esc(x.name) + '</td><td class="mut">' + esc(x.cardLoc) + '</td><td>' + esc(x.tri ? x.tri.no : '') + '</td></tr>'; }).join('') + '</table></div>' +
         '<div><h4>Без змін (' + j.same.length + ')</h4><table class="mini">' + j.same.map(function(x){ return '<tr><td>' + esc(x.name) + '</td></tr>'; }).join('') + '</table></div></div>';
     }
+    if (j.draft && j.draft.rows.length){ var d = j.draft;
+      h += '<div class="pcard"><div class="ph"><b>Чернетка додаткової угоди № ' + d.no + ' і специфікації</b> ' + (d.needed ? '<span class="warn">потрібна — склад змінився</span>' : '<span class="mut">склад без змін — угода не потрібна</span>') + '</div>' +
+        d.notes.map(function(n){ return '<div class="wrn">' + esc(n) + '</div>'; }).join('') +
+        '<div class="sum">Разом: <b>' + money(d.total) + '</b> грн (' + esc(d.totalWords) + ') · рядків ' + d.rows.length + '</div>' +
+        (CAN.law() ? '<div class="row"><button class="btn ghost" onclick="draftDl()">⬇ Чернетка: угода (docx) + специфікація (xlsx)</button></div>' : '') +
+        '<details><summary>Рядки специфікації</summary><table class="mini"><tr><th>#</th><th>Дитина</th><th class="num">Сума/міс</th><th class="num">Місяців</th><th class="num">Сума</th><th></th></tr>' +
+        d.rows.map(function(x, i){ return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.name) + '</td><td class="num">' + money(x.rate) + '</td><td class="num">' + x.months + '</td><td class="num">' + money(x.sum) + '</td><td class="mut">' + esc(x.mark) + '</td></tr>'; }).join('') + '</table></details></div>';
+      ST.spec = j; }
     $('specWrap').innerHTML = h;
   } catch(e){ $('specWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
+async function draftDl(){ try { var ds = await draftDocs(ST.spec.draft, (ST.data.settings || {})['Кар\'єрна'] || {}); ds.forEach(function(d){ dl(d.blob, d.name + (d.xlsx ? '.xlsx' : '.docx')); }); } catch(e){ toast(e.message, true); } }
 function specUpload(){
   var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.docx,.xlsx,.xls';
   inp.onchange = async function(){ var f = inp.files[0]; if (!f) return; try {
-    var buf = await f.arrayBuffer(), names = [];
+    var buf = await f.arrayBuffer(), names = [], items = [];
     if (/\.docx$/i.test(f.name)){ var z = await JSZip.loadAsync(buf), x = await z.file('word/document.xml').async('string');
       (x.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || []).forEach(function(tr){ var cs = (tr.match(/<w:tc>[\s\S]*?<\/w:tc>/g) || []).map(function(c){ return xun((c.match(/<w:t[^>]*>[^<]*<\/w:t>/g) || []).map(function(t){ return t.replace(/<[^>]+>/g, ''); }).join('')).trim(); });
         if (cs.length >= 2 && /^\d+\.?$/.test(cs[0]) && /[А-ЯІЇЄҐ][а-яіїєґ’']+\s+[А-ЯІЇЄҐ]/.test(cs[1])) names.push(cs[1]); });
     } else { var wb = XLSX.read(buf, {type:'array'}); wb.SheetNames.forEach(function(sn){ XLSX.utils.sheet_to_json(wb.Sheets[sn], {header:1}).forEach(function(r){
         var c = (r || []).map(function(v){ return String(v == null ? '' : v).trim(); }); var i = c.findIndex(function(v){ return /^[А-ЯІЇЄҐ][а-яіїєґ’']+\s+[А-ЯІЇЄҐ][а-яіїєґ’']+/.test(v); });
-        if (i >= 0 && /^\d+\.?$/.test(c[i - 1] || c[0])) names.push(c[i]); }); }); }
+        if (i >= 0 && /^\d+\.?$/.test(c[i - 1] || c[0])){ names.push(c[i]); items.push({name:c[i], rate:+String(c[i + 1] || '').replace(/\s/g, '') || 0, months:+c[i + 2] || 0}); } }); }); }
     names = names.filter(function(n, i){ return names.indexOf(n) === i; });
     if (!names.length) throw new Error('У файлі не знайдено таблицю «№ | ПІБ»');
     if (!confirm('Знайдено ' + names.length + ' дітей. Зберегти як попередню специфікацію?')) return;
-    await gPost({action:'ghzdSpecSave', names:names, file:f.name}); loadSpec();
+    await gPost(items.length ? {action:'ghzdSpecSave', items:items, file:f.name} : {action:'ghzdSpecSave', names:names, file:f.name}); loadSpec();
   } catch(e){ toast(e.message, true); } };
   inp.click();
 }
@@ -1769,8 +1822,13 @@ function renderSettings(){
       return '<tr><td class="mut" style="width:180px">' + esc(k) + '</td><td>' + (ed ? '<input data-sec="' + esc(sec) + '" data-key="' + esc(k) + '" value="' + esc(S[sec][k]) + '" style="width:100%">' : esc(S[sec][k])) + '</td></tr>'; }).join('') + '</table></div>';
   });
   if (ed) h += '<div class="row end"><button class="btn" onclick="saveSettings(this)">Зберегти зміни</button></div>';
-  $('setWrap').innerHTML = h;
+  var G = S['Загальні'] || {}, rb = '';
+  Object.keys(G).filter(function(k){ return /^RATE_\d{4}$/.test(k) && +k.slice(5) >= 2027; }).forEach(function(k){ var ok = String(G[k + '_OK'] || '').trim();
+    rb += '<div class="' + (ok ? 'okb' : 'wrn') + '">Норматив ' + k.slice(5) + ': <b>' + esc(G[k]) + ' грн</b> — ' + (ok ? 'підтверджено: ' + esc(ok) : '<b>потребує підтвердження CFO</b>' + (ed ? ' <button class="btn sm" onclick="confirmRate(' + jsq(k) + ', this)">Підтвердити</button>' : '')) + '</div>'; });
+  $('setWrap').innerHTML = rb + h;
 }
+async function confirmRate(k, btn){ if (!confirm('Підтвердити норматив ' + k.slice(5) + ' = ' + ST.data.settings['Загальні'][k] + ' грн?')) return;
+  busy(btn, 1); try { await gPost({action:'ghzdSettingsSave', changes:[{sec:'Загальні', key:k + '_OK', value:'так · ' + new Date().toLocaleDateString('uk-UA') + ' · ' + ((S.user && S.user.name) || 'CFO')}]}); toast('Норматив підтверджено'); load(); } catch(e){ toast(e.message, true); } busy(btn, 0); }
 async function saveSettings(btn){
   var S = ST.data.settings, ch = [];
   document.querySelectorAll('#setWrap input[data-key]').forEach(function(i){ if (String(S[i.dataset.sec][i.dataset.key]) !== i.value) ch.push({sec:i.dataset.sec, key:i.dataset.key, value:i.value}); });

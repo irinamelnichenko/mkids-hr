@@ -113,7 +113,7 @@
 // v7.758: JS-помилки браузера → аркуш CRM «Помилки» (бекенд logClientError, без входу). Раз на текст за сесію сторінки, ≤ 10 на завантаження.
 (function(){
   var U = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec?action=logClientError';
-  var sent = {}, left = 10, VER = '7.765';
+  var sent = {}, left = 10, VER = '7.767';
   function user(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return (s && s.user) || {}; } catch(e){ return {}; } }
   function send(msg, src, line, col, stack){
     try {
