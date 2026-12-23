@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.785
+// m.kids CRM — Google Apps Script v7.787
+// v7.787: whoAmI — нова система перевіряє токен старої (паралельний етап переїзду).
 // v7.785: фронт у фірмовому стилі m.kids (brand.css, лише вигляд); бекенд — cfoNotifyPhotos (альбом скрінів особисто CFO).
 // v7.784: одноразовий звіт фактичної квоти тригерів за день CFO (quotaReportSchedule → _quotaOncePiggy на invoiceQueueTick).
 // v7.783: повернуто безпечне з відкоченої серії v7.758–v7.780: квота тригерів (нічні гарантії й звірка експортів — лише змінені локації,
@@ -11714,6 +11715,14 @@ function _gcBumpFor(action){
 // Для читання власник = CFO (усі перевірки прав бачать role 'cfo'), справжня роль — у полі founder.
 // Будь-який запис відхиляється ще до маршрутизації: POST дозволено лише для get*/authenticate і
 // прев'ю з явним dryRun:true; службові запуски через GET (run/sync/import/merge/purge/refresh) — теж ні.
+// v7.787: перевірка токена для нової системи (mkids-system.vercel.app) на паралельному етапі — секрет не покидає Apps Script.
+// Повертає лише власника токена: id, справжню роль, локацію, ім'я. Без токена / з недійсним — ok:false.
+function whoAmI(p){
+  var pl = _verifyToken(String((p && p.token) || ''));
+  if (!pl || !pl.id) return {ok:false, code:'AUTH', error:'Недійсний токен'};
+  var u = null; try { u = _getActor(pl.id); } catch(_e){}
+  return {ok:true, actor:{id:Number(pl.id), role:String((u && u.role) || pl.role || ''), loc:String((u && u.loc) || pl.loc || ''), name:String((u && u.name) || '')}};
+}
 function _founderAsCfo(u){
   if (u && String(u.role || '').toLowerCase().trim() === 'founder'){ u.founder = true; u.role = 'cfo'; }
   return u;
@@ -11802,7 +11811,7 @@ function getLoginUsers(){
 function _authGate(action, token, method){
   _CURRENT_AUTH = null; _AUTH_STALE = ''; _ENTRY_AUTHOR_CACHE = null; _ERR_CTX = null;   // v7.372: автор — на кожен запит заново
   _CEO_READ = _ceoReadAction(action, method);   // v7.782: CEO читає як CFO
-  if (action === 'ping' || action === 'authenticate' || action === 'getLoginUsers') return null;   // завжди без токена (v7.491 + список для входу)
+  if (action === 'ping' || action === 'authenticate' || action === 'getLoginUsers' || action === 'whoAmI') return null;   // v7.787 whoAmI сам перевіряє токен   // завжди без токена (v7.491 + список для входу)
   // v7.491: службовий токен терміналу (властивість CLI_TOKEN, ≥ 32 символи) — права CFO (id 1). Без властивості не діє.
   var _cli = _cliToken();
   if (_cli && token && String(token) === _cli){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }
@@ -11944,7 +11953,8 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.785', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});   // v7.787 нова система (mkids-system) перевіряє токен старої
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.787', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
