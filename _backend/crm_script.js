@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.789
+// m.kids CRM — Google Apps Script v7.790
+// v7.790: засновник (founder) = CFO повністю (бачить і редагує все, вкл. залишки банку; журнал «… (FOUNDER)»); syncExport ніколи не віддає «Користувачі» і «Лист1».
 // v7.789: issueTestTokens — токени CFO / CEO / директора Позняків для автоперевірки нової системи (лише токен синхронізації).
 // v7.788: syncExport — сирий експорт CRM/CONFIG/HR для синхронізації нової системи (лише CLI_TOKEN, лише читання).
 // v7.787: whoAmI — нова система перевіряє токен старої (паралельний етап переїзду).
@@ -11729,6 +11730,8 @@ function _syncTokenOk(t){
   return d.map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join('') === SYNC_TOKEN_SHA256;
 }
 var SYNC_SKIP_RE = /^(BKP_|MRGBKP|HR_MRGBKP|Copy of |Копія )|_MRGBKP|_BKP_/;
+// v7.790: аркуші з логінами/паролями і перший аркуш CONFIG — синхронізація не віддає НІКОЛИ (ні list, ні hashes, ні rows)
+var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 function syncExport(p){
@@ -11737,7 +11740,7 @@ function syncExport(p){
   if (mode === 'list'){
     var out = {};
     Object.keys(SYNC_FILES).forEach(function(f){
-      out[f] = SpreadsheetApp.openById(SYNC_FILES[f]).getSheets().map(function(sh){ return {name:sh.getName(), rows:sh.getLastRow(), cols:sh.getLastColumn()}; });
+      out[f] = SpreadsheetApp.openById(SYNC_FILES[f]).getSheets().filter(function(sh){ return !SYNC_DENY_RE.test(sh.getName()); }).map(function(sh){ return {name:sh.getName(), rows:sh.getLastRow(), cols:sh.getLastColumn()}; });
     });
     return {ok:true, files:out, ms:Date.now() - t0};
   }
@@ -11745,7 +11748,7 @@ function syncExport(p){
   if (mode === 'hashesAll'){   // усі аркуші файлу одним викликом (крім резервних копій)
     var nn = Math.max(200, Math.min(5000, Number(p.chunk) || 2000)), res = {};
     SpreadsheetApp.openById(fid).getSheets().forEach(function(s2){
-      var name = s2.getName(); if (SYNC_SKIP_RE.test(name)) return;
+      var name = s2.getName(); if (SYNC_SKIP_RE.test(name) || SYNC_DENY_RE.test(name)) return;
       var r = s2.getLastRow(), c = s2.getLastColumn(), ch2 = [];
       if (r && c){ var v2 = s2.getRange(1, 1, r, c).getValues();
         for (var k = 0; k < r; k += nn) ch2.push({from:k + 1, to:Math.min(r, k + nn), h:_md5hex(JSON.stringify(v2.slice(k, k + nn)))}); }
@@ -11753,6 +11756,7 @@ function syncExport(p){
     });
     return {ok:true, chunk:nn, sheets:res, ms:Date.now() - t0};
   }
+  if (SYNC_DENY_RE.test(String(p.sheet || ''))) return {ok:false, code:'PERM_DENIED', error:'Аркуш не синхронізується'};
   var sh = SpreadsheetApp.openById(fid).getSheetByName(String(p.sheet || '')); if (!sh) return {ok:false, error:'Немає аркуша'};
   var lr = sh.getLastRow(), lc = sh.getLastColumn();
   if (!lr || !lc) return {ok:true, rows:lr, cols:lc, chunks:[], data:[]};
@@ -11776,16 +11780,17 @@ function syncExport(p){
 // ЛИШЕ з токеном синхронізації; звичайні 7-денні токени тих самих користувачів (_issueToken). Іншим ролям / id — ні.
 function issueTestTokens(p){
   if (!_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
-  var data = _getUsersSheet().getDataRange().getValues(), cfo = null, ceo = null, dir = null;
+  var data = _getUsersSheet().getDataRange().getValues(), cfo = null, ceo = null, dir = null, fnd = null;
   for (var i = 1; i < data.length; i++){
     var u = _parseUserRow(data[i]); if (!u.active || _roleRetired(u.role)) continue;
     var r = _roleKey(u.role);
     if (!cfo && Number(u.id) === 1 && r === 'cfo') cfo = u;
     if (!ceo && r === 'ceo') ceo = u;
     if (!dir && r === 'director' && String(u.loc || '').trim() === 'Позняки') dir = u;
+    if (!fnd && (r === 'founder' || u.owner)) fnd = u;
   }
   var out = {ok:true}, f = function(u){ return u ? {id:Number(u.id), role:_roleKey(u.role), loc:String(u.loc || ''), token:_issueToken(u)} : null; };
-  out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir);
+  out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir); out.founder = fnd ? {id:Number(fnd.id), role:'founder', loc:String(fnd.loc || ''), token:_issueToken(fnd)} : null;
   return out;
 }
 function whoAmI(p){
@@ -11795,10 +11800,12 @@ function whoAmI(p){
   try { var d = _getUsersSheet().getDataRange().getValues();
     for (var i = 1; i < d.length; i++) if (Number(d[i][0]) === Number(pl.id)){ u = _parseUserRow(d[i]); break; } } catch(_e){}
   if (u && (!u.active || _roleRetired(u.role))) return {ok:false, code:'AUTH', error:'Користувач неактивний'};
-  return {ok:true, actor:{id:Number(pl.id), role:_roleKey((u && u.role) || pl.role || ''), loc:String((u && u.loc) || pl.loc || ''), name:String((u && u.name) || '')}};
+  return {ok:true, actor:{id:Number(pl.id), role:(u && u.owner) ? 'founder' : _roleKey((u && u.role) || pl.role || ''), loc:String((u && u.loc) || pl.loc || ''), name:String((u && u.name) || '')}};
 }
+// v7.790 (рішення CFO 23.12): засновник має ТІ САМІ права, що CFO (id 1) — бачить і редагує все, включно із залишками банку.
+// Ознака owner:true лишається лише для журналів (автор «… (FOUNDER)») і доступів, прив'язаних до id 1. founder-обмеження v7.404 більше не діють.
 function _founderAsCfo(u){
-  if (u && String(u.role || '').toLowerCase().trim() === 'founder'){ u.founder = true; u.role = 'cfo'; }
+  if (u && String(u.role || '').toLowerCase().trim() === 'founder'){ u.owner = true; u.founder = false; u.role = 'cfo'; }
   return u;
 }
 var FOUNDER_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'};
@@ -12030,7 +12037,7 @@ function doGet(e) {
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.789', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.790', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24651,7 +24658,7 @@ var RC_PAGE_URL = 'https://irinamelnichenko.github.io/mkids-hr/reconcile.html#au
 // v7.655 (CFO 07.12.2026): автовнесення ВИМКНЕНО за замовчуванням — працює лише при RC_AUTO_APPLY=on (було: усе, крім «off»)
 function _rcAutoOn(){ try { return PropertiesService.getScriptProperties().getProperty('RC_AUTO_APPLY') === 'on'; } catch(_e){ return false; } }
 // v7.661: перемикач автовнесення — лише CFO з id 1 (у Script Properties понад 50 властивостей — вручну не додати)
-function _rcAutoAdmin(id){ var me = String((_CURRENT_AUTH && _CURRENT_AUTH.id) || id || ''); return me === '1' && _bankCfo(me); }
+function _rcAutoAdmin(id){ var me = String((_CURRENT_AUTH && _CURRENT_AUTH.id) || id || ''); if (!me || !_bankCfo(me)) return false; if (me === '1') return true; try { return !!_getActor(me).owner; } catch(_e){ return false; } }   // v7.790: + засновник
 // GET getRcAutoStatus&actorId= — поточний стан RC_AUTO_APPLY
 function getRcAutoStatus(p){
   if (!_rcAutoAdmin((p || {}).actorId) && !_founderView(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
@@ -26012,7 +26019,7 @@ function _entryAuthor(fallback){
     try {
       if (_CURRENT_AUTH && _CURRENT_AUTH.id){
         var u = _getActor(Number(_CURRENT_AUTH.id));
-        if (u && u.name) _ENTRY_AUTHOR_CACHE = u.name + (u.role ? ' (' + String(u.role).toUpperCase() + ')' : '');
+        if (u && u.name) _ENTRY_AUTHOR_CACHE = u.name + (u.owner ? ' (FOUNDER)' : (u.role ? ' (' + String(u.role).toUpperCase() + ')' : ''));   // v7.790
       }
     } catch(e){}
   }
@@ -34856,7 +34863,7 @@ var FIN_MON_RU = ['янв','фев','мар','апр','ма','июн','июл','
 function _finAuthOk(){
   var a = _CURRENT_AUTH;
   if (!a) return false;                                    // лише дійсний токен (без «пропуску» ЕТАПУ 1)
-  if (a.founder) return true;                              // власник
+  if (a.founder || a.owner) return true;                  // власник
   if (a.ceo) return true;                                  // v7.782: CEO — перегляд (без залишків банку)
   if (Number(a.id) === 1) return true;                     // CFO
   var extra = String(PropertiesService.getScriptProperties().getProperty('FIN_DASH_IDS') || '');   // за потреби — ще id через кому
@@ -35101,7 +35108,7 @@ function getFinDash(params){
   var snap = raw ? JSON.parse(raw) : _finSnapRead();
   if (!raw){ try { var s = JSON.stringify(snap); if (s.length < 95000) c.put('fin_snap', s, 3600); } catch(_p){} }
   var me = _CURRENT_AUTH || {};
-  return {ok:true, years:snap.years || {}, builtAt:snap.builtAt || '', who:me.founder ? 'founder' : (me.ceo ? 'ceo' : 'cfo')};   // v7.782: CEO — без блоку залишків
+  return {ok:true, years:snap.years || {}, builtAt:snap.builtAt || '', who:(me.founder || me.owner) ? 'founder' : (me.ceo ? 'ceo' : 'cfo')};   // v7.782: CEO — без блоку залишків
 }
 // GET finDashAudit — що не зчиталось (по роках і локаціях)
 function finDashAudit(params){

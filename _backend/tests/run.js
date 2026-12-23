@@ -3998,10 +3998,22 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {bal: [F.view({}), C.view({}), D.view({}), N.view({actorId: 69}), N.view({actorId: 7})], refresh: [F.ok({}), C.ok({})], auto: [F.auto({}), C.auto({actorId: 1}), D.auto({actorId: 7})],
      post: ['reconcilePreview', 'salaryReconcilePreview', 'getX', 'reconcileApply', 'salaryReconcileApply', 'bankBalancesRefresh', 'opexAutoSet'].map((a) => F.post({action: a})),
      gate: /function getBankBalances\(p\)\{\s*if \(_isCeoReq\(p\)\) return CEO_BAL_DENY;[^\n]*\n\s*if \(!_bankBalView\(p\)\)/.test(src) && /function bankBalancesRefresh\(body\)\{\s*if \(_isCeoReq\(body\)\) return CEO_BAL_DENY;[^\n]*\n\s*if \(!_bankBalOk\(body\)\)/.test(src) && /function getOpexAutoStatus\(p\)\{\s*if \(!_rcAutoAdmin\(\(p \|\| \{\}\)\.actorId\) && !_founderView\(p\)\)/.test(src) && /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin\(body\.actorId\)\)/.test(src),
-     fd: /j\.who === 'cfo' \|\| j\.who === 'founder'/.test(fd) && /j\.who !== 'cfo'\)\{ \['reb', 'balRef'\]/.test(fd),
-     rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
+     fd: /j\.who === 'cfo' \|\| j\.who === 'founder'/.test(fd) && /j\.who !== 'cfo' && j\.who !== 'founder'\)\{ \['reb', 'balRef'\]/.test(fd),   // v7.790: засновник = CFO, кнопки є
+     rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*\|\| !!\(S\.user && S\.user\.founder\)/.test(rc),
      pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
     {bal: [true, true, false, true, false], refresh: [false, true], auto: [true, true, false], post: [true, true, true, false, false, false, false], gate: true, fd: true, rc: true, pages: true});
+}
+
+// v7.790: засновник = CFO повністю; синхронізація не віддає «Користувачі» / «Лист1»
+{
+  const FA = new Function(fn('_founderAsCfo') + '\nreturn _founderAsCfo;')();
+  const u = FA({id: 69, role: 'founder', name: 'Ф'}), c = FA({id: 1, role: 'cfo'});
+  const DENY = new Function(varLine('SYNC_DENY_RE') + '\nreturn SYNC_DENY_RE;')();
+  check('засновник v7.790: права CFO', 'роль cfo, без ознаки «лише перегляд», ознака owner для журналу; CFO без змін; експорт не віддає Користувачі/Лист1 у list, hashesAll і rows',
+    {u: [u.role, u.founder, u.owner], c: [c.role, !!c.owner], deny: ['Користувачі', 'Лист1', ' Лист1 ', 'Клієнти', 'Лист2'].map((x) => DENY.test(x)),
+     src: /getSheets\(\)\.filter\(function\(sh\)\{ return !SYNC_DENY_RE\.test/.test(src) && /SYNC_SKIP_RE\.test\(name\) \|\| SYNC_DENY_RE\.test\(name\)/.test(src) && /if \(SYNC_DENY_RE\.test\(String\(p\.sheet/.test(src),
+     author: /u\.owner \? ' \(FOUNDER\)'/.test(src)},
+    {u: ['cfo', false, true], c: ['cfo', false], deny: [true, true, true, false, false], src: true, author: true});
 }
 
 // v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі

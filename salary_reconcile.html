@@ -613,7 +613,7 @@ td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   }
   // ── v7.404: режим перегляду для власника ──
   function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
-  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && ((s.user.readOnly && !s.user.founder) || String(s.user.role || '').toLowerCase() === 'legal'));   /* v7.790: засновник = CFO, не лише перегляд */ } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
   var _roToastTs = 0;
   function _roToast(){
     if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();

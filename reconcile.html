@@ -752,7 +752,7 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
   }
   // ── v7.404: режим перегляду для власника ──
   function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
-  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && ((s.user.readOnly && !s.user.founder) || String(s.user.role || '').toLowerCase() === 'legal'));   /* v7.790: засновник = CFO, не лише перегляд */ } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
   var _roToastTs = 0;
   function _roToast(){
     if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
@@ -2942,7 +2942,7 @@ function rcExpBuildItems(){
 // ═══ v7.661: перемикач «🤖 Автовнесення: увімкнено / вимкнено» — лише CFO з id 1 (сервер перевіряє теж); пише RC_AUTO_APPLY = on / off
 var RCS = {on:null, busy:false, err:''};
 function _rcAutoSwitchShow(){ return _rcAutoSwitchEdit() || !!(S.user && S.user.founder); }   /* v7.752: засновник бачить стан, без кнопки */
-function _rcAutoSwitchEdit(){ return String((S.user && S.user.id) || '') === '1' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo' && !(S.user && S.user.founder); }
+function _rcAutoSwitchEdit(){ return (String((S.user && S.user.id) || '') === '1' && String((S.user && S.user.role) || '').toLowerCase() === 'cfo') || !!(S.user && S.user.founder); }   /* v7.790: + засновник */
 function _rcAutoSwitchHtml(){
   if (!_rcAutoSwitchShow()) return '';
   var on = RCS.on === true, txt = RCS.on == null ? (RCS.err ? '⚠️ стан невідомий' : '…') : (on ? 'увімкнено' : 'вимкнено');

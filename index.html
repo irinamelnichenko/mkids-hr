@@ -1453,7 +1453,7 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
   }
   // ── v7.404: режим перегляду для власника ──
   function _roLegal(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && String(s.user.role || '').toLowerCase() === 'legal'); } catch(_e){ return false; } }   // v7.731
-  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && (s.user.readOnly || String(s.user.role || '').toLowerCase() === 'legal')); } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
+  function _roUser(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return !!(s && s.user && ((s.user.readOnly && !s.user.founder) || String(s.user.role || '').toLowerCase() === 'legal'));   /* v7.790: засновник = CFO, не лише перегляд */ } catch(_e){ return false; } }   // v7.731: Legal — лише перегляд
   var _roToastTs = 0;
   function _roToast(){
     if (Date.now() - _roToastTs < 4000) return; _roToastTs = Date.now();
@@ -1726,7 +1726,7 @@ async function _fetchUsersOnce(){
 // Джерело: getUsers (curl, 2026-06-02). Пароль усе одно перевіряє бекенд.
 var MGMT_FALLBACK = [
   {login:'melnichenko.iryna', role:'cfo',          name:'Мельніченко Ірина', active:true},
-  {login:'kornienko.fedir',   role:'founder',      name:'Корнієнко Федір',   active:true},   // v7.404 власник, лише перегляд
+  {login:'kornienko.fedir',   role:'founder',      name:'Корнієнко Федір',   active:true},   // v7.404 власник, права CFO (v7.790)
   {login:'myronyuk.kateryna', role:'ceo',          name:'Миронюк Катерина',  active:true},
   {login:'chaus.yana',        role:'cco',          name:'Чаус Яна',          active:true},
   {login:'polyakova.natalya', role:'rnd_director', name:'Полякова Наталья',  active:true},
@@ -1820,7 +1820,8 @@ async function doLoginMain(){
     S.user.role = String(S.user.role || '').toLowerCase().trim();
     _normUserLocs(S.user);   // v7.511: кілька локацій через кому → locs, основна — перша
     // v7.404: власник (founder) — бачить усе як CFO, але лише перегляд (бекенд відхиляє будь-який запис)
-    if (S.user.role === 'founder'){ S.user.founder = true; S.user.readOnly = true; S.user.role = 'cfo'; }
+    if (S.user.role === 'founder'){ S.user.founder = true; S.user.role = 'cfo'; }   // v7.790: засновник = CFO повністю (редагує все)
+    if (S.user.founder && S.user.readOnly) delete S.user.readOnly;
     // v7.782: CEO — бачить усе як CFO, крім залишків банку; записи — як були (locswitch.js + бекенд відхиляють дії лише для CFO)
     if (S.user.role === 'ceo'){ S.user.ceo = true; S.user.role = 'cfo'; }
     // Мережеві ролі мають loc='Менеджмент' у листі — для фільтрації даних
