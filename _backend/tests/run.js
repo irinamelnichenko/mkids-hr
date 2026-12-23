@@ -4132,6 +4132,18 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {same: true, keep: ['a', 'e'], re: true, fast: true, xm: true, piggy: true});
 }
 
+// v7.777: кеш похідних журналу звірок — після JSON (кеш) і відновлення те саме, що прямий підрахунок
+{
+  const Ut = {formatDate: (d) => 'F' + d.getTime()};
+  const Z = new Function('Utilities', 'trim', [varLine('RC_SPLIT_COL'), fn('_rcSplitBase'), fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcLogBuild'), fn('_rcLogHydrate')].join('\n') + '\nreturn {ab:_rcAppliedByRef, build:_rcLogBuild, hyd:_rcLogHydrate};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const row = (at, ref, child, key, split) => { const r = [at, 'CFO', 'Бігова', 'UA 11', '22.12.2026', ref, 'П', child, 5, 12, 'BA', 100, 0, 100, key]; while (r.length < 40) r.push(''); if (split) r[Number((src.match(/RC_SPLIT_COL = (\d+)/) || [0, 17])[1]) - 1] = split; return r; };
+  const lv = [['h'], row(new Date(1000), 'R1', 'Аня', 'REF|R1'), row('12.12.2026 10:00', 'R2', 'Боря', 'REF|R2', '1/2'), row(new Date(2000), 'R3', 'Віка', 'UNDO|R3')];
+  const direct = JSON.stringify(Z.ab(lv)), cached = Z.hyd(JSON.parse(JSON.stringify(Z.build(lv))));
+  check('прев\'ю звірки v7.777: кеш журналу = прямий підрахунок', 'референси, дні рахунку і «на кого внесено» (з датою) однакові після кешу; дата лінива',
+    {by: JSON.stringify(cached.by) === direct, refs: Object.keys(cached.refs).sort(), proc: cached.proc['Бігова|UA11']},
+    {by: true, refs: Object.keys(Z.build(lv).refs).sort(), proc: ['22.12.2026']});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

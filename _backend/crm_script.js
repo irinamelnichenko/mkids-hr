@@ -11672,6 +11672,7 @@ var GC_BUMP_RULES = [
   // v7.761: вузькі групи — скидаються лише записами в ті аркуші, з яких читають
   ['opexsal', /opex|salary|sal[A-Z_]|cash|expense|budget|journal|categor|aggregat/i],
   ['catpend', /categor|expense|opex|rcPend|reconcile|bank|pend|cat[A-Z_]|apply|split|skip/i],
+  ['rclog',   /reconcile|rcPend|rcAuto|undo|apply/i],   // v7.777 похідні журналу звірок (прев'ю); дописування рядків змінює ключ і без цього
   ['debts',   /payment|invoice|reconcile|discount|vacation|aggregat|client|cover|prepay|promo|fee|termin|transfer|budget|apply|online|xprot|dop/i]
 ];
 // v7.761: читання через POST (get*, прев'ю, dryRun, лог помилок браузера) — нічого не скидає
@@ -11891,7 +11892,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.777', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.778', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24687,7 +24688,7 @@ function _rcAutoPiggy(){
             if (pk.items.length && (Date.now() - _EXEC_T0) > RC_AUTO_APPLY_MAX_MS){   // v7.655: на внесення не лишилось часу — наступний тік (без зарахування спроби)
               done = false; st.tries[ib]--; st.wait -= pk.wait; st.none -= pk.none; break; }
             if (pk.items.length){
-              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items}); _xmDrop('paydata|'); _xmDrop('rclog');   // v7.697: після запису — свіжі Payment і журнал
+              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items}); _xmDrop('paydata|'); _xmDrop('rclog'); _cacheBump('rclog');   // v7.697; v7.777 rclogd: після запису — свіжі Payment і журнал
               if (!ap.ok){ st.failed.push(ib.slice(-4) + ': ' + ap.error); st.wait += pk.items.length; continue; }
               (ap.details || []).forEach(function(d, i){ var it = pk.items[i] || {};
                 if (d.status === 'written') st.applied.push({loc:pv.loc, child:d.childName, amount:it.amount, ref:it.ref});
@@ -33019,9 +33020,38 @@ function _scanRecordForChildren(rec, idx){
 
 // v7.566: на кого вже внесено платіж — рядки «Звірки_Платежів» (0 Коли, 1 Ким, 2 Локація, 5 Референс, 7 Дитина, 8 Рядок,
 //   9 Місяць, 10 Колонка, 11 Сума, 14 Ключ дедупу) за референсом. Чиста функція (тест): lv — значення аркуша з шапкою.
+// v7.777: похідні «Звірки_Платежів» для прев'ю — {refs: ключі дедупу (+ база розбиття), proc: {лок|IBAN: [дати]}, by: _rcAppliedByRef}
+//   Чиста частина (тест) — _rcLogBuild; кеш — gzip у CacheService 30 хв, ключ = рядків у журналі + версія 'rclog' (внесення/скасування).
+function _rcLogBuild(lv){
+  var refs = {}, proc = {}, by = {};
+  for (var lr = 1; lr < (lv || []).length; lr++){
+    var row = lv[lr], _k = trim(row[14]); if (_k) refs[_k] = true;
+    if (_k.indexOf('REF|') === 0 && trim(row[RC_SPLIT_COL - 1])) refs['REF|' + _rcSplitBase(_k.slice(4), row[RC_SPLIT_COL - 1])] = true;
+    var pk = trim(row[2]) + '|' + String(row[3] || '').replace(/\s+/g, '').toUpperCase(), dd = trim(row[4]);
+    if (dd){ var pl = proc[pk] || (proc[pk] = []); if (pl.indexOf(dd) < 0) pl.push(dd); }
+  }
+  var ab = _rcAppliedByRef(lv);
+  Object.keys(ab).forEach(function(k){ by[k] = ab[k].map(function(e){ var o = {}; ['child','row','month','col','amount','loc','by','split'].forEach(function(f){ if (e[f] !== undefined) o[f] = e[f]; });
+    o._at = e._atRaw instanceof Date ? e._atRaw.getTime() : (e._atRaw == null ? '' : String(e._atRaw)); return o; }); });
+  return {refs:refs, proc:proc, by:by};
+}
+function _rcLogHydrate(d){
+  Object.keys(d.by || {}).forEach(function(k){ d.by[k] = d.by[k].map(function(o){ var raw = o._at; delete o._at; return _rcLazyAt(o, typeof raw === 'number' ? new Date(raw) : raw); }); });
+  return d;
+}
+function _rcLogDerived(){
+  return _xm('rclogd', function(){
+    var sh = _getReconcileLogSheet(), lr = sh.getLastRow(), ck = 'rclogd_' + _cacheVer('rclog') + '_' + lr;
+    var hit = _cacheGzGetBig(ck); if (hit && hit.refs) return _rcLogHydrate(hit);
+    var d = _rcLogBuild(sh.getDataRange().getValues());
+    _cacheGzPutBig(ck, d, 1800);
+    return _rcLogHydrate(JSON.parse(JSON.stringify(d)));
+  });
+}
 // v7.776: поле at (дд.мм.рррр гг:хх, Київ) обчислюється при першому зверненні; у JSON — те саме значення
 function _rcLazyAt(o, raw){
   var v = null, done = false;
+  Object.defineProperty(o, '_atRaw', {enumerable:false, configurable:true, value:raw});
   Object.defineProperty(o, 'at', {enumerable:true, configurable:true,
     get:function(){ if (!done){ done = true; v = (raw instanceof Date) ? Utilities.formatDate(raw, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(raw || ''); } return v; },
     set:function(x){ done = true; v = x; }});
@@ -33273,17 +33303,11 @@ function _reconcilePreviewY(body, year){
     var processed = {}, appliedRefs = {};   // v7.376: референси, уже внесені (ключ дедупу «REF|…», як у reconcileApply)
     var ibanN = iban.replace(/\s+/g, '').toUpperCase();
     _qm('family');
-    var logSh0 = _getReconcileLogSheet();
-    var lv0 = _xm('rclog', function(){ return logSh0.getDataRange().getValues(); });   // v7.697
+    var _LD = _rcLogDerived();   // v7.777: похідні журналу — кеш між запусками (ключ: рядків у журналі + версія rclog)
     _qm('rcLog');
-    var _appliedBy = _rcAppliedByRef(lv0);   // v7.566
-    for (var lr = 1; lr < lv0.length; lr++){
-      var _k = trim(lv0[lr][14]); if (_k) appliedRefs[_k] = true;
-      if (_k.indexOf('REF|') === 0 && trim(lv0[lr][RC_SPLIT_COL - 1])) appliedRefs['REF|' + _rcSplitBase(_k.slice(4), lv0[lr][RC_SPLIT_COL - 1])] = true;   // v7.637
-      if (trim(lv0[lr][2]) === loc && String(lv0[lr][3] || '').replace(/\s+/g, '').toUpperCase() === ibanN){
-        var dd = trim(lv0[lr][4]); if (dd) processed[dd] = true;
-      }
-    }
+    var _appliedBy = _LD.by;   // v7.566
+    appliedRefs = _LD.refs;
+    (_LD.proc[loc + '|' + ibanN] || []).forEach(function(dd){ processed[dd] = true; });
 
     _qm('logScan');
     var rows = payments.map(function(rec, i){
