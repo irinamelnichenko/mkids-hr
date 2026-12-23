@@ -4051,6 +4051,22 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {on: true, dec: true, nofx: true, dirty: true});
 }
 
+// v7.795: місяць коментаря банку
+{
+  const B = new Function('Utilities', fn('_bankCmtYm') + '\nreturn _bankCmtYm;')({formatDate: (d) => d.toISOString().slice(0, 7)});
+  check('коментарі банку v7.795', 'місяць — текст або дата', [B('2026-12'), B(new Date('2026-12-01T10:00:00Z')), B(''), B('2026-1')], ['2026-12', '2026-12', '', '2026-01']);
+}
+
+// v7.795: відкликання токенів і props
+{
+  const R = new Function([varLine('SYNC_PROPS_RE'), fn('_tokRevokedBy')].join('\n') + '\nreturn {re:SYNC_PROPS_RE, by:_tokRevokedBy};')();
+  check('токени v7.795', 'відкликано за хешем або тестовий до межі; props — лише борг/вступний',
+    {w1:R.by({list:[], minIat:0, ids:{'69':[0, 8e8]}}, '', {id:69, exp:6e8 + 7 * 24 * 3600 * 1000}), w2:R.by({list:[], minIat:0, ids:{'69':[0, 8e8]}}, '', {id:69, t:1, iat:9e8, exp:6e8 + 7 * 24 * 3600 * 1000}), w3:R.by({list:[], minIat:0, ids:{'69':[0, 8e8]}}, '', {id:1, exp:6e8 + 7 * 24 * 3600 * 1000}),
+     a:R.by({list:['h1'], minIat:0}, 'h1', {}), b:R.by({list:['h1'], minIat:0}, 'h2', {}), c:R.by({list:[], minIat:100}, '', {t:1, iat:50}), d:R.by({list:[], minIat:100}, '', {iat:50}), e:R.by({list:[], minIat:100}, '', {t:1, iat:150}),
+     p:[R.re.test('BANK_DEBT_HOLD_Позняки'), R.re.test('BANK_ENTRY_ADJ_Кар\'єрна'), R.re.test('AUTH_TOKEN_SECRET'), R.re.test('PB_TOKENS'), R.re.test('HR_BOT_TOKEN'), R.re.test('RC_AUTO_STATE'), R.re.test('FIN_SNAP_FILE')]},
+    {w1:true, w2:false, w3:false, a:true, b:false, c:true, d:false, e:false, p:[true, true, false, false, false, true, true]});
+}
+
 // v7.794: квота ≤50 хв
 {
   const tz = (d, f) => { const k = new Date(d.getTime() + 2 * 3600000); return f === 'u' ? String(k.getUTCDay() || 7) : String(k.getUTCHours()); };

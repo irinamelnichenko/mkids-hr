@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.794
+// m.kids CRM — Google Apps Script v7.795
+// v7.795: «Банк_Коментарі» — місяць як текст і як дата (20 грудневих коментарів не показувались), новий запис текстом; syncExport mode=props — лише BANK_DEBT_HOLD_*/BANK_ENTRY_ADJ_* (потік 2); відкликання токенів (TOKEN_REVOKED — хеші, TEST_TOKEN_MIN_IAT — тестові t:1); revokeTokens.
 // v7.794: квота ≤50 хв/добу — гарантії лише вночі й лише змінені локації; «Залишилось рознести» і звірка експортів — раз на годину й лише з новою випискою; dashSnapshotTick — пн–пт 08–20 раз на 2 год; пауза dash.
 // v7.793: примітки харчування в Payment 2027+ (дні × ціна, дати, хто відмічав, запис експорту); експорт харчування в _27 ставить примітки.
 // v7.792: примітки Payment 2027 з журналів системи (розірвання, зміна суми, знижки, новий договір, перенос 2027, експорт допів); notes27Backfill; примітки людини не чіпаємо.
@@ -2869,9 +2870,10 @@ function _authHmac(msg){ return _b64uBytes(Utilities.computeHmacSha256Signature(
 // v7.489: UTF-8 явно. Без кодування Apps Script перетворював кирилицю на «?» (loc «Бігова» → «??????») і в base64, і в підписі.
 function _b64uUtf8(str){ return Utilities.base64EncodeWebSafe(str, Utilities.Charset.UTF_8).replace(/=+$/, ''); }
 function _authHmacUtf8(msg){ return _b64uBytes(Utilities.computeHmacSha256Signature(msg, _authSecret(), Utilities.Charset.UTF_8)); }
-function _issueToken(u){
+function _issueToken(u, test){
   var payload = { id: Number(u.id) || 0, role: String(u.role || '').toLowerCase().trim(),
                   loc: String(u.loc || ''), exp: Date.now() + 7 * 24 * 3600 * 1000 };   // v7.151: 7 діб (було 12 год)
+  if (test){ payload.t = 1; payload.iat = Date.now(); }   // v7.795: тестовий токен (issueTestTokens) — відкликається разом із попередніми тестовими
   var pj = JSON.stringify(payload);
   return _b64uUtf8(pj) + '.' + _authHmacUtf8(pj);   // v7.489 UTF-8
 }
@@ -2888,8 +2890,37 @@ function _verifyToken(token){
     }
     var payload = JSON.parse(pj);
     if (!payload || !payload.exp || Date.now() > Number(payload.exp)) return null;  // прострочено
+    if (_tokRevoked(token, payload)) return null;   // v7.795: відкликано
     return payload;
   } catch(_e){ return null; }
+}
+// v7.795: відкликання токенів без скидання сесій людей. TOKEN_REVOKED — JSON-список sha256(токен) (hex, до 200);
+//   TEST_TOKEN_MIN_IAT — тестові токени (t:1), випущені раніше, недійсні.
+var _TOK_REV = null;
+function _tokRevState(){
+  if (_TOK_REV) return _TOK_REV;
+  var P = PropertiesService.getScriptProperties(), l = []; try { l = JSON.parse(P.getProperty('TOKEN_REVOKED') || '[]') || []; } catch(_e){}
+  var w = {}; try { w = JSON.parse(P.getProperty('TOKEN_REVOKE_IDS') || '{}') || {}; } catch(_w){}
+  _TOK_REV = {list:l, minIat:Number(P.getProperty('TEST_TOKEN_MIN_IAT')) || 0, ids:w}; return _TOK_REV;
+}
+function _sha256hex(s){ return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+// TOKEN_REVOKE_IDS {id: [від, до]} — токени людини без позначки t, випущені у вікні (час випуску = exp − 7 діб), недійсні: людина входить заново
+function _tokRevokedBy(st, hash, payload){
+  payload = payload || {};
+  if (payload.t && Number(payload.iat || 0) < st.minIat) return true;
+  var w = (st.ids || {})[String(payload.id)]; if (!payload.t && w){ var iss = Number(payload.exp || 0) - 7 * 24 * 3600 * 1000; if (iss >= Number(w[0]) && iss <= Number(w[1])) return true; }
+  return st.list.length > 0 && st.list.indexOf(hash) >= 0;
+}
+function _tokRevoked(token, payload){ var st = _tokRevState(); if (!st.list.length && !(payload && payload.t && st.minIat) && !(st.ids && payload && st.ids[String(payload.id)])) return false; return _tokRevokedBy(st, st.list.length ? _sha256hex(token) : '', payload); }
+// POST revokeTokens {token:<sync>, tokens:[…]} — відкликати конкретні токени (зберігаються лише хеші); testBefore:true — усі тестові до цієї миті
+function revokeTokens(p){
+  if (!_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
+  var P = PropertiesService.getScriptProperties(), l = []; try { l = JSON.parse(P.getProperty('TOKEN_REVOKED') || '[]') || []; } catch(_e){}
+  var add = 0; (p.tokens || []).forEach(function(t){ t = String(t || '').trim(); if (!t) return; var h = _sha256hex(t); if (l.indexOf(h) < 0){ l.push(h); add++; } });
+  l = l.slice(-200); P.setProperty('TOKEN_REVOKED', JSON.stringify(l));
+  if (p.testBefore) P.setProperty('TEST_TOKEN_MIN_IAT', String(Date.now()));
+  if (p.ids && p.from){ var w = {}; try { w = JSON.parse(P.getProperty('TOKEN_REVOKE_IDS') || '{}') || {}; } catch(_w){} String(p.ids).split(',').forEach(function(id){ id = id.trim(); if (/^\d+$/.test(id)) w[id] = [Number(p.from), Date.now()]; }); P.setProperty('TOKEN_REVOKE_IDS', JSON.stringify(w)); }
+  _TOK_REV = null; return {ok:true, added:add, total:l.length, testBefore:!!p.testBefore};
 }
 // Ефективний id актора: коли ЕТАП 2 увімкнено і є валідний токен — беремо id З ТОКЕНА
 // (ігноруємо клієнтський actorId, щоб його не підмінили). Інакше — як передали (ЕТАП 1: без змін).
@@ -5660,7 +5691,7 @@ function _bankComments(loc, ym){
   var out = {};
   try { var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(BANK_CMT_SHEET); if (!sh || sh.getLastRow() < 2) return out;
     sh.getRange(2, 1, sh.getLastRow() - 1, BANK_CMT_HEADER.length).getValues().forEach(function(r){
-      if (String(r[1]).trim() !== loc || (ym && String(r[5]).trim() !== ym)) return;
+      if (String(r[1]).trim() !== loc || (ym && _bankCmtYm(r[5]) !== ym)) return;
       out[_dopAnKid(r[2])] = String(r[3] || '') + (r[4] ? ' — ' + String(r[4]) : '') + ' (' + Utilities.formatDate(new Date(r[0]), 'Europe/Kiev', 'dd.MM') + ')';
     }); } catch(_e){}
   return out;
@@ -5671,6 +5702,8 @@ function _bankCfgRow(loc){
   return null;
 }
 function _bankYM(now){ return Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM'); }
+// v7.795: місяць коментаря — і текст «2026-12», і дата, на яку Google перетворив текст (1-ше число місяця)
+function _bankCmtYm(v){ if (v instanceof Date) return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, 'Europe/Kiev', 'yyyy-MM'); var m = /^(\d{4})-(\d{1,2})/.exec(String(v == null ? '' : v).trim()); return m ? m[1] + '-' + ('0' + m[2]).slice(-2) : ''; }
 
 // ── дані однієї локації ──
 function _bankOpexCats(loc, m, y){
@@ -6244,7 +6277,7 @@ function _bankOnGroupMessage(loc, msg, chatId){
   var who = [msg.from && msg.from.first_name, msg.from && msg.from.last_name].filter(Boolean).join(' ') || (msg.from && msg.from.username) || '';
   _bankSheet(BANK_FB_SHEET, BANK_FB_HEADER).appendRow([new Date(), loc, tg ? tg.child : '', who, String(msg.text), '🔴 Боржники', '']);   // v7.680
   if (!tg){ _invSend(chatId, 'Не зрозумів, про кого. Почніть із прізвища дитини, напр. «Абраменко: обіцяли до 15-го».', _bankReplyExtra(msg)); return {ok:true, ambiguous:true}; }
-  _bankSheet(BANK_CMT_SHEET, BANK_CMT_HEADER).appendRow([new Date(), loc, tg.child, tg.text, who, _bankYM(new Date())]);
+  _bankSheet(BANK_CMT_SHEET, BANK_CMT_HEADER).appendRow([new Date(), loc, tg.child, tg.text, who, "'" + _bankYM(new Date())]);   // v7.795: місяць — текстом (Google робив з «2026-12» дату)
   _invSend(chatId, '💬 Збережено для ' + _htmlEsc(tg.child) + '.', _bankReplyExtra(msg));
   return {ok:true, comment:tg.child};
 }
@@ -6837,7 +6870,7 @@ function bankDebtComments(p){
   var ym = _bankYM(new Date()), last = {};
   try { var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName(BANK_CMT_SHEET);
     if (sh && sh.getLastRow() >= 2) sh.getRange(2, 1, sh.getLastRow() - 1, BANK_CMT_HEADER.length).getValues().forEach(function(r){
-      if (String(r[5]).trim() !== ym) return;
+      if (_bankCmtYm(r[5]) !== ym) return;
       last[String(r[1]).trim() + '|' + _dopAnKid(r[2])] = {loc:String(r[1]).trim(), child:String(r[2]).trim(),
         text:String(r[3] || '') + (r[4] ? ' — ' + String(r[4]) : '') + ' (' + Utilities.formatDate(new Date(r[0]), 'Europe/Kiev', 'dd.MM') + ')'};
     }); } catch(_e){}
@@ -11738,6 +11771,10 @@ var SYNC_SKIP_RE = /^(BKP_|MRGBKP|HR_MRGBKP|Copy of |Копія )|_MRGBKP|_BKP_/
 var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
+// v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
+var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)[^\s]{1,80}|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE)$/;
+var SYNC_SA_EMAIL = 'mkids-system@mkids-system.iam.gserviceaccount.com';
+var SYNC_PROPS_DENY_RE = /TOKEN|SECRET|KEY|PASS|HASH|PB_/i;
 function syncExport(p){
   if (!(_CURRENT_AUTH && _CURRENT_AUTH.cli) && !_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
   var mode = String(p.mode || 'list'), t0 = Date.now();
@@ -11747,6 +11784,17 @@ function syncExport(p){
       out[f] = SpreadsheetApp.openById(SYNC_FILES[f]).getSheets().filter(function(sh){ return !SYNC_DENY_RE.test(sh.getName()); }).map(function(sh){ return {name:sh.getName(), rows:sh.getLastRow(), cols:sh.getLastColumn()}; });
     });
     return {ok:true, files:out, ms:Date.now() - t0};
+  }
+  if (mode === 'shareSa'){   // v7.795: сервісному акаунту нової системи — перегляд JSON-файлів черги звірок і знімка фін. дашборда (лише ці два)
+    var P0 = PropertiesService.getScriptProperties(), got = {};
+    ['FIN_SNAP_FILE', 'RC_PEND_FILE'].forEach(function(k){ var id = P0.getProperty(k); if (!id){ got[k] = 'немає'; return; }
+      try { DriveApp.getFileById(id).addViewer(SYNC_SA_EMAIL); got[k] = 'ok'; } catch(e){ got[k] = String(e && e.message || e).slice(0, 120); } });
+    return {ok:true, shared:got};
+  }
+  if (mode === 'props'){   // v7.795: лише відкладений борг і поправки вступного (потік 2) — інших властивостей (там секрети) не віддаємо ніколи
+    var all = PropertiesService.getScriptProperties().getProperties(), pr = {};
+    Object.keys(all).forEach(function(k){ if (SYNC_PROPS_RE.test(k) && !(SYNC_PROPS_DENY_RE.test(k) && !/^(BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)/.test(k))) pr[k] = all[k]; });
+    return {ok:true, props:pr, ms:Date.now() - t0};
   }
   var fid = SYNC_FILES[String(p.file || '')]; if (!fid) return {ok:false, error:'file: crm | config | hr'};
   if (mode === 'hashesAll'){   // усі аркуші файлу одним викликом (крім резервних копій)
@@ -11793,8 +11841,8 @@ function issueTestTokens(p){
     if (!dir && r === 'director' && String(u.loc || '').trim() === 'Позняки') dir = u;
     if (!fnd && (r === 'founder' || u.owner)) fnd = u;
   }
-  var out = {ok:true}, f = function(u){ return u ? {id:Number(u.id), role:_roleKey(u.role), loc:String(u.loc || ''), token:_issueToken(u)} : null; };
-  out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir); out.founder = fnd ? {id:Number(fnd.id), role:'founder', loc:String(fnd.loc || ''), token:_issueToken(fnd)} : null;
+  var out = {ok:true}, f = function(u){ return u ? {id:Number(u.id), role:_roleKey(u.role), loc:String(u.loc || ''), token:_issueToken(u, true)} : null; };
+  out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir); out.founder = fnd ? {id:Number(fnd.id), role:'founder', loc:String(fnd.loc || ''), token:_issueToken(fnd, true)} : null;
   return out;
 }
 function whoAmI(p){
@@ -12041,7 +12089,7 @@ function doGet(e) {
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.794', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.795', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12525,6 +12573,7 @@ function doPost(e) {
     else if (body.action === 'tgInvoiceSetup')            result = tgInvoiceSetup(body || {});      // v7.312 бот рахунків: chat_id+секрет+лист
     else if (body.action === 'tgInvoiceCbTest')           result = tgInvoiceCbTest(body || {});           // v7.696 перевірка натискань
     else if (body.action === 'tgInvoiceAllowCallbacks')   result = tgInvoiceAllowCallbacks(body || {});   // v7.695 кнопки бота рахунків
+    else if (body.action === 'revokeTokens')              result = revokeTokens(body || {});   // v7.795 відкликання токенів (лише токен синхронізації; токени — у тілі POST, не в адресі)
     else if (body.action === 'hrBotSetup')                result = _bankCfo(body.actorId) ? hrBotSetup() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.746 бот «Кадри»: вебхук через релей /hr
     else if (body.action === 'hrBotStatus')               result = _bankCfo(body.actorId) ? hrBotStatus() : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
     else if (body.action === 'hrBotBench')                result = _bankCfo(body.actorId) ? hrBotBench(body || {}) : {ok:false, code:'PERM_DENIED', error:'Лише CFO'};   // v7.748 заміри
