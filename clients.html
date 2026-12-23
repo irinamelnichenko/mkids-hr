@@ -1016,6 +1016,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
       <!-- Tab 8: Документи -->
       <div class="tab-pane" id="tp8" data-permission="card-child-banner">
         <!-- v7.389: посилання на документи (Google Drive) -->
+        <div id="gzCardBox"></div>   <!-- v7.771: блок ГХЗД (ті самі дані, що на вкладці ГХЗД) -->
         <div class="section-hd">📎 ДОКУМЕНТИ (посилання на Google Drive)</div>
         <div id="cDocsBox"></div>
         <div style="margin:4px 0 14px"><button type="button" class="btn btn-secondary btn-sm" onclick="addChildDoc()">＋ Документ</button>
@@ -3378,6 +3379,57 @@ function calcStats(locsArr, groupFilter){
 }
 
 function toggleOnlyDebtors(){ S.onlyDebtors=!S.onlyDebtors; renderClients(); }
+// ═══ v7.771 ГХЗД у картці дитини: позначка, пакет, поля (одне джерело з вкладкою ГХЗД), червоним — чого бракує ═══
+async function _gzGet(action, q){ var u=action+'&actorId='+encodeURIComponent((S.user||{}).id||''); Object.keys(q||{}).forEach(function(k){ u+='&'+k+'='+encodeURIComponent(q[k]); }); return apiGet(u); }
+async function _gzPost(body){ body.actorId=(S.user||{}).id||''; var r=await apiPost(body); if(!r||!r.ok||r._assumed) throw new Error((r&&(r._assumed?'сервер не підтвердив':r.error))||'немає зв\'язку'); return r; }
+async function toggleOnlyGhzd(){
+  S.onlyGhzd=!S.onlyGhzd;
+  if(S.onlyGhzd && !S.ghzdIds){ try{ var j=await _gzGet('ghzdIds'); S.ghzdIds={}; (j.ids||[]).forEach(function(id){ S.ghzdIds[id]=1; }); }catch(e){ S.onlyGhzd=false; showFloatMsg('⚠️ ГХЗД: '+e.message,'err'); } }
+  renderClients();
+}
+var GZ_F=[['series','Свідоцтво: серія','cert','І-БК'],['certNo','Свідоцтво: №','cert',''],['gen','ПІБ дитини в родовому відмінку','gen','Іваненка Петра'],['repName','Представник: ПІБ','rep',''],
+  ['repPassport','Представник: паспорт (серія, №, ким і коли виданий)','repPassport',''],['repRnokpp','Представник: РНОКПП','repRnokpp','10 цифр'],['repAddr','Представник: адреса','repAddr',''],['parentDate','Дата договору з батьками','parentDate','']];
+async function renderGhzdCard(){
+  var box=document.getElementById('gzCardBox'); if(!box) return; var id=S.editId;
+  if(!id||S.isNew){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="section-hd">⚖️ ГХЗД</div><div style="color:var(--gray);font-size:13px;margin-bottom:12px">Завантаження…</div>';
+  var j; try{ j=await _gzGet('ghzdKidCard',{cardId:id}); }catch(e){ box.innerHTML=/доступу/i.test(e.message)?'':'<div class="section-hd">⚖️ ГХЗД</div><div style="color:var(--gray);font-size:13px;margin-bottom:12px">'+esc(e.message)+'</div>'; return; }
+  if(S.editId!==id) return;
+  S._gz=j; var miss={}, lab={cert:'свідоцтво про народження',gen:'ПІБ дитини в родовому відмінку',rep:'ПІБ представника',repPassport:'паспорт представника',repRnokpp:'РНОКПП представника',repAddr:'адреса представника',parentDate:'дата договору з батьками'};
+  (j.req||[]).forEach(function(c){ if(j.missing.indexOf(lab[c])>=0) miss[c]=1; });
+  var dis=function(on){ return on?'':' disabled'; };
+  var h='<div class="section-hd">⚖️ ГХЗД</div><div style="border:1.5px solid '+(j.ghzd?'#f5c26b':'var(--gray2)')+';border-radius:10px;padding:12px;margin-bottom:14px">'
+    +'<label style="display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer"><input type="checkbox" id="gzOn" style="width:auto"'+(j.ghzd?' checked':'')+dis(j.ghzd?j.can.unset:j.can.set)+' onchange="ghzdCardToggle(this)"> ⚖️ Бере участь у ГХЗД</label>'
+    +(j.ghzd&&!j.can.unset?'<div style="font-size:11px;color:var(--gray);margin:2px 0 0 26px">зняти позначку можуть лише юрист і CFO</div>':'');
+  if(j.ghzd){
+    h+='<div style="margin:10px 0;font-size:13px">Пакет: '+(j.can.pack?'<select id="gzPack" style="padding:6px;border-radius:8px">'+'<option value="">— за замовчуванням ('+esc(j.packDefault||'немає')+') —</option>'+j.packs.map(function(p){ return '<option value="'+esc(p.pack)+'"'+(j.packStored===p.pack?' selected':'')+'>'+esc(p.pack)+' · '+esc(p.district)+'</option>'; }).join('')+'</select>'
+      :'<b>'+esc(j.pack||'— не призначено')+'</b>'+(j.district?' · '+esc(j.district):''))+(j.pack?'':' <span style="color:var(--red)">⚠️ локація не входить у пакет — призначить юрист / CFO</span>')+'</div>';
+    h+=(j.missing.length?'<div style="color:var(--red);font-weight:600;font-size:13px;margin-bottom:8px">Бракує: '+esc(j.missing.join(', '))+'</div>':'<div style="color:var(--green);font-weight:600;font-size:13px;margin-bottom:8px">✅ Дані для ГХЗД повні</div>');
+    h+='<div class="g2">'+GZ_F.map(function(f){ var v=f[0]==='parentDate'?String(j.f.parentDate||'').slice(0,10):(j.f[f[0]]||''), req=(j.req||[]).indexOf(f[2])>=0, bad=miss[f[2]];
+      if(!req && !v && f[2]!=='cert' && f[2]!=='gen') return '';
+      return '<div class="fg"><label>'+esc(f[1])+(req?' <span style="color:var(--red)">*</span>':'')+'</label><input '+(f[0]==='parentDate'?'type="date" lang="uk"':'type="text"')+' id="gz_'+f[0]+'" value="'+esc(v)+'" placeholder="'+esc(f[3])+'"'+dis(j.can.edit)+(bad?' style="border-color:var(--red);background:#fdf2f2"':'')+'></div>'; }).join('')+'</div>';
+    h+='<div style="font-size:12px;color:var(--gray);margin-bottom:8px">Тристоронній договір: '+(j.tri?esc(j.tri.no)+' від '+esc(j.tri.date):((j.req||[]).indexOf('tri')>=0?'<span style="color:var(--red)">немає — вносить юрист</span>':'—'))+' · порожні поля підставляються з картки (підписант договору, паспорт, РНОКПП)</div>';
+    if(j.can.edit) h+='<button type="button" class="btn btn-primary btn-sm" onclick="ghzdCardSave(this)">💾 Зберегти ГХЗД</button>';
+  }
+  box.innerHTML=h+'</div>';
+}
+async function ghzdCardToggle(el){
+  var on=el.checked, j=S._gz; if(!j) return;
+  if(!on && !confirm('Зняти позначку ГХЗД з '+j.name+'?')){ el.checked=true; return; }
+  el.disabled=true;
+  try{ var r=await _gzPost({action:'ghzdSaveKid', cardId:j.id, fields:{ghzd:on}}); if(S.ghzdIds){ if(on) S.ghzdIds[j.id]=1; else delete S.ghzdIds[j.id]; }
+    showFloatMsg(r.warn?('⚠️ '+r.warn):(on?'⚖️ Додано в ГХЗД'+(r.pack?' — пакет «'+r.pack+'»':''):'Позначку ГХЗД знято'), r.warn?'err':'ok'); }
+  catch(e){ el.checked=!on; showFloatMsg('⚠️ '+e.message,'err'); }
+  renderGhzdCard();
+}
+async function ghzdCardSave(btn){
+  var j=S._gz; if(!j) return; var f={}, n=0;
+  GZ_F.forEach(function(x){ var el=document.getElementById('gz_'+x[0]); if(!el) return; var v=el.value.trim(), old=x[0]==='parentDate'?String(j.f.parentDate||'').slice(0,10):String(j.f[x[0]]||''); if(v!==old){ f[x[0]]=v; n++; } });
+  var ps=document.getElementById('gzPack'); if(ps && ps.value!==j.packStored){ f.pack=ps.value; n++; }
+  if(!n){ showFloatMsg('Змін немає','ok'); return; }
+  btn.disabled=true; try{ await _gzPost({action:'ghzdSaveKid', cardId:j.id, fields:f}); showFloatMsg('✅ ГХЗД — збережено','ok'); }catch(e){ showFloatMsg('⚠️ '+e.message,'err'); }
+  btn.disabled=false; renderGhzdCard();
+}
 function toggleAgeSort(){ S.sortAge = S.sortAge==='' ? 'old' : (S.sortAge==='old' ? 'young' : ''); renderClients(); }
 
 function _ageCell(ymd){
@@ -3549,6 +3601,7 @@ function renderClients(){
     if(!c||!c.name) return false;
     if(payIds[id]) return false;
     if(!_isLiveCardStatus(c.status)) return false;   // v7.280: випускники/розірвані — не «нові»
+    if(S.onlyGhzd && !(S.ghzdIds||{})[id]) return false;   // v7.771
     if(!isHR()&&c.loc!==S.user.loc) return false;
     if(S.listLoc&&!searching&&c.loc!==S.listLoc) return false;
     if(S.listLocType&&!searching&&getLocTypeByLoc(c.loc)!==S.listLocType) return false;
@@ -3586,6 +3639,7 @@ function renderClients(){
     +(isHR()?'<select class="flt-sel" onchange="S.listLoc=this.value;renderClients()">'+listLocOpts+'</select>':'')
     +'<select class="flt-sel" data-permission="finance" onchange="S.selStatus=this.value;renderClients()"><option value="">Всі статуси</option><option value="paid"'+(S.selStatus==='paid'?' selected':'')+'>✅ Оплачено</option><option value="debt"'+(S.selStatus==='debt'?' selected':'')+'>❌ Борг</option><option value="over"'+(S.selStatus==='over'?' selected':'')+'>💰 Переплата</option></select>'
     +'<button type="button" data-permission="finance" class="att-chip'+(S.onlyDebtors?' att-chip-active':'')+'" style="'+(S.onlyDebtors?'background:var(--red2);border-color:var(--red2)':'')+'" onclick="toggleOnlyDebtors()">👁 Тільки боржники</button>'
+    +'<button type="button" class="att-chip'+(S.onlyGhzd?' att-chip-active':'')+'" onclick="toggleOnlyGhzd()" title="Лише діти з позначкою «Бере участь у ГХЗД»">⚖️ ГХЗД'+(S.onlyGhzd&&S.ghzdIds?' ('+Object.keys(S.ghzdIds).length+')':'')+'</button>'
     +(isHR()
       ? '<button id="btnSyncBday" class="btn btn-secondary btn-sm" onclick="triggerSyncBdayStatus(this)">🔄 Синхронізувати з реєстром</button>'
         +(S.bdayStatusUpdatedAt
@@ -3641,6 +3695,7 @@ function renderClients(){
       var children=grp.children.filter(function(ch){
         if(!_listIsLive(ch)) return false;   // v7.282: лише жива картка в основній таблиці
         if(S.onlyDebtors && ch.status!=='debt' && ch.status!=='nopay') return false;
+        if(S.onlyGhzd && !(S.ghzdIds||{})[ch.id]) return false;   // v7.771
         if(S.selStatus){
           var chSt=(ch.status==='nopay'?'debt':ch.status);
           if(chSt!==S.selStatus) return false;
@@ -4509,6 +4564,7 @@ function switchTab(i){
   if(i===8) renderDevelopmentTab();   // v6.47.2: Розвиток — tab 8 (перед Документи)
   if(i===10) renderExtrasHistory();   // v7.108: Додаткові заняття + харчування по дитині
   if(i===11 && window.MkGrowth) MkGrowth.renderTab(true);   // v7.602 вага і зріст
+  if(i===9) renderGhzdCard();   // v7.771 ГХЗД
 }
 
 // v7.108: історія ДОДАТКОВИХ занять (і харчування) КОНКРЕТНОЇ дитини за рік, по місяцях.

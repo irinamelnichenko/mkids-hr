@@ -3944,6 +3944,99 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {same: true, keep: ['a', 'e'], re: true, page: true, xm: true, sync: true});
 }
 
+// v7.764 ГХЗД: розрахунок суми, пропис, чинний тристоронній договір, план синхронізації з таблицею УО, склад пакета
+{
+  const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
+    fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
+    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'), fn('_ghzdRate'), fn('_ghzdRateErr'),
+    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm, rate:_ghzdRate, rateErr:_ghzdRateErr};'].join('\n'))({formatDate: () => ''});
+  const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
+  // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
+  const part = [15, 5, 5, 10, 10].map((d) => G.calc(12750, 25500, 7852, 22, true, d).sum);   // v7.765: дні — з табеля, не з частки оплати
+  check('ГХЗД v7.765: сума', 'повний = норматив; неповний (Дарницький) = round(норматив / робочі дні) × дні відвідування з табеля; Тичини/Кар\'єрна — неповний не оплачується; пропис і тисячі',
+    {wd, full: c(25500, 25500, true), over: c(26000, 25500, false).status, part, total: 34 * 7852 + part.reduce((a, b) => a + b, 0), no: c(12750, 25500, false).status, nopay: c(0, 25500, true).status,
+     spec: [15, 10, 5].map((d) => G.calc(1, 2, 7852, 22, true, d).sum), noAtt: G.calc(1, 2, 7852, 22, true, null), cap: G.calc(1, 2, 7852, 22, true, 30).sum,
+     w: [G.words(283033), G.words(7852), G.words(1), G.words(2021000), G.words(329784)], m: G.money(353340)},
+    {wd: 22, full: {status: 'full', days: 22, sum: 7852}, over: 'full', part: [5355, 1785, 1785, 3570, 3570], total: 283033, no: 'partialNo', nopay: 'nopay', spec: [5355, 3570, 1785], noAtt: {status: 'partial', days: 0, sum: 0, noAtt: true}, cap: 7852,
+     w: ['двісті вісімдесят три тисячі тридцять три', 'сім тисяч вісімсот п\'ятдесят дві', 'одна', 'два мільйони двадцять одна тисяча', 'триста двадцять дев\'ять тисяч сімсот вісімдесят чотири'], m: '353 340'});
+  const H = [{no: 'ОП-1', date: '2026-09-01', from: '2026-09'}, {no: 'ОП-2', date: '2027-01-05', from: '2027-01'}];
+  const uo = [['1', 'Іваненко Марія Петрівна', '01.02.2021', 'І-БК', '123456', '01.09.2026', 'видалена', 'Іваненко О.', '', '03.12.2026'],
+              ['2', 'Петренко Іван', '05.05.2021', '1-БК', '654321', '', 'дитина оформлена ЗДО № 5 вибув', '', '', ''], ['', '', '', '', '', '', '', '', '', '']];
+  const P = G.plan(uo, [{id: 'a', name: 'Іваненко Марія', dob: '2021-02-01', series: 'І-БК', no: '123456'}, {id: 'b', name: 'Петренко Іван', dob: '2021-05-06', series: 'I-БК', no: '654321'},
+    {id: 'c', name: 'Новенький Олег', dob: '2022-03-03', series: 'І-БК', no: '777777', parent: 'Новенька Ольга'}, {id: 'd', name: 'Без Свідоцтва', series: '', no: ''}]);
+  check('ГХЗД v7.764: договори й таблиця УО', 'чинний тристоронній — за місяцем; ключ свідоцтва стійкий до 1-/I-/І-; нові — у кінець з наступним №; наявні не перезаписуються, лише розбіжності',
+    {t: [G.tri(H, '2026-08'), (G.tri(H, '2026-12') || {}).no, (G.tri(H, '2027-03') || {}).no], ck: [G.ck('1-БК', '№ 123456'), G.ck('I-БK', '123456'), G.ck('', '1')], cp: G.cp('1-БК № 757597'),
+     add: P.add.map((a) => [a.values.join('|'), a.h]), diffs: P.diffs.map((d) => d.id + ':' + d.diffs.length), matched: P.matched.map((m) => m.row + ':' + m.status), noCert: P.noCert,
+     comp: G.comp(['a', 'b', 'c'], ['b', 'c', 'd']), same: G.comp(['a'], ['a']).changed,
+     purp: [G.purp('Оплата за 11.2026 акт №Ч/2-26/13-11 зг. дог. № Ч/2-26/13', '2026-12-05'), G.purp('ГХЗД акт № 11-12', '2027-01-10')]},
+    {t: [null, 'ОП-1', 'ОП-2'], ck: ['І-БК|123456', 'І-БК|123456', ''], cp: {series: 'І-БК', no: '757597'},
+     add: [['3|Новенький Олег|03.03.2022|І-БК|777777', 'Новенька Ольга']], diffs: ['b:1'], matched: ['4:видалена', '5:дитина оформлена ЗДО № 5 вибув'], noCert: ['d'],
+     comp: {changed: true, added: ['d'], left: ['a']}, same: false, purp: [{ym: '2026-11', tri: 'Ч/2-26/13'}, {ym: '2026-12', tri: ''}]});
+  check('ГХЗД v7.765: початок роботи', 'поле CFO у будь-якому вигляді → рррр-мм; порожнє — модуль не формує документів і позначок',
+    ['2027-01', '01.2027', '1/2027', '01.01.2027', '', 'хз'].map((v) => G.start({'Загальні': {GHZD_START: v}})), ['2027-01', '2027-01', '2027-01', '2027-01', '', '']);
+  const k = {calc: {status: 'full', sum: 7852}, tri: null, parentDate: '', gen: '', rep: {name: 'X'}, series: 'І-БК', certNo: '1', uo: {status: 'дитина оформлена ЗДО', diffs: []}, inPack: true, signed: false};
+  check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
+    {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
+    {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], o: ['немає дати договору з батьками', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
+  const RS = {'Загальні': {RATE_2026: '7852', RATE_2027: ''}};
+  check('ГХЗД v7.769: норматив лише з документів УО', 'на рік без значення — помилка «Немає нормативу УО на рррр»; пакет не формується, документ не зберігається; 9000 у коді немає',
+    {r26: G.rate(RS, 2026), e26: G.rateErr(RS, 2026), r27: G.rate(RS, 2027), e27: G.rateErr(RS, 2027), e28: G.rateErr(RS, 2028),
+     pack: /errs\.push\(_ghzdRateErr\(b\.S, y\)\)/.test(src), save: /function ghzdSaveDoc[\s\S]{0,900}_ghzdRateErr\(/.test(src), blocked: /if \(r\.errors\.length\) return \{ok:false/.test(src),
+     no9000: !/\['Загальні','RATE_2027','9000'/.test(src), noOk: src.indexOf("'RATE_' + y + '_OK'") < 0},
+    {r26: 7852, e26: '', r27: 0, e27: 'Немає нормативу УО на 2027 — заповніть у Налаштуваннях', e28: 'Немає нормативу УО на 2028 — заповніть у Налаштуваннях', pack: true, save: true, blocked: true, no9000: true, noOk: true});
+  const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
+  const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
+  check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});
+}
+
+// v7.770 ГХЗД — місячний цикл: готовність локації, дати з налаштувань, світлофор, переходи, Telegram лише в тест-чат
+{
+  const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_ST'), varLine('GHZD_REQ_LABEL'), varLine('GHZD_LOCS'), fn('_ghzdPrevYm'), fn('_ghzdNextYm'), fn('_ghzdReqList'), fn('_ghzdMissing'),
+    fn('_ghzdPayReason'), fn('_ghzdUnitEval'), fn('_ghzdCycleDates'), fn('_ghzdCycleYmFor'), fn('_ghzdLight'), fn('_ghzdCanMove'), fn('_ghzdTgRoute'), fn('_ghzdPackFor'), fn('_ghzdNoSums'),
+    'return {req:_ghzdReqList, miss:_ghzdMissing, pay:_ghzdPayReason, ev:_ghzdUnitEval, dates:_ghzdCycleDates, cym:_ghzdCycleYmFor, light:_ghzdLight, can:_ghzdCanMove, tg:_ghzdTgRoute, packFor:_ghzdPackFor, nosum:_ghzdNoSums};'].join('\n'))({formatDate: () => ''});
+  const full = {id: 'a', name: 'А', inPack: true, calc: {status: 'full', sum: 7852}, series: 'І-БК', certNo: '1', gen: 'Г', rep: {name: 'Р', passport: 'П', rnokpp: '1', addr: 'А'}, parentDate: '2026-09-01', tri: {no: 'Ч/1'}};
+  const noGen = Object.assign({}, full, {id: 'b', name: 'Б', gen: '', parentDate: ''});
+  const nopay = Object.assign({}, full, {id: 'c', name: 'В', inPack: false, calc: {status: 'nopay', sum: 0}, series: ''});
+  const noAtt = Object.assign({}, full, {id: 'd', name: 'Г', inPack: false, calc: {status: 'partial', sum: 0, noAtt: true}});
+  const T = {reqFields: 'cert,gen,rep,repPassport,repRnokpp,repAddr,parentDate,tri', scanMode: 'kid'}, D = {reqFields: 'cert,rep,parentDate', scanMode: 'dodatok'};
+  const eT = G.ev([full, noGen, nopay], T, {a: {scan: 'u'}, b: {scan: 'u'}}, 'Тичини', true), eT2 = G.ev([full], T, {}, 'Тичини', true);
+  const eD = G.ev([full, nopay], D, {}, 'Осокорки', true), eD2 = G.ev([full, nopay], D, {'ДОДАТОК|Осокорки': {scan: 'x'}}, 'Осокорки', true), eA = G.ev([full, noAtt], D, {'ДОДАТОК|Осокорки': {scan: 'x'}}, 'Осокорки', false);
+  check('ГХЗД v7.770: готовність локації', 'обов\'язкові дані — з налаштувань (reqFields); скан — по дитині або один Додаток; не оплатив — окремим списком, «Готово» не блокує; немає табеля або нормативу — блокує',
+    {req: G.req({reqFields: 'cert, gen;xx'}), dflt: G.req({}), miss: G.miss(noGen, G.req(T)), t: [eT.canReady, eT.blockN, eT.kids.map((k) => k.block)], tWhy: eT.kids[1].why, cWhy: eT.kids[2].why,
+     t2: [eT2.canReady, eT2.kids[0].why], d: [eD.canReady, eD.needDod, eD.reasons], d2: eD2.canReady, att: [eA.canReady, eA.blockN, eA.reasons]},
+    {req: ['cert', 'gen'], dflt: ['cert', 'rep', 'parentDate'], miss: ['ПІБ дитини в родовому відмінку', 'дата договору з батьками'],
+     t: [false, 1, [false, true, false]], tWhy: ['немає: ПІБ дитини в родовому відмінку', 'немає: дата договору з батьками'], cWhy: ['немає: свідоцтво про народження', 'не оплачено за місяць — у пакет не йде'],
+     t2: [false, ['немає скану підписаного документа']], d: [false, true, ['немає скану підписаного Додатку']], d2: true,
+     att: [false, 1, ['дітей з неповними даними / без скану: 1', 'немає нормативу УО на рік']]});
+  const today = '2027-01-12';
+  check('ГХЗД v7.770: графік і світлофор', 'Тичини (prev) — формування 1-го, подача до 8-го наступного місяця; Дарницький/Солом\'янський (current) — 11-го і до 20-го; день > кінця місяця → останній; 🔴 прострочено або не почато, 🟡 у роботі, 🟢 подано',
+    {t: G.dates('2026-12', {payMode: 'prev', formDay: '1', submitDay: '8'}), d: G.dates('2027-01', {payMode: 'current', formDay: '11', submitDay: '20'}), feb: G.dates('2027-02', {formDay: 31, submitDay: 31}).deadline,
+     ym: [G.cym({payMode: 'prev'}, '2027-01'), G.cym({payMode: 'current'}, '2027-01')],
+     l: [G.light('Подано в УО', '2027-01-08', today), G.light('Звірено юристом', '2027-01-08', today), G.light('Директор готує', '2027-01-20', today), G.light('Сформовано', '2027-01-20', today), G.light('', '2027-01-20', today)]},
+    {t: {submitYm: '2027-01', form: '2027-01-01', deadline: '2027-01-08'}, d: {submitYm: '2027-01', form: '2027-01-11', deadline: '2027-01-20'}, feb: '2027-02-28', ym: ['2026-12', '2027-01'],
+     l: ['green', 'red', 'yellow', 'red', 'red']});
+  check('ГХЗД v7.770: переходи статусів', 'директор — до «Готово директором»; «Звірено» й «Подано» — лише юрист/CFO і по черзі; повернути директору — юрист; система формує й ставить «Директор готує»',
+    [G.can('', 'Сформовано', 'system'), G.can('', 'Сформовано', 'director'), G.can('Сформовано', 'Директор готує', 'director'), G.can('Директор готує', 'Готово директором', 'director'),
+     G.can('Готово директором', 'Звірено юристом', 'director'), G.can('Готово директором', 'Звірено юристом', 'lawyer'), G.can('Директор готує', 'Звірено юристом', 'cfo'),
+     G.can('Звірено юристом', 'Подано в УО', 'lawyer'), G.can('Готово директором', 'Подано в УО', 'cfo'), G.can('Готово директором', 'Директор готує', 'lawyer'), G.can('Готово директором', 'Директор готує', 'director'), G.can('Подано в УО', 'Директор готує', 'cfo')],
+    [true, false, true, true, false, true, false, true, false, true, false, false]);
+  check('ГХЗД v7.770: Telegram і пакети без хардкоду', 'тестовий режим (CFO) — усе в особистий чат CFO, навіть якщо chat_id адресата порожній; порожній режим — адресату; Голосієво → пакет Кар\'єрна з alsoLocs; директору — без сум',
+    {tg: [G.tg('CFO', '555', '111'), G.tg('cfo', '', '111'), G.tg('', '555', '111'), G.tg('', '', '111'), G.tg('-100777', '555', '111')],
+     pk: ['Голосієво', 'Осокорки', 'Бровари', 'кар\'єрна'].map((l) => G.packFor(l, {'Кар\'єрна': {alsoLocs: 'Голосієво'}}, ['Осокорки', 'Позняки', 'Тичини', 'Кар\'єрна'])),
+     ns: G.nosum({id: 'a', fact: 1, fee: 2, budget: 3, pays: [1], calc: {status: 'full', sum: 7852, days: 22}})},
+    {tg: [{to: '111', test: true}, {to: '111', test: true}, {to: '555', test: false}, {to: '', test: false}, {to: '-100777', test: true}],
+     pk: ['Кар\'єрна', 'Осокорки', '', 'Кар\'єрна'], ns: {id: 'a', calc: {status: 'full', days: 22, noAtt: undefined}}});
+  const cyc = src.slice(src.indexOf('// v7.770 ГХЗД — МІСЯЧНИЙ ЦИКЛ'));
+  check('ГХЗД v7.770: межі циклу', 'цикл не пише в Payment і таблицю УО; усі повідомлення — через _ghzdTgTo; знімати позначку й міняти пакет — лише юрист/CFO',
+    {noPay: !/(_payWriteCell|setPaymentCell|_rcApply|GHZD_UO_SHEET_ID|_ghzdUoRead)/.test(cyc), noDirect: !/_invSend\(/.test(cyc), unset: /Зняти позначку ГХЗД можуть лише юрист і CFO/.test(src), pack: /Пакет змінюють лише юрист і CFO/.test(src),
+     route: /result = GHZD_POST\[body\.action\]\(body\)/.test(src) && /CycleAct\|SaveMerged\|TestCleanup/.test(src)},
+    {noPay: true, noDirect: true, unset: true, pack: true, route: true});
+  const up = src.slice(src.indexOf('function ghzdDriveUpload'), src.indexOf('// POST ghzdTrashEmpty'));
+  check('ГХЗД v7.772: завантаження на Диск', 'лише CFO, лише всередині папки ГХЗД, файл з такою назвою не перезаписується; дія в білому списку POST',
+    {cfo: /au\.role !== 'cfo'/.test(up), root: /_ghzdUnderRoot\(fo\)/.test(up), noOverwrite: /getFilesByName\(name\)[\s\S]*skipped:true/.test(up), noTrash: !/setTrashed|removeFile|setContent/.test(up), route: /TestCleanup\|DriveUpload\)\$/.test(src)},
+    {cfo: true, root: true, noOverwrite: true, noTrash: true, route: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

@@ -109,3 +109,28 @@
     return _of(input, init);
   };
 })();
+
+// v7.764: пункт меню «⚖️ ГХЗД» — CFO, власник, директор; інші (юрист ГХЗД) — за відповіддю ghzdMe (кеш на добу).
+(function(){
+  var X = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec', CK = 'mkids_ghzd_me';
+  function ses(){ try { return JSON.parse(localStorage.getItem('mkids_session') || 'null') || {}; } catch(e){ return {}; } }
+  function put(show){
+    var ref = document.getElementById('navPromos'); if (!ref || !ref.parentNode) return;
+    var el = document.getElementById('navGhzd');
+    if (!el){ el = document.createElement('div'); el.className = 'nav-item'; el.id = 'navGhzd'; el.innerHTML = '<span class="ni">⚖️</span> ГХЗД';
+      el.onclick = function(){ window.location.href = 'ghzd.html'; }; ref.parentNode.insertBefore(el, ref.nextSibling); }
+    el.style.display = show ? '' : 'none';
+  }
+  function run(){
+    var s = ses(), u = s.user || {}, r = String(u.role || '').toLowerCase().trim();
+    if (!u.id) return;
+    if (r === 'cfo' || r === 'founder' || u.founder || r === 'director'){ put(true); return; }
+    if (['legal','ceo','cco','cmo','hr','hr_trainer','rnd_director'].indexOf(r) < 0) return;
+    var c = null; try { c = JSON.parse(localStorage.getItem(CK) || 'null'); } catch(e){}
+    if (c && String(c.id) === String(u.id) && Date.now() - c.at < 86400000){ put(!!c.role); return; }
+    fetch(X + '?action=ghzdMe&actorId=' + encodeURIComponent(u.id) + '&token=' + encodeURIComponent(s.token || ''), {redirect:'follow'}).then(function(x){ return x.json(); }).then(function(j){
+      var role = j && j.ok ? j.role || '' : ''; try { localStorage.setItem(CK, JSON.stringify({id:u.id, at:Date.now(), role:role})); } catch(e){} put(!!role); }).catch(function(){});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  window.addEventListener('load', function(){ setTimeout(run, 700); });
+})();
