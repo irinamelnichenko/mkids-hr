@@ -779,7 +779,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.566: звірка, «вже внесено» — на кого внесено (Школа 228, К3_транз.рахунок, листопад) ──
 {
   const Ut = {formatDate: (d) => '19.11.2026 08:13'};
-  const Z = new Function('Utilities', 'trim', [fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const Z = new Function('Utilities', 'trim', [fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
   const H = ['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу'];
   const L = (ref, child, row, col, amt, key) => [new Date(), 'Мельніченко Ірина (CFO)', 'Школа 228', 'UA72…925', '02.11.2026', ref, 'K3_транз.рахунок платежі BP 3500306', child, row, 11, col, amt, 0, amt, key === undefined ? 'REF|' + ref : key];
   const A = Z._rcAppliedByRef([H,
@@ -2053,7 +2053,7 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
 
 // ── v7.637: розбиття одного надходження на кількох дітей ──
 if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
-  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcLazyAt','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
     '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply, _rcAcctKinds: (typeof _rcAcctKinds === "function" ? _rcAcctKinds : null)};')({formatDate: () => '01.12.2026 10:00'});
   // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
   const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];

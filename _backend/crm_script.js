@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.776', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.777', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -33019,6 +33019,14 @@ function _scanRecordForChildren(rec, idx){
 
 // v7.566: на кого вже внесено платіж — рядки «Звірки_Платежів» (0 Коли, 1 Ким, 2 Локація, 5 Референс, 7 Дитина, 8 Рядок,
 //   9 Місяць, 10 Колонка, 11 Сума, 14 Ключ дедупу) за референсом. Чиста функція (тест): lv — значення аркуша з шапкою.
+// v7.776: поле at (дд.мм.рррр гг:хх, Київ) обчислюється при першому зверненні; у JSON — те саме значення
+function _rcLazyAt(o, raw){
+  var v = null, done = false;
+  Object.defineProperty(o, 'at', {enumerable:true, configurable:true,
+    get:function(){ if (!done){ done = true; v = (raw instanceof Date) ? Utilities.formatDate(raw, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(raw || ''); } return v; },
+    set:function(x){ done = true; v = x; }});
+  return o;
+}
 function _rcAppliedByRef(lv){
   var out = {};
   for (var r = 1; r < (lv || []).length; r++){
@@ -33026,9 +33034,9 @@ function _rcAppliedByRef(lv){
     if (key.indexOf('UNDO|') === 0) continue;   // v7.644: скасоване автовнесення — не «вже внесено»
     var k = (key.indexOf('REF|') === 0) ? key.slice(4) : ref;
     if (!k) continue;
-    var at = row[0]; at = (at instanceof Date) ? Utilities.formatDate(at, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(at || '');
     var _e = {child:trim(String(row[7] || '')), row:Number(row[8]) || 0, month:Number(row[9]) || 0,
-      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), at:at, by:trim(String(row[1] || ''))};
+      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), by:trim(String(row[1] || ''))};
+    _rcLazyAt(_e, row[0]);   // v7.776: дата — лише коли знадобиться (було: formatDate на КОЖЕН рядок журналу, 3–5 с на прев'ю)
     (out[k] = out[k] || []).push(_e);
     var _b = _rcSplitBase(k, row[RC_SPLIT_COL - 1]);   // v7.637: частина розбиття — і під базовим референсом
     if (_b !== k){ _e.split = trim(String(row[RC_SPLIT_COL - 1] || '')); (out[_b] = out[_b] || []).push(_e); }

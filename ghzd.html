@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.776"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.777"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — ГХЗД</title>
 <meta name="theme-color" content="#FF6B35">
@@ -437,7 +437,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
 @media(max-width:768px){#gz .grid2,#gz .cols3{grid-template-columns:1fr}#gz .gz-bar select{flex:1}}
 </style>
 <script src="jszip.min.js?v=7.765"></script>
-<script src="pdf-lib.min.js?v=7.776"></script>   <!-- v7.771: один PDF усього пакета («Звірено») -->
+<script src="pdf-lib.min.js?v=7.777"></script>   <!-- v7.771: один PDF усього пакета («Звірено») -->
 <script src="xlsx.full.min.js"></script>
 </head>
 <body>
@@ -1549,7 +1549,7 @@ async function packMake(p){
 
 // ══ документи (docx з шаблонів; PDF — конвертація на бекенді) ══
 var TPL = {};
-async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.776'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
+async function tpl(name){ if (!TPL[name]){ var r = await fetch('ghzd_templates/' + name + '?v=7.777'); if (!r.ok) throw new Error('шаблон ' + name); TPL[name] = await r.arrayBuffer(); } return TPL[name]; }
 function xesc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function xun(s){ return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, '\'').replace(/&amp;/g, '&'); }
 // заміна {{T}} у межах абзацу, навіть якщо токен розбито між кількома w:t (формат решти тексту не чіпаємо)
