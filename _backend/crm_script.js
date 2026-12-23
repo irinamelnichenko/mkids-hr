@@ -1,5 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.757
+// m.kids CRM — Google Apps Script v7.781
+// v7.781: звірка «З банку» швидше (повернуто з відкоченої серії v7.773–v7.780 лише прискорення): виписка по всіх юрособах паралельно,
+//   покриття банку — читання лише A:B і запис блоками, bankStatus — лише A:B; прев'ю — похідні журналу «Звірки_Платежів» і 7 полів карток
+//   у кеші між запусками, файл Payment читається раз за прев'ю, дата журналу — лише для збіглих референсів. Без змін логіки й записів.
 // v7.757: «Захист_CFO» — значення з формулою («=500*8 (4000)») пишуться текстом з апострофом (було #ERROR! → кнопка не спрацювала б), шапка — щоразу.
 // v7.756: скан CFO (xProtScan) — dry-run допів → Payment / Salary, предметників і харчування для 2026 і _27, клітинки CFO ≠ експорт → «Захист_CFO»;
 //   xProtMigrateOld — стара черга попереджень → «Захист_CFO»; bankDebtCheckSend — діти без повторів (дитина з двома позиціями — один раз).
@@ -11651,6 +11654,7 @@ var GC_BUMP_RULES = [
   ['att',   /attendance|mark|dopmerge|dopsplit|activit|reprice|meal/i],
   ['leads', /lead|^tg/i],
   ['money', /opex|salary|sal[A-Z_]|cash|reconcile|payment|budget|vacation|invoice|expense|bank|journal|categor|discount|aggregat/i],
+  ['rclog', /reconcile|rcPend|rcAuto|undo|apply/i],   // v7.781 похідні журналу звірок (прев'ю); дописування рядків змінює ключ і без цього
   ['anyw',  /./]   // v7.724: будь-який запис
 ];
 function _gcBumpFor(action){
@@ -11865,7 +11869,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.757', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.781', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12273,7 +12277,7 @@ function doPost(e) {
     else if (body.action === 'bulkAttendanceMarks')       result = bulkAttendanceMarks(body || {});
     else if (body.action === 'bulkRemoveAttendanceMarks') result = bulkRemoveAttendanceMarks(body || {});
     else if (body.action === 'exportAttendanceToPayments') result = exportAttendanceToPayments(body || {});
-    else if (body.action === 'reconcilePreview')            result = reconcilePreview(body || {}); // v6.51 ФАЗА 1
+    else if (body.action === 'reconcilePreview'){ _XM = {}; _RCPV_TM = {}; var _pvT = Date.now(); try { result = reconcilePreview(body || {}); } finally { _XM = null; } try { if (result && result.ok){ _RCPV_TM.total = Date.now() - _pvT; result.tm = _RCPV_TM; } } catch(_tm){} } // v6.51 ФАЗА 1; v7.781 кеш запуску: файл Payment читається раз (прев'ю + індекс платників)
     else if (body.action === 'salaryReconcilePreview')      result = salaryReconcilePreview(body || {}); // v7.26 ЗП preview
     else if (body.action === 'salaryReconcileApply')        result = salaryReconcileApply(body || {});   // v7.26 ЗП apply/dryRun/revert
     else if (body.action === 'reconcileApply'){             result = reconcileApply(body || {}); try { CacheService.getScriptCache().remove(RC_PEND_CNT_KEY); } catch(_pc){} }   // v6.51.3 ФАЗА 2; v7.656 лічильник «Залишилось рознести»
@@ -23910,7 +23914,7 @@ function _bankCfo(id){
   return !!(a && _roleKey(a.role) === 'cfo');
 }
 // GET до банку. Повертає {ok, code, json|error}. Пауза ≥1.1 с між викликами (ліміт банку — 1 запит/с).
-var _PB_LAST_CALL = 0;
+var _PB_LAST_CALL = 0, _BANK_TM = {}, _RCPV_TM = {};
 function _pbGet(token, path){
   var wait = 1100 - (Date.now() - _PB_LAST_CALL); if (wait > 0) Utilities.sleep(wait);
   _PB_LAST_CALL = Date.now();
@@ -23919,6 +23923,15 @@ function _pbGet(token, path){
     r = UrlFetchApp.fetch(PB_BASE + path, {method:'get', muteHttpExceptions:true, followRedirects:true,
       headers:{'token':token, 'User-Agent':'mkids-hr', 'Content-Type':'application/json;charset=utf8'}});
   } catch(e){ return {ok:false, code:0, error:'мережа: ' + String(e && e.message || e)}; }
+  var code = r.getResponseCode(), txt = r.getContentText('UTF-8'), j = null;
+  try { j = JSON.parse(txt); } catch(_p){}
+  if (code !== 200 || !j || String(j.status).toUpperCase() !== 'SUCCESS')
+    return {ok:false, code:code, error:(j && (j.message || j.error || j.status)) || ('HTTP ' + code + ': ' + txt.slice(0, 200))};
+  return {ok:true, code:code, json:j};
+}
+// v7.781 (з v7.773): розбір відповіді банку для паралельного _pbTransactionsMulti
+function _pbParse(r){
+  if (!r) return {ok:false, code:0, error:'мережа: немає відповіді'};
   var code = r.getResponseCode(), txt = r.getContentText('UTF-8'), j = null;
   try { j = JSON.parse(txt); } catch(_p){}
   if (code !== 200 || !j || String(j.status).toUpperCase() !== 'SUCCESS')
@@ -24119,13 +24132,47 @@ function bankStatus(params){
   if (!_bankCfo(params.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var all = _pbTokens(), last = {}, office = _bankOffice();
   var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, false);
-  if (sh) sh.getDataRange().getValues().slice(1).forEach(function(r){ var a = String(r[0]), d = _histIso(_histDate(r[1])).slice(0, 10); if (!last[a] || d > last[a]) last[a] = d; });
+  if (sh && sh.getLastRow() > 1){ var _mm = {};   // v7.781: лише A:B і дата з пам'яттю (було ~30 с: formatDate на кожен рядок)
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function(r){ var a = String(r[0]), x = r[1], kk = x instanceof Date ? x.getTime() : String(x || '');
+      if (!(kk in _mm)) _mm[kk] = _histIso(_histDate(x)).slice(0, 10); var d = _mm[kk]; if (!last[a] || d > last[a]) last[a] = d; }); }
   return {ok:true, tokens:Object.keys(all).map(function(k){ var t = all[k];
     return {key:k, label:t.label, masked:_pbMask(t.token), added:t.added, accounts:Object.keys(t.accounts || {}).map(function(a){
       var k = _bankKind(office, a);
       return {iban:a, name:t.accounts[a], lastCovered:last[a] || '', kind:k, office:k === 'office', service:k === 'service'}; })}; })};
 }
 // Транзакції одного токена за період (ISO from..to) з пагінацією.
+// v7.781 (з v7.773; Інна 23.12: одна виписка ~10 хв): усі юрособи — ПАРАЛЕЛЬНО (UrlFetchApp.fetchAll), сторінка за сторінкою;
+//   кожен токен не частіше ніж раз на 1,1 с (раунди). Разова помилка (NO_ACCOUNTS / 5xx / мережа) — один повтор у наступному раунді.
+//   Ліміт банку на частоту (429 / «limit») — цей токен дочитується по черзі старим способом. list: [{k, token}] → {k: {ok, items}|{ok:false, error, code}}
+function _pbTransactionsMulti(list, from, to){
+  var st = {}, out = {}, round = 0;
+  (list || []).forEach(function(x){ st[x.k] = {token:x.token, items:[], follow:'', done:false, guard:0, retried:false}; });
+  while (true){
+    var act = Object.keys(st).filter(function(k){ return !st[k].done; }); if (!act.length) break;
+    if (round++ > 0){ var w = 1100 - (Date.now() - _PB_LAST_CALL); if (w > 0) Utilities.sleep(w); }
+    var reqs = act.map(function(k){ var s = st[k];
+      return {url:PB_BASE + 'transactions?startDate=' + _pbDmy(from) + '&endDate=' + _pbDmy(to) + '&limit=100' + (s.follow ? '&followId=' + encodeURIComponent(s.follow) : ''),
+              method:'get', muteHttpExceptions:true, followRedirects:true, headers:{'token':s.token, 'User-Agent':'mkids-hr', 'Content-Type':'application/json;charset=utf8'}}; });
+    var res = null; try { res = UrlFetchApp.fetchAll(reqs); } catch(_e){ res = null; }
+    _PB_LAST_CALL = Date.now();
+    act.forEach(function(k, i){
+      var s = st[k], r = res ? _pbParse(res[i]) : {ok:false, code:0, error:'мережа'};
+      if (!r.ok){
+        if (Number(r.code) === 429 || /limit|too many/i.test(String(r.error || ''))){   // частота — дочитати цей токен по черзі
+          var seq = _pbTransactions(s.token, from, to); s.done = true; s.seq = seq; return; }
+        if (!s.retried && (/NO_ACCOUNTS/i.test(String(r.error || '')) || Number(r.code) >= 500 || Number(r.code) === 0)){ s.retried = true; return; }
+        s.done = true; s.err = r; return;
+      }
+      s.retried = false;
+      (r.json.transactions || []).forEach(function(t){ s.items.push(t); });
+      s.follow = r.json.exist_next_page ? String(r.json.next_page_id || '') : '';
+      if (!s.follow || ++s.guard >= 200) s.done = true;
+    });
+  }
+  Object.keys(st).forEach(function(k){ var s = st[k];
+    out[k] = s.seq ? s.seq : s.err ? {ok:false, error:s.err.error, code:s.err.code} : {ok:true, items:s.items}; });
+  return out;
+}
 function _pbTransactions(token, from, to){
   var out = [], follow = '', guard = 0;
   do {
@@ -24151,22 +24198,35 @@ function _pbRow(t){
 }
 function _bankCoverWrite(rows){ _cacheBump('anyw');   // v7.724
   if (!rows.length) return;
-  var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, true), v = sh.getDataRange().getValues(), idx = {};
-  for (var i = 1; i < v.length; i++) idx[String(v[i][0]) + '|' + _histIso(_histDate(v[i][1])).slice(0, 10)] = i + 1;
-  var add = [];
-  rows.forEach(function(r){
-    var k = r[0] + '|' + r[1];
-    if (idx[k]) sh.getRange(idx[k], 1, 1, BANK_COVER_HEADER.length).setValues([r]); else add.push(r);
-  });
-  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, BANK_COVER_HEADER.length).setValues(add);
+  // v7.781 (з v7.773–v7.774): читаються лише A:B; дата → ключ з пам'яттю (було: formatDate на КОЖЕН рядок аркуша — 24–84 с на одну виписку);
+  //   оновлення — суцільними блоками (було: окремий setValues на кожен рядок; місяць × 20 рахунків = сотні викликів)
+  var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, true), last = sh.getLastRow(), W = BANK_COVER_HEADER.length, idx = {}, memo = {};
+  var v = last > 1 ? sh.getRange(2, 1, last - 1, 2).getValues() : [];
+  var dayKey = function(x){
+    if (x instanceof Date){ var t = x.getTime(); if (isNaN(t)) return ''; if (!(t in memo)) memo[t] = Utilities.formatDate(x, 'Europe/Kiev', 'yyyy-MM-dd'); return memo[t]; }
+    var st = String(x || '').trim(); if (!st) return ''; if (st in memo) return memo[st];
+    return (memo[st] = _histIso(_histDate(st)).slice(0, 10)); };
+  for (var i = 0; i < v.length; i++) idx[String(v[i][0]) + '|' + dayKey(v[i][1])] = i + 2;
+  var add = [], upd = {};
+  rows.forEach(function(r){ var k = r[0] + '|' + r[1]; if (idx[k]) upd[idx[k]] = r; else add.push(r); });
+  var rn = Object.keys(upd).map(Number).sort(function(a, b){ return a - b; });
+  for (var s0 = 0; s0 < rn.length; ){   // суцільні рядки — одним записом
+    var e0 = s0; while (e0 + 1 < rn.length && rn[e0 + 1] === rn[e0] + 1) e0++;
+    var blk = []; for (var q = s0; q <= e0; q++) blk.push(upd[rn[q]]);
+    sh.getRange(rn[s0], 1, blk.length, W).setValues(blk);
+    s0 = e0 + 1;
+  }
+  if (add.length) sh.getRange(last + 1, 1, add.length, W).setValues(add);
 }
 // Завантажити з банку за період → групи «як файл» + покриття. Ядро для bankFetch і нічного прогону.
 // v7.405: tokFilter — лише ці ключі токенів (вибір локації на сторінці звірки); без нього — усі.
 function _bankFetchCore(from, to, tokFilter){
-  var all = _pbTokens(), groups = {}, errors = [], cover = [], now = new Date(), office = _bankOffice(), notReal = 0, total = 0;
-  Object.keys(all).forEach(function(k){
-    if (tokFilter && !tokFilter[k]) return;
-    var t = all[k], r = _pbTransactions(t.token, from, to);
+  var all = _pbTokens(), groups = {}, errors = [], cover = [], now = new Date(), office = _bankOffice(), notReal = 0, total = 0, _t0 = Date.now();
+  var _keys = Object.keys(all).filter(function(k){ return !(tokFilter && !tokFilter[k]); });
+  var _res = _pbTransactionsMulti(_keys.map(function(k){ return {k:k, token:all[k].token}; }), from, to);   // v7.781: паралельно
+  _BANK_TM.bank = Date.now() - _t0;
+  _keys.forEach(function(k){
+    var t = all[k], r = _res[k] || {ok:false, error:'не запитано'};
     if (!r.ok){ errors.push(t.label + ': ' + r.error); return; }
     var byAccDay = {};
     Object.keys(t.accounts || {}).forEach(function(a){ byAccDay[a] = {}; });
@@ -24193,7 +24253,7 @@ function _bankFetchCore(from, to, tokFilter){
         cover.push([acc, iso, c.n, c.inc, c.exp, 'ПриватБанк API · ' + t.label, now]); });
     }
   });
-  try { _bankCoverWrite(cover); } catch(e){ errors.push('покриття: ' + e); }
+  var _t1 = Date.now(); try { _bankCoverWrite(cover); } catch(e){ errors.push('покриття: ' + e); } _BANK_TM.cover = Date.now() - _t1;
   // v7.378: як у банківській виписці — за датою й часом операції (рівні — у порядку банку)
   var key = function(x){ var d = x.date.split('.'); return d[2] + d[1] + d[0] + (x.time || '00:00'); };
   var srt = function(arr){ return arr.map(function(x, i){ return {x:x, i:i, k:key(x)}; })
@@ -24221,13 +24281,53 @@ function bankFetch(params){
       if (ibs[String(a).replace(/\s+/g, '').toUpperCase()]) tokFilter[k] = 1; }); });
     if (!Object.keys(tokFilter).length) return {ok:false, error:'Для локації «' + loc + '» немає рахунків під токенами банку (перевір «Реквізити_Локацій»)'};
   }
+  _BANK_TM = {}; var _tA = Date.now();
   var r = _bankFetchCore(from, to, tokFilter);
-  var _bpAdded = _bankPurposeUpsert(r.groups);   // v7.567: призначення платежів для приміток
+  var _tB = Date.now(), _bpAdded = _bankPurposeUpsert(r.groups);   // v7.567: призначення платежів для приміток
+  _BANK_TM.purpose = Date.now() - _tB; _tB = Date.now();
   try { _rcPendIngest(r.groups); } catch(_pi){}   // v7.656
+  _BANK_TM.rcIngest = Date.now() - _tB; _tB = Date.now();
   try { _opxPendIngest(r.groups); } catch(_oi){}   // v7.671 витрати: кожне «З банку» поповнює «Залишилось рознести»
+  _BANK_TM.opxIngest = Date.now() - _tB;
+  // v7.781 (лише читання): локації рахунків виписки й усі власні рахунки — у тій самій відповіді; сторінка не робить окремих
+  //   resolveIbanLocs і bankStatus (кожен окремий запуск — ще 5–10 с, bankStatus на проді до 80 с)
+  _tB = Date.now(); var _locOf = null, _own = [];
+  try { _locOf = resolveIbanLocs(r.groups.filter(function(g){ return g.iban && !g.office && !g.service; }).map(function(g){ return g.iban; }).join(',')).map || {}; } catch(_lo){ _locOf = null; }
+  try { var _tk = _pbTokens(); Object.keys(_tk).forEach(function(k){ Object.keys(_tk[k].accounts || {}).forEach(function(a){ _own.push(a); }); }); } catch(_ow){ _own = null; }
+  _BANK_TM.extras = Date.now() - _tB;
+  // v7.781 (з v7.775, без фонової черги): обрано локацію і сторінка просить pv=1 — прев'ю її рахунків у тій самій відповіді (один запуск замість 1 + N)
+  var _pvs = null;
+  if (loc && String(params.pv || '') === '1' && _locOf){ _tB = Date.now(); _RCPV_TM = {}; try { _pvs = _bankLocPreviews(r.groups, loc, _locOf, _own || []); } catch(_pe){ _pvs = null; } _BANK_TM.previews = Date.now() - _tB; _BANK_TM.pv = _RCPV_TM; }
+  _BANK_TM.total = Date.now() - _tA; _BANK_TM.tokens = tokFilter ? Object.keys(tokFilter).length : Object.keys(_pbTokens()).length;
   return {ok:!r.errors.length || r.groups.length > 0, from:from, to:to, groups:r.groups, errors:r.errors, purposesAdded:_bpAdded, purposesError:_BANK_PURPOSE_ERR,
           count:r.groups.reduce(function(a, g){ return a + g.payments.length + g.expenses.length; }, 0),
-          bankTotal:r.total, notReal:r.notReal, loc:loc || ''};   // v7.378: для звірки «у банку N — показано M»
+          bankTotal:r.total, notReal:r.notReal, loc:loc || '', tm:_BANK_TM, locOf:_locOf, own:_own, previews:_pvs};   // v7.378: для звірки «у банку N — показано M»; v7.781 tm — заміри етапів, мс
+}
+// v7.781 (з v7.775): підпис рядків прев'ю — однаковий на сторінці (reconcile.html _rcPvSig): сторінка бере серверне прев'ю лише при збігу.
+function _rcPvSig(pays){ return (pays || []).map(function(x){ return String(x.ref || '') + '|' + Number(x.amount || 0) + '|' + String(x.date || '') + '|' + String(x.time || ''); }).join(';'); }
+var _RC_INTERNAL_RE_S = /переказ\s+(між\s+(власними\s+)?рахунками|власних\s+коштів|коштів\s+між\s+рахунками)|між\s+власними\s+рахунками/i;   // = _RC_INTERNAL_RE сторінки
+// Чиста (тест): надходження, які сторінка відправила б на прев'ю (без внутрішніх переказів), — як _rcCutInternal сторінки
+function _rcPvPays(g, own){
+  return (g.payments || []).filter(function(x){ if (x.internal) return false; var a = String(x.account || '').replace(/\s+/g, '').toUpperCase();
+    if (a && own[a]) return false; return !_RC_INTERNAL_RE_S.test(String(x.purpose || '')); });
+}
+var BANK_PV_MS = 45000;
+// Прев'ю рахунків локації (лише читання) з кешем запуску: картки, індекс платників, Payment — один раз на всі рахунки.
+function _bankLocPreviews(groups, loc, locOf, ownList){
+  var own = {}, out = {}, t0 = Date.now();
+  (ownList || []).forEach(function(a){ own[String(a).replace(/\s+/g, '').toUpperCase()] = 1; });
+  (groups || []).forEach(function(g){ if (g.iban) own[String(g.iban).replace(/\s+/g, '').toUpperCase()] = 1; });
+  _XM = {};
+  try {
+    (groups || []).forEach(function(g){
+      if (Date.now() - t0 > BANK_PV_MS || g.office || g.service) return;
+      var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase(); if (locOf[ib] !== loc) return;
+      var pays = _rcPvPays(g, own); if (!pays.length) return;
+      var pv; try { pv = reconcilePreview({iban:g.iban, payments:pays}); } catch(e){ pv = {ok:false, error:String(e && e.message || e)}; }
+      out[g.iban] = {sig:_rcPvSig(pays), pv:pv};
+    });
+  } finally { _XM = null; }
+  return out;
 }
 // Нічний прогін: забирає «вчора» по всіх токенах лише для реєстру покриття (внесення — після перегляду CFO).
 // v7.534: автозвірка заявок — лише в банківські дні (пн–пт). Виписка — за INV_AUTO_LOOKBACK днів до вчора: заявку часто
@@ -24430,7 +24530,7 @@ function _rcAutoPiggy(){
             if (pk.items.length && (Date.now() - _EXEC_T0) > RC_AUTO_APPLY_MAX_MS){   // v7.655: на внесення не лишилось часу — наступний тік (без зарахування спроби)
               done = false; st.tries[ib]--; st.wait -= pk.wait; st.none -= pk.none; break; }
             if (pk.items.length){
-              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items}); _xmDrop('paydata|'); _xmDrop('rclog');   // v7.697: після запису — свіжі Payment і журнал
+              var ap = reconcileApply({iban:ib, by:RC_AUTO_BY, items:pk.items}); _xmDrop('paydata|'); _xmDrop('rclog'); _xmDrop('rclogd'); _cacheBump('rclog');   // v7.697: після запису — свіжі Payment і журнал; v7.781 похідні журналу
               if (!ap.ok){ st.failed.push(ib.slice(-4) + ': ' + ap.error); st.wait += pk.items.length; continue; }
               (ap.details || []).forEach(function(d, i){ var it = pk.items[i] || {};
                 if (d.status === 'written') st.applied.push({loc:pv.loc, child:d.childName, amount:it.amount, ref:it.ref});
@@ -32595,6 +32695,14 @@ function _rcIsTechPayer(payer, rec){
 //   (картка) батьки з CRM (мама/тато/підписант).
 // Один платник може мати кілька дітей (брати-сестри) → значення = СПИСОК (dedup по childName).
 // Повертає {index, diag:{bjColDetected, fromChild, fromBJ, fromCard}}.
+// v7.781 (з v7.779): картки для індексу платників — 7 полів, gzip у кеші 10 хв, ключ — версія 'clients' (скидає будь-який запис картки)
+var PAYER_CARD_F = ['Локація', 'Статус', 'Група', 'ПІБ дитини', 'ПІБ мами', 'ПІБ тата', 'Підписант договору'];
+function _payerCardsSlim(cli){ return {ok:!!(cli && cli.ok), data:((cli && cli.data) || []).map(function(o){ var x = {}; PAYER_CARD_F.forEach(function(f){ x[f] = o[f] == null ? '' : o[f]; }); return x; })}; }
+function _payerCards(){
+  var ck = 'paycards_' + _cacheVer('clients'), hit = _cacheGzGetBig(ck); if (hit && hit.ok) return hit;
+  var d = _payerCardsSlim(getClients()); if (d.ok) _cacheGzPutBig(ck, d, 600);
+  return d;
+}
 function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з файлу Payment того року
   var idx = {};   // surnameKey -> [{childName, row(0-based; -1 якщо лише з CRM), group}]
   // v7.253: діагностика показує ПОВНИЙ шлях рядка — скільки прочитано з файлу,
@@ -32602,7 +32710,7 @@ function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з ф
   // скільки дублів схлопнуто. scanned vs roster = поведінка до і після правила.
   var diag = { bjColDetected:false, fromChild:0, fromBJ:0, fromCard:0,
                scanned:0, droppedBlock:0, droppedNoCard:0, mergedDup:0, cardRule:false, badKeys:[] };
-  var cli = _xm('clients', function(){ return getClients(); });   // v7.697 кеш запуску; v7.595: раніше — для статистики імен (ключі батьків)
+  var cli = _xm('payercards', _payerCards);   // v7.781: лише потрібні поля карток, кеш між запусками (було: повний getClients 2–17 с на кожне прев'ю); v7.697 кеш запуску
   var _st = _rcNameStats(((cli && cli.ok && cli.data) || []).reduce(function(a, o){ a.push(o['ПІБ дитини'], o['ПІБ мами'], o['ПІБ тата']); return a; }, []));
   function addParent(src, child, from){   // v7.595: поле батьків / сторони договору — лише справжнє прізвище
     var pk = _rcParentKey(src, _st);
@@ -32634,7 +32742,7 @@ function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з ф
   if (reg && reg.sheetId){
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
-    var data = sh.getDataRange().getValues();
+    var data = _xm('paydata|' + reg.sheetId + '|' + sh.getName(), function(){ return sh.getDataRange().getValues(); });   // v7.781: те саме читання, що й у прев'ю (було двічі за запуск)
     var partyCol = _detectContractPartyCol(data);
     diag.bjColDetected = (partyCol >= 0);
     var curGroup = '', curRaw = '';
@@ -32758,6 +32866,43 @@ function _scanRecordForChildren(rec, idx){
 
 // v7.566: на кого вже внесено платіж — рядки «Звірки_Платежів» (0 Коли, 1 Ким, 2 Локація, 5 Референс, 7 Дитина, 8 Рядок,
 //   9 Місяць, 10 Колонка, 11 Сума, 14 Ключ дедупу) за референсом. Чиста функція (тест): lv — значення аркуша з шапкою.
+// v7.781 (з v7.778): похідні «Звірки_Платежів» для прев'ю — {refs: ключі дедупу (+ база розбиття), proc: {лок|IBAN: [дати]}, by: _rcAppliedByRef}
+//   Чиста частина (тест) — _rcLogBuild; кеш — gzip у CacheService 30 хв, ключ = рядків у журналі + версія 'rclog' (внесення/скасування).
+function _rcLogBuild(lv){
+  var refs = {}, proc = {}, by = {};
+  for (var lr = 1; lr < (lv || []).length; lr++){
+    var row = lv[lr], _k = trim(row[14]); if (_k) refs[_k] = true;
+    if (_k.indexOf('REF|') === 0 && trim(row[RC_SPLIT_COL - 1])) refs['REF|' + _rcSplitBase(_k.slice(4), row[RC_SPLIT_COL - 1])] = true;
+    var pk = trim(row[2]) + '|' + String(row[3] || '').replace(/\s+/g, '').toUpperCase(), dd = trim(row[4]);
+    if (dd){ var pl = proc[pk] || (proc[pk] = []); if (pl.indexOf(dd) < 0) pl.push(dd); }
+  }
+  var ab = _rcAppliedByRef(lv);
+  Object.keys(ab).forEach(function(k){ by[k] = ab[k].map(function(e){ var o = {}; ['child','row','month','col','amount','loc','by','split'].forEach(function(f){ if (e[f] !== undefined) o[f] = e[f]; });
+    o._at = e._atRaw instanceof Date ? e._atRaw.getTime() : (e._atRaw == null ? '' : String(e._atRaw)); return o; }); });
+  return {refs:refs, proc:proc, by:by};
+}
+function _rcLogHydrate(d){
+  Object.keys(d.by || {}).forEach(function(k){ d.by[k] = d.by[k].map(function(o){ var raw = o._at; delete o._at; return _rcLazyAt(o, typeof raw === 'number' ? new Date(raw) : raw); }); });
+  return d;
+}
+function _rcLogDerived(){
+  return _xm('rclogd', function(){
+    var sh = _getReconcileLogSheet(), lr = sh.getLastRow(), ck = 'rclogd_' + _cacheVer('rclog') + '_' + lr;
+    var hit = _cacheGzGetBig(ck); if (hit && hit.refs) return _rcLogHydrate(hit);
+    var d = _rcLogBuild(sh.getDataRange().getValues());
+    _cacheGzPutBig(ck, d, 1800);
+    return _rcLogHydrate(JSON.parse(JSON.stringify(d)));
+  });
+}
+// v7.781 (з v7.777): поле at (дд.мм.рррр гг:хх, Київ) обчислюється при першому зверненні; у JSON — те саме значення
+function _rcLazyAt(o, raw){
+  var v = null, done = false;
+  Object.defineProperty(o, '_atRaw', {enumerable:false, configurable:true, value:raw});
+  Object.defineProperty(o, 'at', {enumerable:true, configurable:true,
+    get:function(){ if (!done){ done = true; v = (raw instanceof Date) ? Utilities.formatDate(raw, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(raw || ''); } return v; },
+    set:function(x){ done = true; v = x; }});
+  return o;
+}
 function _rcAppliedByRef(lv){
   var out = {};
   for (var r = 1; r < (lv || []).length; r++){
@@ -32765,9 +32910,9 @@ function _rcAppliedByRef(lv){
     if (key.indexOf('UNDO|') === 0) continue;   // v7.644: скасоване автовнесення — не «вже внесено»
     var k = (key.indexOf('REF|') === 0) ? key.slice(4) : ref;
     if (!k) continue;
-    var at = row[0]; at = (at instanceof Date) ? Utilities.formatDate(at, 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(at || '');
     var _e = {child:trim(String(row[7] || '')), row:Number(row[8]) || 0, month:Number(row[9]) || 0,
-      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), at:at, by:trim(String(row[1] || ''))};
+      col:trim(String(row[10] || '')), amount:Number(row[11]) || 0, loc:trim(String(row[2] || '')), by:trim(String(row[1] || ''))};
+    _rcLazyAt(_e, row[0]);   // v7.781: дата — лише коли знадобиться (було: formatDate на КОЖЕН рядок журналу, 3–5 с на прев'ю)
     (out[k] = out[k] || []).push(_e);
     var _b = _rcSplitBase(k, row[RC_SPLIT_COL - 1]);   // v7.637: частина розбиття — і під базовим референсом
     if (_b !== k){ _e.split = trim(String(row[RC_SPLIT_COL - 1] || '')); (out[_b] = out[_b] || []).push(_e); }
@@ -32938,7 +33083,9 @@ function _reconcilePreviewY(body, year){
     body = body || {};
     var iban = trim(body.iban);
     var payments = body.payments || [];
+    var _q0 = Date.now(), _qm = function(k){ var t = Date.now(); _RCPV_TM[k] = (_RCPV_TM[k] || 0) + (t - _q0); _q0 = t; };   // v7.781 заміри етапів прев'ю (мс)
     var acct = _xm('acct|' + iban, function(){ return _resolveAccountByIban(iban); });   // v7.697: кеш запуску
+    _qm('acct');
     if (!acct || !acct.loc) return {ok:false, error:'Рахунок "' + iban + '" не знайдено в Реквізити_Локацій'};
     var loc = acct.loc, type = acct.type;
 
@@ -32947,7 +33094,9 @@ function _reconcilePreviewY(body, year){
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var paySh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
     var data = _xm('paydata|' + reg.sheetId + '|' + paySh.getName(), function(){ return paySh.getDataRange().getValues(); });   // v7.697
+    _qm('payFile');
     var built = _xmClone('payidx|' + loc + '|' + year, function(){ return _buildPayerIndex(loc, year); });
+    _qm('payerIdx');
     var idx = built.index;
     // v7.383: рахунок хоста, яким користується й під-локація (PAY_SUBLOCATIONS.shareHostAccounts) — додаємо її дітей.
     // Під-локація лежить у ТОМУ Ж файлі Payment, тож номери рядків її дітей — з цього ж аркуша.
@@ -32999,16 +33148,12 @@ function _reconcilePreviewY(body, year){
     // Дати, що вже звірялися (для цього loc+iban) — м'яке попередження «день уже оброблено».
     var processed = {}, appliedRefs = {};   // v7.376: референси, уже внесені (ключ дедупу «REF|…», як у reconcileApply)
     var ibanN = iban.replace(/\s+/g, '').toUpperCase();
-    var logSh0 = _getReconcileLogSheet();
-    var lv0 = _xm('rclog', function(){ return logSh0.getDataRange().getValues(); });   // v7.697
-    var _appliedBy = _rcAppliedByRef(lv0);   // v7.566
-    for (var lr = 1; lr < lv0.length; lr++){
-      var _k = trim(lv0[lr][14]); if (_k) appliedRefs[_k] = true;
-      if (_k.indexOf('REF|') === 0 && trim(lv0[lr][RC_SPLIT_COL - 1])) appliedRefs['REF|' + _rcSplitBase(_k.slice(4), lv0[lr][RC_SPLIT_COL - 1])] = true;   // v7.637
-      if (trim(lv0[lr][2]) === loc && String(lv0[lr][3] || '').replace(/\s+/g, '').toUpperCase() === ibanN){
-        var dd = trim(lv0[lr][4]); if (dd) processed[dd] = true;
-      }
-    }
+    _qm('family');
+    var _LD = _rcLogDerived();   // v7.781: похідні журналу — кеш між запусками (ключ: рядків у журналі + версія rclog)
+    var _appliedBy = _LD.by;   // v7.566
+    appliedRefs = _LD.refs;
+    (_LD.proc[loc + '|' + ibanN] || []).forEach(function(dd){ processed[dd] = true; });
+    _qm('rcLog');
 
     var rows = payments.map(function(rec, i){
       var payer = _extractPayer(rec);

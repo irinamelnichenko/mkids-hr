@@ -779,7 +779,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.566: звірка, «вже внесено» — на кого внесено (Школа 228, К3_транз.рахунок, листопад) ──
 {
   const Ut = {formatDate: (d) => '19.11.2026 08:13'};
-  const Z = new Function('Utilities', 'trim', [fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const Z = new Function('Utilities', 'trim', [fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
   const H = ['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу'];
   const L = (ref, child, row, col, amt, key) => [new Date(), 'Мельніченко Ірина (CFO)', 'Школа 228', 'UA72…925', '02.11.2026', ref, 'K3_транз.рахунок платежі BP 3500306', child, row, 11, col, amt, 0, amt, key === undefined ? 'REF|' + ref : key];
   const A = Z._rcAppliedByRef([H,
@@ -2053,7 +2053,7 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
 
 // ── v7.637: розбиття одного надходження на кількох дітей ──
 if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
-  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcLazyAt','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
     '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply, _rcAcctKinds: (typeof _rcAcctKinds === "function" ? _rcAcctKinds : null)};')({formatDate: () => '01.12.2026 10:00'});
   // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
   const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];
@@ -3896,6 +3896,52 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
      pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
     {bal: [true, true, false, true, false], refresh: [false, true], auto: [true, true, false], post: [true, true, true, false, false, false, false], gate: true, fd: true, rc: true, pages: true});
+}
+
+// v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
+{
+  const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});
+  let calls = [];
+  const F = new Function('UrlFetchApp', 'Utilities', '_pbTransactions', 'var PB_BASE = "B/", _PB_LAST_CALL = 0;\n' + fn('_pbParse') + '\n' + fn('_pbDmy') + '\n' + fn('_pbTransactionsMulti') + '\nreturn _pbTransactionsMulti;');
+  const plan = {a: [mk(200, {status:'SUCCESS', transactions:[{ID:1}], exist_next_page:true, next_page_id:'p2'}), mk(200, {status:'SUCCESS', transactions:[{ID:2}], exist_next_page:false})],
+                b: [mk(500, {status:'ERROR'}), mk(200, {status:'SUCCESS', transactions:[{ID:3}]})],
+                c: [mk(429, {status:'ERROR', message:'Too many requests'})], d: [mk(400, {status:'ERROR', message:'bad token'})]};
+  const U = {fetchAll: (reqs) => { calls.push(reqs.length); return reqs.map((r) => plan[r.headers.token].shift()); }};
+  const M = F(U, {sleep: () => {}}, () => ({ok:true, items:[{ID:9}], seq:true}));
+  const o = M([{k:'a', token:'a'}, {k:'b', token:'b'}, {k:'c', token:'c'}, {k:'d', token:'d'}], '2026-12-01', '2026-12-02');
+  check('банк v7.781: паралельне читання виписки', 'усі юрособи одним fetchAll на раунд; друга сторінка — наступний раунд; 5xx — повтор; 429 — по черзі; погана відповідь — помилка цього токена',
+    {a: o.a.items.map((x) => x.ID), b: o.b.items.map((x) => x.ID), c: o.c.seq === true, d: o.d.ok, rounds: calls},
+    {a: [1, 2], b: [3], c: true, d: false, rounds: [4, 2]});
+}
+
+// v7.777: кеш похідних журналу звірок — після JSON (кеш) і відновлення те саме, що прямий підрахунок
+{
+  const Ut = {formatDate: (d) => 'F' + d.getTime()};
+  const Z = new Function('Utilities', 'trim', [varLine('RC_SPLIT_COL'), fn('_rcSplitBase'), fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcLogBuild'), fn('_rcLogHydrate')].join('\n') + '\nreturn {ab:_rcAppliedByRef, build:_rcLogBuild, hyd:_rcLogHydrate};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const row = (at, ref, child, key, split) => { const r = [at, 'CFO', 'Бігова', 'UA 11', '22.12.2026', ref, 'П', child, 5, 12, 'BA', 100, 0, 100, key]; while (r.length < 40) r.push(''); if (split) r[Number((src.match(/RC_SPLIT_COL = (\d+)/) || [0, 17])[1]) - 1] = split; return r; };
+  const lv = [['h'], row(new Date(1000), 'R1', 'Аня', 'REF|R1'), row('12.12.2026 10:00', 'R2', 'Боря', 'REF|R2', '1/2'), row(new Date(2000), 'R3', 'Віка', 'UNDO|R3')];
+  const direct = JSON.stringify(Z.ab(lv)), cached = Z.hyd(JSON.parse(JSON.stringify(Z.build(lv))));
+  check('прев\'ю звірки v7.781: кеш журналу = прямий підрахунок', 'референси, дні рахунку і «на кого внесено» (з датою) однакові після кешу; дата лінива',
+    {by: JSON.stringify(cached.by) === direct, refs: Object.keys(cached.refs).sort(), proc: cached.proc['Бігова|UA11']},
+    {by: true, refs: Object.keys(Z.build(lv).refs).sort(), proc: ['22.12.2026']});
+}
+
+// v7.781: серверне прев'ю рахунків локації у bankFetch — ті самі рядки, що й сторінка (без фонової черги)
+{
+  const rcH = fs.readFileSync(path.join(__dirname, '..', '..', 'reconcile.html'), 'utf8');
+  const pg = (name) => { const i = rcH.indexOf('function ' + name + '('); let d = 0, j = rcH.indexOf('{', i); for (; j < rcH.length; j++){ if (rcH[j] === '{') d++; else if (rcH[j] === '}' && !--d) break; } return rcH.slice(i, j + 1); };
+  const reLine = (rcH.match(/var _RC_INTERNAL_RE=[^\n]*/) || [''])[0];
+  const P = new Function(reLine + '\n' + pg('_rcIsInternal') + '\n' + pg('_rcPvSig') + '\nreturn {isInt:_rcIsInternal, sig:_rcPvSig};')();
+  const S2 = new Function((src.match(/var _RC_INTERNAL_RE_S = [^\n]*/) || [''])[0] + '\n' + fn('_rcPvPays') + '\n' + fn('_rcPvSig') + '\nreturn {pays:_rcPvPays, sig:_rcPvSig};')();
+  const own = {UA1: 1, UA2: 1};
+  const g = {payments: [{ref:'a', amount:100, date:'22.12.2026', time:'10:00', account:'UA9'}, {ref:'b', amount:5, date:'22.12.2026', account:'UA2'}, {ref:'c', amount:7, date:'22.12.2026', internal:true},
+                        {ref:'d', amount:9, date:'22.12.2026', purpose:'Переказ власних коштів'}, {ref:'e', amount:1.5, date:'22.12.2026', purpose:'за навчання'}]};
+  const pageKeep = g.payments.filter((x) => !P.isInt(x, own));
+  check('виписка v7.781: прев\'ю сервер = сторінка', 'надходження без внутрішніх переказів і підпис рядків однакові; облік синхронно (без черги), прев\'ю з кешем запуску',
+    {same: S2.sig(S2.pays(g, own)) === P.sig(pageKeep), keep: S2.pays(g, own).map((x) => x.ref), re: !!reLine,
+     page: /&pv=1/.test(rcH) && /_rcPvSig\(pr\.payments\)/.test(rcH) && /j\.own/.test(rcH), xm: /_XM = \{\};[\s\S]*finally \{ _XM = null; \}/.test(fn('_bankLocPreviews')),
+     sync: /_bankCoverWrite\(cover\)/.test(fn('_bankFetchCore')) && /_bankPurposeUpsert\(r\.groups\)/.test(fn('bankFetch'))},
+    {same: true, keep: ['a', 'e'], re: true, page: true, xm: true, sync: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
