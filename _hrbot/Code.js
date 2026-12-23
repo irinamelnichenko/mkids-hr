@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.0';
+var HRB_VER = 'hrbot v1.1';   // v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -42,6 +42,8 @@ function doPost(e){
     else if (b.action === 'hrPurgeRequest') r = hrPurgeRequest(b);
     else if (b.action === 'hrBotBench')     r = hrBotBench(b);
     else if (b.action === 'hrSetConfig')    r = hrSetConfig(b);
+    else if (b.action === 'hrSelfTest')     r = hrSelfTest(b);
+    else if (b.action === 'hrDriveRoot')    r = (function(){ var id = _hrDriveRoot(); return {ok:true, id:id, url:_hrFolderUrl(id)}; })();
     else if (b.action === 'hrCrmCheck')     r = (function(){ var t = Date.now(), x = _hrCrmAuth('__hrbot_probe__', 'x'); return {ok:true, crmReachable:!!(x && x.error && !/недоступна|не задано/.test(x.error)), answer:x.error, ms:Date.now() - t}; })();   // зв'язок із CRM (неіснуючий логін)
     else r = {ok:false, error:'Unknown action'};
     return _hrJson(r);
@@ -172,6 +174,7 @@ var HR_PAGE = 40;
 // v7.748: швидкість — Script Properties читаємо ОДИН раз на виконання; довідники — CacheService (HR_CACHE_TTL)
 var _HR_ACQ = false;   // v7.748: релей /hr уже відповів на callback (answerCallbackQuery у відповіді на вебхук)
 var HR_CACHE_TTL = 600, _HR_PROPS = null, _HR_MEMO = {}, _HR_NOCACHE = false, _HR_STUB = null;
+var _HR_PRIV_STUB = '', _HR_FAKE_FILE = false, _HR_GROUP_SENT = null, _HR_PRIV_LOG = null;   // v1.1 hrSelfTest: приват — без надсилання, група — справжня (id повідомлень збираємо)
 function _hrProp(k){
   if (_HR_NOCACHE) return PropertiesService.getScriptProperties().getProperty(k) || '';
   if (!_HR_PROPS) _HR_PROPS = PropertiesService.getScriptProperties().getProperties();
@@ -209,7 +212,7 @@ function _hrCacheDrop(key){ delete _HR_MEMO[key]; try { CacheService.getScriptCa
 // кілька викликів Telegram паралельно (UrlFetchApp.fetchAll) — напр. answerCallbackQuery + прибрати кнопки
 function _hrApiAll(calls){
   var tok = _hrProp('HR_BOT_TOKEN'); if (!tok) return calls.map(function(){ return {ok:false, description:'no HR_BOT_TOKEN'}; });
-  if (_HR_STUB) return calls.map(function(c){ _HR_STUB.push(c[0]); return {ok:true, result:{message_id:0}}; });
+  if (_HR_STUB || _HR_PRIV_STUB) return calls.map(function(c){ return _HR_STUB ? (_HR_STUB.push(c[0]), {ok:true, result:{message_id:0}}) : _hrApi(c[0], c[1]); });
   try {
     return UrlFetchApp.fetchAll(calls.map(function(c){ return {url:'https://api.telegram.org/bot' + tok + '/' + c[0], method:'post', contentType:'application/json',
       payload:JSON.stringify(c[1] || {}), muteHttpExceptions:true}; })).map(function(r){ try { return JSON.parse(r.getContentText()); } catch(_j){ return {ok:false}; } });
@@ -219,10 +222,13 @@ function _hrApi(method, payload){
   var tok = _hrProp('HR_BOT_TOKEN');
   if (!tok) return {ok:false, description:'no HR_BOT_TOKEN'};
   if (_HR_STUB && method !== 'getMe'){ _HR_STUB.push(method); return {ok:true, result:{message_id:0}}; }   // hrBotBench: без надсилання
+  if (_HR_PRIV_STUB && payload && String(payload.chat_id || payload.callback_query_id && _HR_PRIV_STUB) === String(_HR_PRIV_STUB)){ if (_HR_PRIV_LOG && payload.text) _HR_PRIV_LOG.push(String(payload.text).slice(0, 160)); return {ok:true, result:{message_id:0}}; }
   try {
     var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + tok + '/' + method, {
       method:'post', contentType:'application/json', payload:JSON.stringify(payload || {}), muteHttpExceptions:true});
-    return JSON.parse(res.getContentText());
+    var jr = JSON.parse(res.getContentText());
+    if (_HR_GROUP_SENT && method === 'sendMessage' && jr && jr.ok) _HR_GROUP_SENT.push({chat:payload.chat_id, mid:jr.result.message_id});
+    return jr;
   } catch(e){ return {ok:false, description:String(e && e.message || e)}; }
 }
 function _hrSend(chatId, text, extra){
@@ -471,11 +477,15 @@ function _hrEmpFolder(legal, pib){ return _hrChildFolder(_hrChildFolder(_hrDrive
 function _hrFolderUrl(id){ return 'https://drive.google.com/drive/folders/' + id; }
 // файл з Telegram → папка працівника; {id, url, name} або {error}
 function _hrSaveTgFile(fileId, ext, docName, legal, pib){
+  var resp;
+  if (_HR_FAKE_FILE){ ext = 'txt'; resp = {getBlob:function(){ return Utilities.newBlob('ТЕСТ hrSelfTest ' + docName, 'text/plain'); }}; }   // v1.1: тестовий документ без Telegram
+  else {
   var gf = _hrApi('getFile', {file_id:fileId});
   if (!gf || !gf.ok || !gf.result || !gf.result.file_path) return {error:'Telegram не віддав файл: ' + ((gf && gf.description) || '?')};
-  var resp = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + _hrProp('HR_BOT_TOKEN') + '/' + gf.result.file_path, {muteHttpExceptions:true});
+  resp = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + _hrProp('HR_BOT_TOKEN') + '/' + gf.result.file_path, {muteHttpExceptions:true});
   if (resp.getResponseCode() !== 200) return {error:'завантаження: HTTP ' + resp.getResponseCode()};
   if (!ext){ var m = /\.([A-Za-z0-9]{2,5})$/.exec(gf.result.file_path); ext = m ? m[1].toLowerCase() : 'jpg'; }
+  }
   var nm = docName.replace(/[\/\\]/g, '-') + '_' + pib + '_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy') + '.' + ext;
   var folder, file;
   try {
@@ -1081,4 +1091,61 @@ function hrBotStatus(){
   var t = {}; HR_TOPIC_ORDER.forEach(function(k){ t[HR_KINDS[k].topic] = _hrProp(HR_KINDS[k].topic) || ''; });
   return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, readAllGroup:!!(me && me.ok && me.result.can_read_all_group_messages), botInGroup:adm, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, driveRoot:_hrProp('HR_DRIVE_ROOT_ID'),
     webhook:info && info.result ? {url:String(info.result.url || '').replace(s || '@@', '***'), pending:info.result.pending_update_count, lastError:info.result.last_error_message || ''} : info};
+}
+
+// v1.1 hrSelfTest {key, loc?, keep?} — 4 заявки повним сценарієм від імені CFO (відпустка → прийнято, лікарняний → закрито → відхилено,
+//   прийом з 9 документами, звільнення із заявою). Приват CFO — без надсилання (текст у відповіді), група — справжні картки й правки.
+//   Документи — тестові .txt у «Кадри»/<Юрособа>/<ПІБ>. Наприкінці (без keep): hrPurgeRequest кожної заявки, решта повідомлень групи, файли й порожні тестові папки — в кошик.
+function hrSelfTest(p){
+  var tg = _hrCfoTgIds()[0]; if (!tg) return {ok:false, error:'немає прив\'язаного CFO'};
+  var P = PropertiesService.getScriptProperties(), saved = P.getProperty('HRST_' + tg), out = {ok:true, steps:[], ids:[], files:[]};
+  var u = _hrUserByTg(tg), cb = function(parts){ return _hrOnPrivateCb({id:'0', from:{id:tg}}, tg, tg, ['h'].concat(parts)); };
+  var tx = function(t){ return _hrOnPrivateText({text:t, message_id:0, chat:{id:tg, type:'private'}}, tg, tg); };
+  var file = function(){ return _hrOnPrivateFile({photo:[{file_id:'TEST'}], message_id:0}, tg, tg); };
+  var st = function(){ return _hrState(tg) || {}; }, log = function(k){ out.steps.push(k + ': ' + (st().step || 'готово')); };
+  var pickLoc = function(){ var s = st(); if (s.step === 'loc'){ var i = s.locs.indexOf(loc); cb(['l', String(i >= 0 ? i : 0)]); } };
+  var lastId = function(){ var rows = _hrReqRows(); return rows.length ? rows[rows.length - 1].id : ''; };
+  var loc = String(p.loc || 'Позняки');
+  _HR_PRIV_STUB = String(tg); _HR_FAKE_FILE = true; _HR_GROUP_SENT = []; _HR_PRIV_LOG = []; _HR_NOCACHE = true; _HR_PROPS = null; _HR_MEMO = {};
+  try {
+    P.deleteProperty('HRST_' + tg);
+    var emps = _hrEmployees().filter(function(e){ return e.loc === loc; }).sort(function(a, b){ return _hrEmpName(a) < _hrEmpName(b) ? -1 : 1; });
+    if (emps.length < 2) return {ok:false, error:'у ' + loc + ' замало працівників'};
+    var e1 = emps[0], e2 = emps[1];
+    // 1. відпустка
+    cb(['m', 'vac']); pickLoc(); cb(['e', String(e1.rowNum)]); cb(['t', 'a']); tx('01.06.2027'); tx('05.06.2027'); log('відпустка'); cb(['s', '']); var idV = lastId(); out.ids.push(idV);
+    // 2. лікарняний + закриття
+    cb(['m', 'sick']); pickLoc(); cb(['e', String(e1.rowNum)]); tx('10.06.2027'); log('лікарняний'); cb(['s', '']); var idS = lastId(); out.ids.push(idS);
+    cb(['m', 'sickc']); cb(['c', idS]); tx('12.06.2027'); log('закриття лікарняного');
+    // 3. прийом
+    cb(['m', 'hire']); pickLoc(); tx('Тестовий Кандидат Іванович'); cb(['o', '0']); cb(['j', '0']); tx('15.06.2027'); tx('18000');
+    for (var d = 0; d < HR_HIRE_DOCS.length; d++){ if (HR_HIRE_DOCS[d].skip) cb(['k', '']); else file(); }
+    log('прийом'); var hst = st(); (hst.docs || []).forEach(function(x){ if (x.fid) out.files.push(x.fid); }); cb(['s', '']); var idH = lastId(); out.ids.push(idH);
+    // 4. звільнення
+    cb(['m', 'fire']); pickLoc(); cb(['e', String(e2.rowNum)]); tx('20.06.2027'); file(); log('звільнення'); var fst = st(); (fst.docs || []).forEach(function(x){ if (x.fid) out.files.push(x.fid); }); cb(['s', '']); var idF = lastId(); out.ids.push(idF);
+    // рішення
+    out.decide = [_hrDecide(idV, u, HR_ST.OK, '', ''), _hrDecide(idS, u, HR_ST.NO, 'ТЕСТ: перевірка відхилення', '')];
+    out.rows = out.ids.map(function(id){ var r = _hrReqGet(id); if (!r) return {id:id, missing:true}; var o = _hrReqObj(r);
+      return {id:id, type:o['Тип'], emp:o['Працівник'], from:o['Дата з'], to:o['Дата по'], days:o['Днів'], status:o['Статус'], legal:o['Юрособа'], docs:String(o['Документи'] || '').split(',').length, folder:!!o['Папка документів'], card:!!o['TgMessageId'], warn:o['Попередження']}; });
+    out.root = _hrFolderUrl(_hrDriveRoot());
+  } catch(err){ out.ok = false; out.error = String(err && err.message || err).slice(0, 300); }
+  finally {
+    out.priv = _HR_PRIV_LOG.slice(-6); _HR_PRIV_STUB = ''; _HR_FAKE_FILE = false; _HR_PRIV_LOG = null;
+    var sent = _HR_GROUP_SENT || []; _HR_GROUP_SENT = null;
+    if (!p.keep){
+      out.purge = out.ids.filter(Boolean).map(function(id){ var r = hrPurgeRequest({id:id}); return id + ':' + (r.ok ? 'ok' : r.error); });
+      out.extraDeleted = 0; sent.forEach(function(m){ var dd = _hrApi('deleteMessage', {chat_id:m.chat, message_id:m.mid}); if (dd && dd.ok) out.extraDeleted++; });
+      var root = _hrProp('HR_DRIVE_ROOT_ID'), parents = {};
+      out.files.forEach(function(fid){ try { var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + fid + '?fields=parents'); (f.parents || []).forEach(function(x){ parents[x] = 1; });
+        _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + fid + '?fields=id', JSON.stringify({trashed:true})); } catch(_t){} });
+      out.foldersTrashed = 0;
+      var tryTrash = function(id){ if (!id || id === root) return; var l = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)&q=' + encodeURIComponent("'" + id + "' in parents and trashed = false"));
+        if (l.files && l.files.length) return; var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=parents');
+        _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id', JSON.stringify({trashed:true})); out.foldersTrashed++; (f.parents || []).forEach(tryTrash); };
+      Object.keys(parents).forEach(function(id){ try { tryTrash(id); } catch(_f){} });
+    }
+    P.deleteProperty('HRST_' + tg); if (saved) P.setProperty('HRST_' + tg, saved);
+    _HR_NOCACHE = false;
+  }
+  return out;
 }
