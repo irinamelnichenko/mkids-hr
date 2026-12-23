@@ -779,7 +779,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 // ── v7.566: звірка, «вже внесено» — на кого внесено (Школа 228, К3_транз.рахунок, листопад) ──
 {
   const Ut = {formatDate: (d) => '19.11.2026 08:13'};
-  const Z = new Function('Utilities', 'trim', [fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
+  const Z = new Function('Utilities', 'trim', [fn('_rcAppliedByRef'), fn('_rcColKind')].concat(src.indexOf('\nfunction _rcSplitBase(') >= 0 ? [varLine('RC_SPLIT_COL'), fn('_rcSplitBase')] : []).join('\n') + '\nreturn {_rcAppliedByRef, _rcColKind};')(Ut, (x) => String(x == null ? '' : x).trim());
   const H = ['Коли','Ким','Локація','IBAN','Дата платежу','Референс','Платник','Дитина','Рядок','Місяць','Колонка','Сума','Було','Стало','Ключ дедупу'];
   const L = (ref, child, row, col, amt, key) => [new Date(), 'Мельніченко Ірина (CFO)', 'Школа 228', 'UA72…925', '02.11.2026', ref, 'K3_транз.рахунок платежі BP 3500306', child, row, 11, col, amt, 0, amt, key === undefined ? 'REF|' + ref : key];
   const A = Z._rcAppliedByRef([H,
@@ -2053,7 +2053,7 @@ if (src.indexOf('\nfunction _vacSignCancel(') >= 0){
 
 // ── v7.637: розбиття одного надходження на кількох дітей ──
 if (src.indexOf('\nfunction _rcAutoSplit(') >= 0){
-  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcLazyAt','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
+  const R = new Function('Utilities', [varLine('RC_SPLIT_COL')].concat(src.indexOf('\nvar RC_AUTO_BY') >= 0 ? [varLine('RC_AUTO_BY')] : []).concat(['trim','_invMoneyUa','_bankMoney','_rcSplitBase','_rcSplitText','_rcAutoSplit','_factColForType','_rcAppliedByRef','reconcileApply'].concat(src.indexOf('\nfunction _reconcileApplyCore(') >= 0 ? ['_reconcileApplyCore'] : []).concat(src.indexOf('\nfunction _rcAcctKinds(') >= 0 ? ['_rcAcctKinds'] : []).map(fn)).join('\n') +
     '\nreturn {_rcSplitBase, _rcSplitText, _rcAutoSplit, _rcAppliedByRef, reconcileApply, _rcAcctKinds: (typeof _rcAcctKinds === "function" ? _rcAcctKinds : null)};')({formatDate: () => '01.12.2026 10:00'});
   // вигадані діти: платник Петренко Олена — мама двох дітей з прізвищем Коваль
   const C = [{childName: 'Коваль Марта', row: 10, group: 'Пізнайки'}, {childName: 'Коваль Ігор', row: 11, group: 'Карапузи'}, {childName: 'Коваль Ігор', row: 11}];
@@ -2812,11 +2812,9 @@ if (src.indexOf('RC_AUTO_MANUAL_RE') >= 0){
 // ── v7.658: фонові пропозиції — у межах денного ліміту; v7.659: ранкового підсумку немає ──
 if (src.indexOf('\nfunction _rcPendMayRun(') >= 0){
   const F = new Function(varLine('RC_PEND_DAY_MAX_MS') + '\n' + fn('_rcPendMayRun') + '\nreturn {M:_rcPendMayRun};')();
-  check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 5 хв на добу і не під час черги автовнесення',
-    {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,5*60000,false), busy:F.M(true,true,0,true)},
+  check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 8 хв на добу і не під час черги автовнесення',
+    {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,8*60000,false), busy:F.M(true,true,0,true)},
     {ok:true, clean:false, late:false, cap:false, busy:false});
-  check('пропозиції у фоні v7.773', 'кеш запуску _XM на весь тік, кілька рахунків до RC_PEND_TICK_MS, кеш скидається у finally',
-    {xm:/_XM = \{\};[\s\S]*while \(more && Date\.now\(\) - t0 < RC_PEND_TICK_MS\)[\s\S]*finally \{ _XM = null;/.test(fn('_rcPendPiggy'))}, {xm:true});
   const piggy = fn('_rcAutoPiggy');
   check('ранковий підсумок v7.659', 'вимкнено: тік автовнесення нічого не надсилає CFO, функцій підсумку немає',
     {send:/_invSend|RC_AUTO_SENT/.test(piggy), fns:/\nfunction _rcMorning(Text|Due)\(/.test(src)}, {send:false, fns:false});
@@ -3359,7 +3357,7 @@ if (src.indexOf('function flushLog()') >= 0){
   check('Бюджети v7.724', 'перший прохід — усі; далі лише локація зі зміною; через 6 год — повна перевірка локації', [Object.keys(s1).sort().join(','), Object.keys(s2).join(','), Object.keys(s3).join(',')], ['Оранж,Пуща', 'Оранж', 'Пуща']);
   check('Журнал помилок v7.724', 'хто й локація', [S._errWho({id:5, role:'director', loc:'Пуща', name:'Олена'}, {req:1, loc:'Пуща'}).who, S._errWho(null, null).who, S._errWho(null, {req:1, actorId:'7', loc:'Оранж'}).loc, S._errWho({id:1, role:'cfo', cli:true}, {req:1}).who],
     ['Олена (director)', 'система (тригер)', 'Оранж', 'id 1 (cfo) · термінал']);
-  check('Кеш звірки v7.724', 'getCatPending (v7.761 — 10 хв, група catpend)/getOpexPending/getRcPending/bankStatus — 5 хв, скидає запис', [/getCatPending:\s*\{ttl: 600,\s*ver: \['catpend'\]\}/.test(src), /bankStatus:\s*\{ttl: 300/.test(src), /\['anyw',\s*\/\.\/\]/.test(src)], [true, true, true]);
+  check('Кеш звірки v7.724', 'getCatPending/getOpexPending/getRcPending/bankStatus — 5 хв, скидає будь-який запис', [/getCatPending:\s*\{ttl: 300,\s*ver: \['anyw'\]\}/.test(src), /bankStatus:\s*\{ttl: 300/.test(src), /\['anyw',\s*\/\.\/\]/.test(src)], [true, true, true]);
   check('addGrowth v7.724', '11 колонок', /item\.by, item\.at, '\[\]', ''\]\]/.test(src), true);
 }
 
@@ -3537,7 +3535,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {tiles:true, od:[true, true, true, true, true], cred:[true, true, true, true, true, true], toggle:true, loc:[true, true, true], bt:'loc'});
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
   check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
-    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.7(5[4-9]|[6-9]\d)/.test(sw)}, {click:true, key:true, cache:true});
+    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.75[4-9]/.test(sw)}, {click:true, key:true, cache:true});
 }
 
 // ── v7.755: «🔴 Боржники» — ПІБ до 18 символів; «🛡 Захист CFO» — черга, звіт 09:00 особисто CFO, кнопка «Записати суму експорту» ──
@@ -3599,112 +3597,6 @@ if (src.indexOf('\nfunction _xProtCellText(') >= 0){
   const T = new Function(fn('_xProtCellText') + '\nreturn _xProtCellText;')();
   check('Захист CFO v7.757: формула в черзі — текстом', '«=…» і «+…» з апострофом (інакше #ERROR!), решта як є; шапка пишеться щоразу',
     {f:T('=500*8 (4000)'), p:T('+5'), n:T(4000), m:T('-300'), e:T(''), hdr:/setValues\(\[XPROT_HEADER\]\)/.test(fn('_xProtWrite'))}, {f:"'=500*8 (4000)", p:"'+5", n:'4000', m:'-300', e:'', hdr:true});
-}
-
-// ── v7.758: ранковий звіт здоров'я ──
-if (src.indexOf('\nfunction _healthText(') >= 0){
-  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const H = new Function('_htmlEsc', '_bankInt', 'Utilities', '_nextMonth', [varLine('QUOTA_WARN_MIN'), 'var HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;', varLine('HEALTH_CONTRACTS_SHEET'), 'function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }', ...['_xProtNum', '_xProtWasText', '_healthSkipIso', '_healthText', '_healthContractsDisk', '_healthMgmtNoContract', '_healthDropEnded', '_healthBankOld', '_healthCardYm'].map(fn),
-    'return {_healthText, _healthContractsDisk, _healthMgmtNoContract, _healthDropEnded, _healthBankOld, _healthCardYm};'].join('\n'))(esc, (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
-    {formatDate:(d, tz, f) => f === 'yyyy' ? String(d.getUTCFullYear()) : String(d.getUTCMonth() + 1)}, (m, y) => m === 12 ? {month:1, year:y + 1} : {month:m + 1, year:y});
-  const okD = {worker:[{path:'/health', code:200}], hooks:[{bot:'рахунки', pending:0, lastErr:''}], errs:{n:0, top:[]}, quota:{min:40}, cards:{sum:[], groups:[], missing:[], term:[], noCard:[]}, xprot:[], bank:[], contracts:{}};
-  const bad = JSON.parse(JSON.stringify(okD));
-  bad.worker.push({path:'/hr', code:502}); bad.errs = {n:3, top:[['inv', 2], ['rc', 1]]};
-  bad.cards.sum = [{loc:'Осокорки', name:'Ацеховський Ерік', payment:0, card:25500}]; bad.cards.groups = [{loc:'Бігова', name:'Волошина Вікторія', from:'Findi-Ki', to:'Preschool'}]; bad.cards.ym = '01.2027';
-  bad.xprot = [['ID1', 'Payment, допи', 'Школа 228', '228_27', 'S', 'Payment', 'F81', 'Сторожук Макар', '=1560+750 (2310)', 5040]];
-  bad.bank = [{date:'15.12.2026', iso:'2026-12-15', amount:25500, loc:'Позняки', purpose:'Оплата за навчання Іваненко'}]; bad.contracts = {'Позняки':2, 'Пуща':1}; bad.contractsMgmt = {'Хіміків (Благо)':3}; bad.contractsSrc = '«Договори_Диск»';
-  const r1 = H._healthText(okD, '22.12'), r2 = H._healthText(bad, '22.12');
-  check('Здоров\'я v7.758: текст звіту', 'усе гаразд — один рядок «✅ все ок»; інакше розділи з проблемами, кнопка на кожну клітинку CFO',
-    {ok:[r1.ok, r1.text, r1.keyboard.length], bad:[r2.ok, ['Система', 'воркер /hr: 502', 'помилок: 3', 'Ацеховський Ерік', 'Волошина Вікторія', 'F81 Сторожук Макар', '2 310 (формула =1560+750)', 'Не рознесено понад 3 дні', '25 500 ₴', 'Позняки 2, Пуща 1', 'управління: Хіміків (Благо) 3', 'Payment правильний, виправити картку'].every((x) => r2.text.indexOf(x) >= 0), r2.keyboard.map((k) => k[0].callback_data)]},
-    {ok:[true, '✅ все ок · 22.12', 0], bad:[false, true, ['xp|ID1']]});
-  check('Здоров\'я v7.758: договори, банк, місяць', 'без договору — active/adaptation без дати чи номера; нерознесені старші 3 днів, без червня–вересня 2026; місяць карток — наступний, не 06–09.2026',
-    {ct:H._healthContractsDisk([['Локація','Дитина','Дата','Сторона','Статус'], ['А','x','','','договір є'], ['А','y','','','папки немає'], ['Б','z','','','папка є, договору немає'], ['Борщагівка','q','','','папки немає'], [], ['ПАПКА В «ДІЮЧІ»…'], ['В','w','','','розірвано']], (l) => l === 'Борщагівка'),
-     mg:H._healthMgmtNoContract([{loc:'Хіміків (Благо)', status:'active', contract:'', raw:{}}, {loc:'Хіміків (Благо)', status:'active', contract:'2026-01-01', raw:{'Номер договору':'5'}}, {loc:'Позняки', status:'active', contract:'', raw:{}}]),
-     end:H._healthDropEnded([{loc:'А', name:'Х'}, {loc:'А', name:'У'}, {loc:'А', name:'Н'}], [{loc:'А', name:'Х', status:'terminated', end:'2027-01-01'}, {loc:'А', name:'У', status:'terminated', end:'2027-01-15'}], '2027-01-01').map((x) => x.name),
-     bank:H._healthBankOld([{iso:'2026-12-18'}, {iso:'2026-12-19'}, {iso:'2026-12-10'}, {iso:'2026-07-01'}], '2026-12-22', 3).map((x) => x.iso),
-     ym:[H._healthCardYm(new Date(Date.UTC(2026, 11, 22))), H._healthCardYm(new Date(Date.UTC(2026, 6, 10))), H._healthCardYm(new Date(Date.UTC(2026, 8, 10)))]},
-    {ct:{'А':1, 'Б':1}, mg:{'Хіміків (Благо)':1}, end:['У', 'Н'], bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
-  const hc = fn('_healthCollect');
-  check('Здоров\'я v7.758: лише читання, 09:00 пн–пт, особисто CFO', 'групи — dryRun:true; жодних setValue у файли; вихідні — пропуск; надсилання — INVOICE_CFO_CHAT_ID; пн–пт клітинки CFO — у цьому звіті',
-    {dry:/syncCardGroupsFromPayment\(\{dryRun:true, actorId:1\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('_healthPiggy')) && /_healthPiggy\(_t\)/.test(src), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
-     xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), marked:/\n\s+rows\.forEach\(function\(x\)\{ if \(sent\[x\[0\]\]\) x\[15\]/.test(fn('_healthReport__impl')), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
-    {dry:true, wk:true, to:true, xp:true, hour:true, marked:true, sid:true});
-  const due = new Function('var HEALTH_HOUR = 9;\n' + fn('_healthDue') + '\nreturn _healthDue;')();
-  check('Здоров\'я v7.759: коли звіт', 'пн–пт з 09:05 до 13:00, раз на добу, лише коли увімкнено і тік не зайнятий > 2 хв',
-    [due(0, 9, 4, true, true, '', 'D', 0), due(0, 9, 5, true, true, '', 'D', 0), due(0, 12, 59, true, true, '', 'D', 0), due(0, 13, 0, true, true, '', 'D', 0), due(0, 10, 0, false, true, '', 'D', 0), due(0, 10, 0, true, false, '', 'D', 0), due(0, 10, 0, true, true, 'D', 'D', 0), due(0, 10, 0, true, true, '', 'D', 130000)],
-    [false, true, true, false, false, false, false, false]);
-}
-
-// ── v7.761: різниці січня _27 — передоплата / онлайн / пізній старт; квота; вузький кеш ──
-if (src.indexOf('\nfunction _healthExcl(') >= 0){
-  const X = new Function('_coverFor', '_prepayDetMap', '_onlineFor', ['function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }',
-    'function _normNameVac(x){ return _nameFold(x); }', fn('_ymLast'), fn('_healthPrepayLeft'), fn('_healthLateStart'), fn('_healthExcl'),
-    'return {left:_healthPrepayLeft, late:_healthLateStart, excl:_healthExcl};'].join('\n'))(() => null, () => ({}), () => null);
-  const B = [15000, 15000, 15000, 15000, 15000, 15000, 140760, 0, 0, 0, 0, 0], sc = {credit:140760, lumps:[7], from:7, B:B};
-  const cards = [{loc:'Школа 228', name:'Зарецька Мар\'яна', fee:17000, contract:'2023-04-17'}, {loc:'Бровари', name:'Шевчук Демян', fee:19500, contract:'2026-12-14', adapt:'2027-03-01'},
-    {loc:'Осокорки', name:'Кармазін Лев', fee:27500, contract:'2023-02-22'}, {loc:'Школа Осокорки', name:'Матущенко Сара', fee:31000}, {loc:'Школа Осокорки', name:'Онлайн Дитя', fee:31000}];
-  const g = {cover:(ym, id, n) => n === 'Матущенко Сара' ? {from:'2026-09', to:'2027-06', promoId:'A3'} : null,
-    prepay:(l, y) => (l === 'Школа 228' && y === 2026 ? {'зарецька мар\'яна':sc} : {}), online:(l, n) => n === 'Онлайн Дитя' ? {sum:1} : null};
-  const why = (n, l) => X.excl({loc:l, name:n}, cards, 2027, 1, g);
-  check('Здоров\'я v7.761: що не різниця в січні _27', 'передоплата з реєстру чи з Payment минулого року із залишком, онлайн, старт пізніше січня — не різниця; решта — різниця',
-    {left:[X.left(sc, 17000), X.left(Object.assign({}, sc, {credit:80000}), 17000), X.left(null, 1)], late:[X.late(cards[1], '2027-01-31'), X.late(cards[0], '2027-01-31')],
-     why:[why('Зарецька Мар\'яна', 'Школа 228').indexOf('2026 (140760 грн, залишок ≈55760)') > 0, why('Шевчук Демян', 'Бровари'), why('Кармазін Лев', 'Осокорки'), why('Матущенко Сара', 'Школа Осокорки').slice(0, 2), why('Онлайн Дитя', 'Школа Осокорки')]},
-    {left:[55760, -5000, 0], late:['старт 01.03.2027', ''], why:[true, 'старт 01.03.2027', '', '💳', 'онлайн-навчання']});
-  const hb = fn('_healthCollect');
-  check('Здоров\'я v7.761: банк і списки', 'рахунки «Лише фінанси» та закриті локації не йдуть у «Не рознесено»; виключені різниці — окремим списком із причиною',
-    {fin:/_reqFinOnly\(r\)/.test(hb) && /finIb\[/.test(hb), closed:/_locClosed\(x\.loc\)/.test(hb), excl:/_healthExcl\(x, cardsAll, ym\.y, ym\.m\)/.test(hb), lists:/excl:d\.cards\.excl, bank:/.test(fn('_healthReport__impl'))},
-    {fin:true, closed:true, excl:true, lists:true});
-}
-if (src.indexOf('\nfunction _gcIsRead(') >= 0){
-  const bumped = [];
-  const G = new Function('_cacheBump', [ 'var GC_BUMP_RULES = ' + /\nvar GC_BUMP_RULES = (\[[\s\S]*?\n\]);/.exec(src)[1] + ';', fn('_gcIsRead'), fn('_gcBumpFor'), 'return _gcBumpFor;'].join('\n'))((g) => bumped.push(g));
-  const run = (a, b) => { bumped.length = 0; G(a, b); return bumped.slice().sort().join(','); };
-  const spec = /\nvar GET_CACHE_SPEC = \{([\s\S]*?)\n\};/.exec(src)[1], ver = (a) => (new RegExp('\\n\\s*' + a + ':\\s*\\{[^}]*ver:\\s*\\[([^\\]]*)\\]').exec('\n' + spec) || [])[1];
-  check('Кеш v7.761: скидання лише від потрібних записів', 'борги / звірка / огляд — свої групи, без «будь-який запис»; читання через POST нічого не скидає',
-    {ver:[ver('getDebtsLive'), ver('getCatPending'), ver('getOverviewAnalytics')],
-     reads:[run('getDebtsLive'), run('logClientError'), run('reconcilePreview'), run('payTermination', {dryRun:true})],
-     att:run('saveAttendanceMarks').split(',').indexOf('debts') < 0 && run('saveAttendanceMarks').split(',').indexOf('catpend') < 0,
-     lead:run('saveLead').indexOf('debts') < 0 && run('saveLead').indexOf('opexsal') < 0,
-     pay:run('saveClient').indexOf('debts') >= 0, cat:run('rcPendSkip').indexOf('catpend') >= 0, opx:run('opexAddExpenses').indexOf('opexsal') >= 0,
-     bump:/c\.put\('ver_opexsal'/.test(fn('_cacheBump')) && /c\.put\('ver_catpend'/.test(fn('_cacheBump'))},
-    {ver:["'pay', 'clients', 'debts'", "'catpend'", "'opexsal', 'payyear'"], reads:['', '', '', ''], att:true, lead:true, pay:true, cat:true, opx:true, bump:true});
-}
-if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
-  const Q = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', fn('_guardCanSkip'), fn('_guardClean'), fn('_guardMarkGroups'), 'return {skip:_guardCanSkip, clean:_guardClean, groups:_guardMarkGroups};'].join('\n'))();
-  const now = 10 * 86400000, last = {sig:'a', clean:true, at:now - 3600000};
-  check('Квота v7.761: гарантії пропускають незмінене', 'пропуск лише коли підпис той самий, минулий прогін чистий і свіжий (< 7 днів), не понеділок; запис/помилка — завжди наступний прогін',
-    {skip:[Q.skip(last, 'a', now, false), Q.skip(last, 'b', now, false), Q.skip(last, 'a', now, true), Q.skip({sig:'a', clean:false, at:now}, 'a', now, false), Q.skip({sig:'a', clean:true, at:0}, 'a', now, false), Q.skip(null, 'a', now, false)],
-     clean:[Q.clean({ok:true, cellsWritten:0}), Q.clean({ok:true, cellsWritten:3}), Q.clean({ok:false}), Q.clean({ok:true, notFound:['x']}), Q.clean({ok:true, delegated:true})],
-     groups:Object.keys(Q.groups([['Дата', 'Локація', 'x'], ['2027-01-05', 'Бігова', 1], ['2027-01-09', 'Бігова', 2], ['2026-12-30', 'Бігова', 3], ['2027-01-05', 'Кругла', 4]])).sort(),
-     audit:/_guardCanSkip\(_gl\[_ak\], _as, Date\.now\(\), st\.full\)/.test(fn('_auditExpRun')) && /full:_guardFullDay\(now\), sigs:_auditExpSigs/.test(fn('_auditExpPiggy')) && /return \{\};   \/\/ відмітки не прочитано/.test(fn('_auditExpSigs')),
-     notes:/NOTES_TICK_EVERY_MS = 12 \*/.test(src), warm:/return _dsWarm\(c0\)/.test(src)},
-    {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], audit:true, notes:true, warm:true});
-}
-
-// ── v7.759: усі вбудовані скрипти сторінок компілюються (захист від «проковтнутого» коментарем коду) ──
-{
-  const root = path.join(__dirname, '..', '..'), bad = [];
-  fs.readdirSync(root).filter((f) => f.endsWith('.html')).forEach((f) => {
-    const t = fs.readFileSync(path.join(root, f), 'utf8'), re = /<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g; let m, i = 0;
-    while ((m = re.exec(t))){ i++; try { new Function(m[1]); } catch(e){ bad.push(f + ' #' + i + ': ' + e.message); } }
-  });
-  ['locswitch.js', 'fin_dash.js', 'growth.js', 'pl_reconcile.js', 'dev_report.js', 'sw.js'].forEach((f) => { try { new Function(fs.readFileSync(path.join(root, f), 'utf8')); } catch(e){ if (!/import|export/.test(e.message)) bad.push(f + ': ' + e.message); } });
-  check('Фронт v7.759: синтаксис усіх сторінок', 'кожен вбудований <script> і спільні .js компілюються', bad, []);
-}
-
-// ── v7.758: «Помилки» з браузерів, dry-run сум для деплою ──
-if (src.indexOf('\nfunction _clientErrRow(') >= 0){
-  const E = new Function([varLine('DEPLOY_SUM_KEYS'), ...['_clientErrRow', '_deploySumDigest', '_deploySigHash'].map(fn), 'return {_clientErrRow, _deploySumDigest};'].join('\n'))();
-  const row = E._clientErrRow({page:'index.html', msg:'=HYPERLINK("x")', src:'fin_dash.js', line:12, col:5, stack:'a\u0001b', actorId:'69', role:'founder', ver:'7.758', ua:'UA'}, 'T');
-  const d1 = E._deploySumDigest({ok:true, ms:120, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d2 = E._deploySumDigest({ok:true, ms:999, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d3 = E._deploySumDigest({ok:true, items:[{name:'А', sum:101, was:50}, {name:'Б', sum:25.5}]});
-  const lsw = fs.readFileSync(path.join(__dirname, '..', '..', 'locswitch.js'), 'utf8');
-  check('Помилки v7.758: рядок аркуша і перехоплення в браузері', 'текст як значення (не формула), керівні символи прибрано, порожня помилка — нічого; locswitch.js ловить error і unhandledrejection',
-    {row:[row[1], row[2], row[3], row[4], row[5], row[6]], empty:E._clientErrRow({msg:'  '}, 'T'), front:[/addEventListener\('error'/.test(lsw), /unhandledrejection/.test(lsw), /action=logClientError/.test(lsw)],
-     route:/action === 'logClientError'\) return jsonOut\(logClientError\(e\)\)/.test(src) && src.indexOf("action === 'logClientError'") < src.indexOf("_authGate(body.action")},
-    {row:['index.html', "'=HYPERLINK(\"x\")", 'fin_dash.js:12:5', 'a b', 69, 'founder'], empty:null, front:[true, true, true], route:true});
-  check('Деплой v7.758: відбиток dry-run сум', 'час (ms) не впливає; зміна суми — інший підпис і сума',
-    {same:d1.sig === d2.sig && d1.sum === d2.sum, n:d1.n, sum:d1.sum, diff:d1.sig !== d3.sig && d3.sum === 176.5},
-    {same:true, n:3, sum:175.5, diff:true});
 }
 
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
@@ -4004,144 +3896,6 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
      pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
     {bal: [true, true, false, true, false], refresh: [false, true], auto: [true, true, false], post: [true, true, true, false, false, false, false], gate: true, fd: true, rc: true, pages: true});
-}
-
-// v7.764 ГХЗД: розрахунок суми, пропис, чинний тристоронній договір, план синхронізації з таблицею УО, склад пакета
-{
-  const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
-    fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
-    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'), fn('_ghzdRate'), fn('_ghzdRateErr'),
-    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm, rate:_ghzdRate, rateErr:_ghzdRateErr};'].join('\n'))({formatDate: () => ''});
-  const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
-  // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
-  const part = [15, 5, 5, 10, 10].map((d) => G.calc(12750, 25500, 7852, 22, true, d).sum);   // v7.765: дні — з табеля, не з частки оплати
-  check('ГХЗД v7.765: сума', 'повний = норматив; неповний (Дарницький) = round(норматив / робочі дні) × дні відвідування з табеля; Тичини/Кар\'єрна — неповний не оплачується; пропис і тисячі',
-    {wd, full: c(25500, 25500, true), over: c(26000, 25500, false).status, part, total: 34 * 7852 + part.reduce((a, b) => a + b, 0), no: c(12750, 25500, false).status, nopay: c(0, 25500, true).status,
-     spec: [15, 10, 5].map((d) => G.calc(1, 2, 7852, 22, true, d).sum), noAtt: G.calc(1, 2, 7852, 22, true, null), cap: G.calc(1, 2, 7852, 22, true, 30).sum,
-     w: [G.words(283033), G.words(7852), G.words(1), G.words(2021000), G.words(329784)], m: G.money(353340)},
-    {wd: 22, full: {status: 'full', days: 22, sum: 7852}, over: 'full', part: [5355, 1785, 1785, 3570, 3570], total: 283033, no: 'partialNo', nopay: 'nopay', spec: [5355, 3570, 1785], noAtt: {status: 'partial', days: 0, sum: 0, noAtt: true}, cap: 7852,
-     w: ['двісті вісімдесят три тисячі тридцять три', 'сім тисяч вісімсот п\'ятдесят дві', 'одна', 'два мільйони двадцять одна тисяча', 'триста двадцять дев\'ять тисяч сімсот вісімдесят чотири'], m: '353 340'});
-  const H = [{no: 'ОП-1', date: '2026-09-01', from: '2026-09'}, {no: 'ОП-2', date: '2027-01-05', from: '2027-01'}];
-  const uo = [['1', 'Іваненко Марія Петрівна', '01.02.2021', 'І-БК', '123456', '01.09.2026', 'видалена', 'Іваненко О.', '', '03.12.2026'],
-              ['2', 'Петренко Іван', '05.05.2021', '1-БК', '654321', '', 'дитина оформлена ЗДО № 5 вибув', '', '', ''], ['', '', '', '', '', '', '', '', '', '']];
-  const P = G.plan(uo, [{id: 'a', name: 'Іваненко Марія', dob: '2021-02-01', series: 'І-БК', no: '123456'}, {id: 'b', name: 'Петренко Іван', dob: '2021-05-06', series: 'I-БК', no: '654321'},
-    {id: 'c', name: 'Новенький Олег', dob: '2022-03-03', series: 'І-БК', no: '777777', parent: 'Новенька Ольга'}, {id: 'd', name: 'Без Свідоцтва', series: '', no: ''}]);
-  check('ГХЗД v7.764: договори й таблиця УО', 'чинний тристоронній — за місяцем; ключ свідоцтва стійкий до 1-/I-/І-; нові — у кінець з наступним №; наявні не перезаписуються, лише розбіжності',
-    {t: [G.tri(H, '2026-08'), (G.tri(H, '2026-12') || {}).no, (G.tri(H, '2027-03') || {}).no], ck: [G.ck('1-БК', '№ 123456'), G.ck('I-БK', '123456'), G.ck('', '1')], cp: G.cp('1-БК № 757597'),
-     add: P.add.map((a) => [a.values.join('|'), a.h]), diffs: P.diffs.map((d) => d.id + ':' + d.diffs.length), matched: P.matched.map((m) => m.row + ':' + m.status), noCert: P.noCert,
-     comp: G.comp(['a', 'b', 'c'], ['b', 'c', 'd']), same: G.comp(['a'], ['a']).changed,
-     purp: [G.purp('Оплата за 11.2026 акт №Ч/2-26/13-11 зг. дог. № Ч/2-26/13', '2026-12-05'), G.purp('ГХЗД акт № 11-12', '2027-01-10')]},
-    {t: [null, 'ОП-1', 'ОП-2'], ck: ['І-БК|123456', 'І-БК|123456', ''], cp: {series: 'І-БК', no: '757597'},
-     add: [['3|Новенький Олег|03.03.2022|І-БК|777777', 'Новенька Ольга']], diffs: ['b:1'], matched: ['4:видалена', '5:дитина оформлена ЗДО № 5 вибув'], noCert: ['d'],
-     comp: {changed: true, added: ['d'], left: ['a']}, same: false, purp: [{ym: '2026-11', tri: 'Ч/2-26/13'}, {ym: '2026-12', tri: ''}]});
-  check('ГХЗД v7.765: початок роботи', 'поле CFO у будь-якому вигляді → рррр-мм; порожнє — модуль не формує документів і позначок',
-    ['2027-01', '01.2027', '1/2027', '01.01.2027', '', 'хз'].map((v) => G.start({'Загальні': {GHZD_START: v}})), ['2027-01', '2027-01', '2027-01', '2027-01', '', '']);
-  const k = {calc: {status: 'full', sum: 7852}, tri: null, parentDate: '', gen: '', rep: {name: 'X'}, series: 'І-БК', certNo: '1', uo: {status: 'дитина оформлена ЗДО', diffs: []}, inPack: true, signed: false};
-  check('ГХЗД v7.764: позначки', 'немає тристороннього / дати договору / родового; Тичини — потрібні паспорт, РНОКПП, адреса представника; статус УО; не підписано',
-    {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
-    {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], o: ['немає дати договору з батьками', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
-  const RS = {'Загальні': {RATE_2026: '7852', RATE_2027: ''}};
-  check('ГХЗД v7.769: норматив лише з документів УО', 'на рік без значення — помилка «Немає нормативу УО на рррр»; пакет не формується, документ не зберігається; 9000 у коді немає',
-    {r26: G.rate(RS, 2026), e26: G.rateErr(RS, 2026), r27: G.rate(RS, 2027), e27: G.rateErr(RS, 2027), e28: G.rateErr(RS, 2028),
-     pack: /errs\.push\(_ghzdRateErr\(b\.S, y\)\)/.test(src), save: /function ghzdSaveDoc[\s\S]{0,900}_ghzdRateErr\(/.test(src), blocked: /if \(r\.errors\.length\) return \{ok:false/.test(src),
-     no9000: !/\['Загальні','RATE_2027','9000'/.test(src), noOk: src.indexOf("'RATE_' + y + '_OK'") < 0},
-    {r26: 7852, e26: '', r27: 0, e27: 'Немає нормативу УО на 2027 — заповніть у Налаштуваннях', e28: 'Немає нормативу УО на 2028 — заповніть у Налаштуваннях', pack: true, save: true, blocked: true, no9000: true, noOk: true});
-  const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
-  const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
-  check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});
-}
-
-// v7.770 ГХЗД — місячний цикл: готовність локації, дати з налаштувань, світлофор, переходи, Telegram лише в тест-чат
-{
-  const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_ST'), varLine('GHZD_REQ_LABEL'), varLine('GHZD_LOCS'), fn('_ghzdPrevYm'), fn('_ghzdNextYm'), fn('_ghzdReqList'), fn('_ghzdMissing'),
-    fn('_ghzdPayReason'), fn('_ghzdUnitEval'), fn('_ghzdCycleDates'), fn('_ghzdCycleYmFor'), fn('_ghzdLight'), fn('_ghzdCanMove'), fn('_ghzdTgRoute'), fn('_ghzdPackFor'), fn('_ghzdNoSums'),
-    'return {req:_ghzdReqList, miss:_ghzdMissing, pay:_ghzdPayReason, ev:_ghzdUnitEval, dates:_ghzdCycleDates, cym:_ghzdCycleYmFor, light:_ghzdLight, can:_ghzdCanMove, tg:_ghzdTgRoute, packFor:_ghzdPackFor, nosum:_ghzdNoSums};'].join('\n'))({formatDate: () => ''});
-  const full = {id: 'a', name: 'А', inPack: true, calc: {status: 'full', sum: 7852}, series: 'І-БК', certNo: '1', gen: 'Г', rep: {name: 'Р', passport: 'П', rnokpp: '1', addr: 'А'}, parentDate: '2026-09-01', tri: {no: 'Ч/1'}};
-  const noGen = Object.assign({}, full, {id: 'b', name: 'Б', gen: '', parentDate: ''});
-  const nopay = Object.assign({}, full, {id: 'c', name: 'В', inPack: false, calc: {status: 'nopay', sum: 0}, series: ''});
-  const noAtt = Object.assign({}, full, {id: 'd', name: 'Г', inPack: false, calc: {status: 'partial', sum: 0, noAtt: true}});
-  const T = {reqFields: 'cert,gen,rep,repPassport,repRnokpp,repAddr,parentDate,tri', scanMode: 'kid'}, D = {reqFields: 'cert,rep,parentDate', scanMode: 'dodatok'};
-  const eT = G.ev([full, noGen, nopay], T, {a: {scan: 'u'}, b: {scan: 'u'}}, 'Тичини', true), eT2 = G.ev([full], T, {}, 'Тичини', true);
-  const eD = G.ev([full, nopay], D, {}, 'Осокорки', true), eD2 = G.ev([full, nopay], D, {'ДОДАТОК|Осокорки': {scan: 'x'}}, 'Осокорки', true), eA = G.ev([full, noAtt], D, {'ДОДАТОК|Осокорки': {scan: 'x'}}, 'Осокорки', false);
-  check('ГХЗД v7.770: готовність локації', 'обов\'язкові дані — з налаштувань (reqFields); скан — по дитині або один Додаток; не оплатив — окремим списком, «Готово» не блокує; немає табеля або нормативу — блокує',
-    {req: G.req({reqFields: 'cert, gen;xx'}), dflt: G.req({}), miss: G.miss(noGen, G.req(T)), t: [eT.canReady, eT.blockN, eT.kids.map((k) => k.block)], tWhy: eT.kids[1].why, cWhy: eT.kids[2].why,
-     t2: [eT2.canReady, eT2.kids[0].why], d: [eD.canReady, eD.needDod, eD.reasons], d2: eD2.canReady, att: [eA.canReady, eA.blockN, eA.reasons]},
-    {req: ['cert', 'gen'], dflt: ['cert', 'rep', 'parentDate'], miss: ['ПІБ дитини в родовому відмінку', 'дата договору з батьками'],
-     t: [false, 1, [false, true, false]], tWhy: ['немає: ПІБ дитини в родовому відмінку', 'немає: дата договору з батьками'], cWhy: ['немає: свідоцтво про народження', 'не оплачено за місяць — у пакет не йде'],
-     t2: [false, ['немає скану підписаного документа']], d: [false, true, ['немає скану підписаного Додатку']], d2: true,
-     att: [false, 1, ['дітей з неповними даними / без скану: 1', 'немає нормативу УО на рік']]});
-  const today = '2027-01-12';
-  check('ГХЗД v7.770: графік і світлофор', 'Тичини (prev) — формування 1-го, подача до 8-го наступного місяця; Дарницький/Солом\'янський (current) — 11-го і до 20-го; день > кінця місяця → останній; 🔴 прострочено або не почато, 🟡 у роботі, 🟢 подано',
-    {t: G.dates('2026-12', {payMode: 'prev', formDay: '1', submitDay: '8'}), d: G.dates('2027-01', {payMode: 'current', formDay: '11', submitDay: '20'}), feb: G.dates('2027-02', {formDay: 31, submitDay: 31}).deadline,
-     ym: [G.cym({payMode: 'prev'}, '2027-01'), G.cym({payMode: 'current'}, '2027-01')],
-     l: [G.light('Подано в УО', '2027-01-08', today), G.light('Звірено юристом', '2027-01-08', today), G.light('Директор готує', '2027-01-20', today), G.light('Сформовано', '2027-01-20', today), G.light('', '2027-01-20', today)]},
-    {t: {submitYm: '2027-01', form: '2027-01-01', deadline: '2027-01-08'}, d: {submitYm: '2027-01', form: '2027-01-11', deadline: '2027-01-20'}, feb: '2027-02-28', ym: ['2026-12', '2027-01'],
-     l: ['green', 'red', 'yellow', 'red', 'red']});
-  check('ГХЗД v7.770: переходи статусів', 'директор — до «Готово директором»; «Звірено» й «Подано» — лише юрист/CFO і по черзі; повернути директору — юрист; система формує й ставить «Директор готує»',
-    [G.can('', 'Сформовано', 'system'), G.can('', 'Сформовано', 'director'), G.can('Сформовано', 'Директор готує', 'director'), G.can('Директор готує', 'Готово директором', 'director'),
-     G.can('Готово директором', 'Звірено юристом', 'director'), G.can('Готово директором', 'Звірено юристом', 'lawyer'), G.can('Директор готує', 'Звірено юристом', 'cfo'),
-     G.can('Звірено юристом', 'Подано в УО', 'lawyer'), G.can('Готово директором', 'Подано в УО', 'cfo'), G.can('Готово директором', 'Директор готує', 'lawyer'), G.can('Готово директором', 'Директор готує', 'director'), G.can('Подано в УО', 'Директор готує', 'cfo')],
-    [true, false, true, true, false, true, false, true, false, true, false, false]);
-  check('ГХЗД v7.770: Telegram і пакети без хардкоду', 'тестовий режим (CFO) — усе в особистий чат CFO, навіть якщо chat_id адресата порожній; порожній режим — адресату; Голосієво → пакет Кар\'єрна з alsoLocs; директору — без сум',
-    {tg: [G.tg('CFO', '555', '111'), G.tg('cfo', '', '111'), G.tg('', '555', '111'), G.tg('', '', '111'), G.tg('-100777', '555', '111')],
-     pk: ['Голосієво', 'Осокорки', 'Бровари', 'кар\'єрна'].map((l) => G.packFor(l, {'Кар\'єрна': {alsoLocs: 'Голосієво'}}, ['Осокорки', 'Позняки', 'Тичини', 'Кар\'єрна'])),
-     ns: G.nosum({id: 'a', fact: 1, fee: 2, budget: 3, pays: [1], calc: {status: 'full', sum: 7852, days: 22}})},
-    {tg: [{to: '111', test: true}, {to: '111', test: true}, {to: '555', test: false}, {to: '', test: false}, {to: '-100777', test: true}],
-     pk: ['Кар\'єрна', 'Осокорки', '', 'Кар\'єрна'], ns: {id: 'a', calc: {status: 'full', days: 22, noAtt: undefined}}});
-  const cyc = src.slice(src.indexOf('// v7.770 ГХЗД — МІСЯЧНИЙ ЦИКЛ'));
-  check('ГХЗД v7.770: межі циклу', 'цикл не пише в Payment і таблицю УО; усі повідомлення — через _ghzdTgTo; знімати позначку й міняти пакет — лише юрист/CFO',
-    {noPay: !/(_payWriteCell|setPaymentCell|_rcApply|GHZD_UO_SHEET_ID|_ghzdUoRead)/.test(cyc), noDirect: !/_invSend\(/.test(cyc), unset: /Зняти позначку ГХЗД можуть лише юрист і CFO/.test(src), pack: /Пакет змінюють лише юрист і CFO/.test(src),
-     route: /result = GHZD_POST\[body\.action\]\(body\)/.test(src) && /CycleAct\|SaveMerged\|TestCleanup/.test(src)},
-    {noPay: true, noDirect: true, unset: true, pack: true, route: true});
-  const up = src.slice(src.indexOf('function ghzdDriveUpload'), src.indexOf('// POST ghzdTrashEmpty'));
-  check('ГХЗД v7.772: завантаження на Диск', 'лише CFO, лише всередині папки ГХЗД, файл з такою назвою не перезаписується; дія в білому списку POST',
-    {cfo: /au\.role !== 'cfo'/.test(up), root: /_ghzdUnderRoot\(fo\)/.test(up), noOverwrite: /getFilesByName\(name\)[\s\S]*skipped:true/.test(up), noTrash: !/setTrashed|removeFile|setContent/.test(up), route: /TestCleanup\|DriveUpload\)\$/.test(src)},
-    {cfo: true, root: true, noOverwrite: true, noTrash: true, route: true});
-}
-
-// v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
-{
-  const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});
-  let calls = [];
-  const F = new Function('UrlFetchApp', 'Utilities', '_pbTransactions', 'var PB_BASE = "B/", _PB_LAST_CALL = 0;\n' + fn('_pbParse') + '\n' + fn('_pbDmy') + '\n' + fn('_pbTransactionsMulti') + '\nreturn _pbTransactionsMulti;');
-  const plan = {a: [mk(200, {status:'SUCCESS', transactions:[{ID:1}], exist_next_page:true, next_page_id:'p2'}), mk(200, {status:'SUCCESS', transactions:[{ID:2}], exist_next_page:false})],
-                b: [mk(500, {status:'ERROR'}), mk(200, {status:'SUCCESS', transactions:[{ID:3}]})],
-                c: [mk(429, {status:'ERROR', message:'Too many requests'})], d: [mk(400, {status:'ERROR', message:'bad token'})]};
-  const U = {fetchAll: (reqs) => { calls.push(reqs.length); return reqs.map((r) => plan[r.headers.token].shift()); }};
-  const M = F(U, {sleep: () => {}}, () => ({ok:true, items:[{ID:9}], seq:true}));
-  const o = M([{k:'a', token:'a'}, {k:'b', token:'b'}, {k:'c', token:'c'}, {k:'d', token:'d'}], '2026-12-01', '2026-12-02');
-  check('банк v7.773: паралельне читання виписки', 'усі юрособи одним fetchAll на раунд; друга сторінка — наступний раунд; 5xx — повтор; 429 — по черзі; погана відповідь — помилка цього токена',
-    {a: o.a.items.map((x) => x.ID), b: o.b.items.map((x) => x.ID), c: o.c.seq === true, d: o.d.ok, rounds: calls},
-    {a: [1, 2], b: [3], c: true, d: false, rounds: [4, 2]});
-}
-
-// v7.774: швидка виписка — серверне прев'ю тих самих рядків, що й сторінка
-{
-  const rcH = fs.readFileSync(path.join(__dirname, '..', '..', 'reconcile.html'), 'utf8');
-  const pg = (name) => { const i = rcH.indexOf('function ' + name + '('); let d = 0, j = rcH.indexOf('{', i); for (; j < rcH.length; j++){ if (rcH[j] === '{') d++; else if (rcH[j] === '}' && !--d) break; } return rcH.slice(i, j + 1); };
-  const reLine = (rcH.match(/var _RC_INTERNAL_RE=[^\n]*/) || [''])[0];
-  const P = new Function(reLine + '\n' + pg('_rcIsInternal') + '\n' + pg('_rcPvSig') + '\nreturn {isInt:_rcIsInternal, sig:_rcPvSig};')();
-  const S2 = new Function((src.match(/var _RC_INTERNAL_RE_S = [^\n]*/) || [''])[0] + '\n' + fn('_rcPvPays') + '\n' + fn('_rcPvSig') + '\nreturn {pays:_rcPvPays, sig:_rcPvSig};')();
-  const own = {UA1: 1, UA2: 1};
-  const g = {payments: [{ref:'a', amount:100, date:'22.12.2026', time:'10:00', account:'UA9'}, {ref:'b', amount:5, date:'22.12.2026', account:'UA2'}, {ref:'c', amount:7, date:'22.12.2026', internal:true},
-                        {ref:'d', amount:9, date:'22.12.2026', purpose:'Переказ власних коштів'}, {ref:'e', amount:1.5, date:'22.12.2026', purpose:'за навчання'}]};
-  const pageKeep = g.payments.filter((x) => !P.isInt(x, own));
-  check('швидка виписка v7.774: сервер = сторінка', 'надходження без внутрішніх переказів і підпис рядків однакові на сервері й на сторінці; bankFetch fast — облік у черзі, прев\'ю з кешем запуску',
-    {same: S2.sig(S2.pays(g, own)) === P.sig(pageKeep), keep: S2.pays(g, own).map((x) => x.ref), re: !!reLine,
-     fast: /&fast=1/.test(rcH) && /_rcPvSig\(pr\.payments\)/.test(rcH) && /j\.own/.test(rcH), xm: /_XM = \{\};[\s\S]*finally \{ _XM = null; \}/.test(fn('_bankFastExtras')), piggy: /_bankIngestPiggy\(\)/.test(fn('invoiceQueueTick'))},
-    {same: true, keep: ['a', 'e'], re: true, fast: true, xm: true, piggy: true});
-}
-
-// v7.777: кеш похідних журналу звірок — після JSON (кеш) і відновлення те саме, що прямий підрахунок
-{
-  const Ut = {formatDate: (d) => 'F' + d.getTime()};
-  const Z = new Function('Utilities', 'trim', [varLine('RC_SPLIT_COL'), fn('_rcSplitBase'), fn('_rcLazyAt'), fn('_rcAppliedByRef'), fn('_rcLogBuild'), fn('_rcLogHydrate')].join('\n') + '\nreturn {ab:_rcAppliedByRef, build:_rcLogBuild, hyd:_rcLogHydrate};')(Ut, (x) => String(x == null ? '' : x).trim());
-  const row = (at, ref, child, key, split) => { const r = [at, 'CFO', 'Бігова', 'UA 11', '22.12.2026', ref, 'П', child, 5, 12, 'BA', 100, 0, 100, key]; while (r.length < 40) r.push(''); if (split) r[Number((src.match(/RC_SPLIT_COL = (\d+)/) || [0, 17])[1]) - 1] = split; return r; };
-  const lv = [['h'], row(new Date(1000), 'R1', 'Аня', 'REF|R1'), row('12.12.2026 10:00', 'R2', 'Боря', 'REF|R2', '1/2'), row(new Date(2000), 'R3', 'Віка', 'UNDO|R3')];
-  const direct = JSON.stringify(Z.ab(lv)), cached = Z.hyd(JSON.parse(JSON.stringify(Z.build(lv))));
-  check('прев\'ю звірки v7.777: кеш журналу = прямий підрахунок', 'референси, дні рахунку і «на кого внесено» (з датою) однакові після кешу; дата лінива',
-    {by: JSON.stringify(cached.by) === direct, refs: Object.keys(cached.refs).sort(), proc: cached.proc['Бігова|UA11']},
-    {by: true, refs: Object.keys(Z.build(lv).refs).sort(), proc: ['22.12.2026']});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

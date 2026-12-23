@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.780"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.724"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Звірка платежів</title>
 <link rel="manifest" href="manifest.json">
@@ -707,16 +707,13 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
   try { window._mkCacheGuard(); } catch(_g){}
   try { _checkTok(); } catch(_e){}   /* v7.491: перевірка сесії одразу при завантаженні, а не лише при першому запиті */
   // ── v7.403: stale-while-revalidate — дії, які можна віддавати з кешу (лише читання, важкі) ──
-  var SWR_ACTIONS = {   // v7.759: + повільні екрани з замірів
-    getDataQuality:1, getDopAnalytics:1, getUnderpaid:1, getDebtsLive:1, getInvoiceStatusReport:1, getClassPromotion:1, getRcPendingCount:1, getPaymentRowsWithoutCards:1, getOpexExpensesLog:1, getOpexBudgetMatrix:1, getPromos:1, getCatPending:1, getOpexPending:1, getRcPending:1, getPaymentsLive:1, getBankBalances:1, getAttendance:1, getPlan:1, getGrowth:1, getOpexStatsData:1, getHealthRecords:1,
-    getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
+  var SWR_ACTIONS = {getPaymentsYearly:1, getPayments:1, getEmployees:1, getKomplektaciyaData:1, getGroupNorms:1,
     getLocationCapacity:1, getLocationCards:1, getSalaryOverview:1, getOpexOverview:1, getOverviewAnalytics:1,
     getVyhovatelRatings:1, getPredmetnyky:1, getPredSplits:1, getActivitiesCatalog:1, getAttendanceMarks:1,
     getDopMerges:1, getDopSplits:1, getSchoolRoster:1, getSalaryData:1, getOpexData:1, getCategoryAnalytics:1,
     getLeads:1, getEntryHistory:1, getInvoiceListData:1, getFillStatus:1, getClientMap:1, getUsers:1, getTasks:1,
     getMealCatalog:1, getMealMarks:1, cashList:1, getErrLog:1, getSalaryExtrasRows:1, getOpexContractors:1,
     getSalaryFopMap:1, getBdayStatus:1};
-  function _swrNorm(t){ return String(t || '').replace(/"(ts|at|authStale|cachedAt|generatedAt|builtAt|took|ms|elapsedMs|snapAt|ats)":("[^"]*"|-?\d+(\.\d+)?|\[[^\]]*\])/g, ''); }
   function _swrKey(u){
     try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); var uid = s && s.user && s.user.id;
       if (!uid) return ''; return uid + '|' + u.replace(/([?&])token=[^&]*&?/, '$1').replace(/[?&]$/, ''); } catch(_e){ return ''; }
@@ -815,7 +812,7 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
           var net = function(served){
             return _of(_in, _it).then(_watch).then(function(r){
               try { r.clone().text().then(function(t){ try { var j = JSON.parse(t);
-                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && _swrNorm(c.body) !== _swrNorm(t)) _swrFresh(_swrAct);   /* v7.759: службові мітки часу — не зміна */ }
+                if (j && j.ok !== false){ _swrPut(_swrK, {body: t, ts: Date.now()}); if (served && c && c.body !== t) _swrFresh(_swrAct); }
               } catch(_e){} }); } catch(_e){}
               return r; });
           };
@@ -1549,14 +1546,12 @@ async function rcFromBank(){
   _rcLeaveAuto();   // v7.655: після «🤖 Автовнесення» (або посилання #auto) виписка не показувалась — сторінка лишалась у списку автовнесень
   rcResetOpexState(); rcResetLogState();
   try {
-    var r = await fetch(CFG.SCRIPT_URL + '?action=bankFetch&fast=1&from=' + from + '&to=' + to + (_bl ? '&loc=' + encodeURIComponent(_bl) : '') + '&actorId=' + encodeURIComponent((S.user && S.user.id) || ''), {redirect:'follow'});   // v7.774 fast: локації, власні рахунки й прев'ю — у тій самій відповіді
+    var r = await fetch(CFG.SCRIPT_URL + '?action=bankFetch&from=' + from + '&to=' + to + (_bl ? '&loc=' + encodeURIComponent(_bl) : '') + '&actorId=' + encodeURIComponent((S.user && S.user.id) || ''), {redirect:'follow'});
     var j = await r.json();
     if (!j.ok && !(j.groups || []).length) throw new Error(j.error || (j.errors || []).join('; ') || 'банк не відповів');
     (j.errors || []).forEach(function(e){ RC.groups.push({fileName:'🏦 ПриватБанк', ok:false, error:e}); });
     RC.bankStats = {from:from, to:to, bankTotal:j.bankTotal != null ? j.bankTotal : j.count, notReal:j.notReal || 0};   // v7.378
-    RC.bankPre = {locOf:j.locOf || null, previews:j.previews || {}};   // v7.774
-    if (j.own) RC.ownAccounts = j.own.slice();   // v7.774: без окремого bankStatus (~30 с)
-    else try { var _bs = await (await fetch(CFG.SCRIPT_URL + '?action=bankStatus&actorId=' + encodeURIComponent(S.user.id), {redirect:'follow'})).json();
+    try { var _bs = await (await fetch(CFG.SCRIPT_URL + '?action=bankStatus&actorId=' + encodeURIComponent(S.user.id), {redirect:'follow'})).json();
           RC.ownAccounts = []; (_bs.tokens || []).forEach(function(t){ (t.accounts || []).forEach(function(a){ RC.ownAccounts.push(a.iban); }); }); } catch(_o){}   // v7.380
     RC.parsed = (j.groups || []).filter(function(g){ return (g.payments || []).length || (g.expenses || []).length; });
     if (!RC.parsed.length){ $('rcWrap').innerHTML = '<div class="inv-loading">За цей період операцій у банку немає.</div>'; return; }
@@ -1924,8 +1919,6 @@ function _rcCutInternal(pr){
   pr.expenses=(pr.expenses||[]).filter(function(x){ if(_rcIsInternal(x,own)){ tag(x); return false; } return true; });
   pr.internal=(pr.internal||[]).concat(cut);
 }
-// v7.774: підпис рядків прев'ю — як _rcPvSig на сервері
-function _rcPvSig(pays){ return (pays||[]).map(function(x){ return String(x.ref||'')+'|'+Number(x.amount||0)+'|'+String(x.date||'')+'|'+String(x.time||''); }).join(';'); }
 function _rcSortRows(arr){
   return (arr||[]).map(function(x,i){ return {x:x,i:i,k:_rcRowKey(x)}; })
     .sort(function(a,b){ return a.k<b.k?-1:a.k>b.k?1:a.i-b.i; }).map(function(o){ return o.x; });
@@ -1939,9 +1932,8 @@ async function rcPreviewAll(){
   //   не шлемо (сервер однаково відмовляв, але кожна відмова коштувала ~9 с). (2) Прев'ю решти — по 6 паралельно.
   //   (3) Обрано локацію — звіряємо лише її рахунки. Було: 63 рахунки × ~9 с ПО ЧЕРЗІ = ~10 хв на день виписки.
   var ibList=[]; RC.parsed.forEach(function(pr){ if(pr.iban && !pr.service && !pr.office && (pr.payments||[]).length) ibList.push(pr.iban); });
-  var locOf=null, _pre=RC.bankPre||null;
-  if(_pre && _pre.locOf && RC.parsed.every(function(p){ return p.source==='bank'; })) locOf=_pre.locOf;   // v7.774: з відповіді bankFetch — сервер уже звів усі рахунки виписки з «Реквізити_Локацій»
-  if(!locOf && ibList.length){
+  var locOf=null;
+  if(ibList.length){
     try{ var rl=await fetch(CFG.SCRIPT_URL+'?action=resolveIbanLocs&ibans='+encodeURIComponent(ibList.join(',')),{redirect:'follow'});
       var jl=await rl.json(); if(jl&&jl.ok&&jl.map) locOf=jl.map; }catch(_e){}
   }
@@ -1976,13 +1968,10 @@ async function rcPreviewAll(){
   var runOne=async function(i){
     var pr=RC.parsed[i];
     try{
-      var _pp=_pre && _pre.previews && _pre.previews[pr.iban], j=null;
-      if(_pp && _pp.pv && _pp.sig===_rcPvSig(pr.payments)){ j=_pp.pv; delete _pre.previews[pr.iban]; }   // v7.774: прев'ю вже пораховане сервером для тих самих рядків (одноразово)
-      else {
       var r=await fetch(CFG.SCRIPT_URL,{ method:'POST', redirect:'follow',
         headers:{'Content-Type':'text/plain;charset=utf-8'},
         body:JSON.stringify({action:'reconcilePreview', iban:pr.iban, payments:pr.payments}) });
-      j=await r.json(); }
+      var j=await r.json();
       if(!j.ok) slots[i]={fileName:pr.fileName, ok:false, error:j.error||'preview failed', iban:pr.iban,
                           ibanErr:/Реквізити_Локацій/.test(String(j.error||'')), nPay:(pr.payments||[]).length, nExp:(pr.expenses||[]).length};
       else { j.fileName=pr.fileName;
