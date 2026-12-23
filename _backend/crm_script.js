@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.773', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.774', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24325,20 +24325,24 @@ function _pbRow(t){
 }
 function _bankCoverWrite(rows){ _cacheBump('anyw'); _cacheBump('debts');   // v7.724
   if (!rows.length) return;
-  var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, true), v = sh.getDataRange().getValues(), idx = {};
-  for (var i = 1; i < v.length; i++) idx[String(v[i][0]) + '|' + _histIso(_histDate(v[i][1])).slice(0, 10)] = i + 1;
-  var add = [], upd = {}, W = BANK_COVER_HEADER.length;
+  // v7.773: читаються лише A:B; дата → ключ з пам'яттю (було: Utilities.formatDate на КОЖЕН рядок аркуша — 24–84 с на одну виписку)
+  var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, true), last = sh.getLastRow(), W = BANK_COVER_HEADER.length, idx = {}, memo = {};
+  var v = last > 1 ? sh.getRange(2, 1, last - 1, 2).getValues() : [];
+  var dayKey = function(x){
+    if (x instanceof Date){ var t = x.getTime(); if (isNaN(t)) return ''; if (!(t in memo)) memo[t] = Utilities.formatDate(x, 'Europe/Kiev', 'yyyy-MM-dd'); return memo[t]; }
+    var st = String(x || '').trim(); if (!st) return ''; if (st in memo) return memo[st];
+    return (memo[st] = _histIso(_histDate(st)).slice(0, 10)); };
+  for (var i = 0; i < v.length; i++) idx[String(v[i][0]) + '|' + dayKey(v[i][1])] = i + 2;
+  var add = [], upd = {};
   rows.forEach(function(r){ var k = r[0] + '|' + r[1]; if (idx[k]) upd[idx[k]] = r; else add.push(r); });
-  // v7.773: оновлення — суцільними блоками одним записом (було: окремий setValues на кожен рядок; місяць × 20 рахунків = сотні викликів)
   var rn = Object.keys(upd).map(Number).sort(function(a, b){ return a - b; });
-  for (var s0 = 0; s0 < rn.length; ){
-    var e0 = s0; while (e0 + 1 < rn.length && rn[e0 + 1] - rn[e0] <= 3) e0++;
-    var r1 = rn[s0], r2 = rn[e0], blk = [];
-    for (var q = r1; q <= r2; q++) blk.push(upd[q] ? upd[q] : v[q - 1].slice(0, W).concat(new Array(Math.max(0, W - v[q - 1].length)).fill('')).slice(0, W));
-    sh.getRange(r1, 1, blk.length, W).setValues(blk);
+  for (var s0 = 0; s0 < rn.length; ){   // суцільні рядки — одним записом
+    var e0 = s0; while (e0 + 1 < rn.length && rn[e0 + 1] === rn[e0] + 1) e0++;
+    var blk = []; for (var q = s0; q <= e0; q++) blk.push(upd[rn[q]]);
+    sh.getRange(rn[s0], 1, blk.length, W).setValues(blk);
     s0 = e0 + 1;
   }
-  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, W).setValues(add);
+  if (add.length) sh.getRange(last + 1, 1, add.length, W).setValues(add);
 }
 // Завантажити з банку за період → групи «як файл» + покриття. Ядро для bankFetch і нічного прогону.
 // v7.405: tokFilter — лише ці ключі токенів (вибір локації на сторінці звірки); без нього — усі.
