@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.787
+// m.kids CRM — Google Apps Script v7.788
+// v7.788: syncExport — сирий експорт CRM/CONFIG/HR для синхронізації нової системи (лише CLI_TOKEN, лише читання).
 // v7.787: whoAmI — нова система перевіряє токен старої (паралельний етап переїзду).
 // v7.785: фронт у фірмовому стилі m.kids (brand.css, лише вигляд); бекенд — cfoNotifyPhotos (альбом скрінів особисто CFO).
 // v7.784: одноразовий звіт фактичної квоти тригерів за день CFO (quotaReportSchedule → _quotaOncePiggy на invoiceQueueTick).
@@ -11717,6 +11718,59 @@ function _gcBumpFor(action){
 // прев'ю з явним dryRun:true; службові запуски через GET (run/sync/import/merge/purge/refresh) — теж ні.
 // v7.787: перевірка токена для нової системи (mkids-system.vercel.app) на паралельному етапі — секрет не покидає Apps Script.
 // Повертає лише власника токена: id, справжню роль, локацію, ім'я. Без токена / з недійсним — ok:false.
+// v7.788: сирий експорт аркушів CRM / CONFIG / HR для синхронізації нової системи (mkids-system) кожні 15 хв.
+// ЛИШЕ з токеном синхронізації (SYNC_TOKEN_SHA256) або терміналу (CLI_TOKEN). Тільки читання. mode=list | hashes (md5 частин по N рядків) | rows (from..to).
+// Токен синхронізації живе лише у Vercel env нової системи; тут — тільки його SHA-256 (не секрет).
+var SYNC_TOKEN_SHA256 = 'bbe30c950aba40d0164ad0e5ba33d0368f0574c3c5c316a84626f7abfe31b79c';
+function _syncTokenOk(t){
+  t = String(t || ''); if (t.length < 32) return false;
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8);
+  return d.map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join('') === SYNC_TOKEN_SHA256;
+}
+var SYNC_SKIP_RE = /^(BKP_|MRGBKP|HR_MRGBKP|Copy of |Копія )|_MRGBKP|_BKP_/;
+function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
+function syncExport(p){
+  if (!(_CURRENT_AUTH && _CURRENT_AUTH.cli) && !_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
+  var mode = String(p.mode || 'list'), t0 = Date.now();
+  if (mode === 'list'){
+    var out = {};
+    Object.keys(SYNC_FILES).forEach(function(f){
+      out[f] = SpreadsheetApp.openById(SYNC_FILES[f]).getSheets().map(function(sh){ return {name:sh.getName(), rows:sh.getLastRow(), cols:sh.getLastColumn()}; });
+    });
+    return {ok:true, files:out, ms:Date.now() - t0};
+  }
+  var fid = SYNC_FILES[String(p.file || '')]; if (!fid) return {ok:false, error:'file: crm | config | hr'};
+  if (mode === 'hashesAll'){   // усі аркуші файлу одним викликом (крім резервних копій)
+    var nn = Math.max(200, Math.min(5000, Number(p.chunk) || 2000)), res = {};
+    SpreadsheetApp.openById(fid).getSheets().forEach(function(s2){
+      var name = s2.getName(); if (SYNC_SKIP_RE.test(name)) return;
+      var r = s2.getLastRow(), c = s2.getLastColumn(), ch2 = [];
+      if (r && c){ var v2 = s2.getRange(1, 1, r, c).getValues();
+        for (var k = 0; k < r; k += nn) ch2.push({from:k + 1, to:Math.min(r, k + nn), h:_md5hex(JSON.stringify(v2.slice(k, k + nn)))}); }
+      res[name] = {rows:r, cols:c, chunks:ch2};
+    });
+    return {ok:true, chunk:nn, sheets:res, ms:Date.now() - t0};
+  }
+  var sh = SpreadsheetApp.openById(fid).getSheetByName(String(p.sheet || '')); if (!sh) return {ok:false, error:'Немає аркуша'};
+  var lr = sh.getLastRow(), lc = sh.getLastColumn();
+  if (!lr || !lc) return {ok:true, rows:lr, cols:lc, chunks:[], data:[]};
+  if (mode === 'hashes'){
+    var n = Math.max(200, Math.min(5000, Number(p.chunk) || 2000)), vals = sh.getRange(1, 1, lr, lc).getValues(), ch = [];
+    for (var i = 0; i < lr; i += n){
+      var part = JSON.stringify(vals.slice(i, i + n));
+      var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, part, Utilities.Charset.UTF_8);
+      ch.push({from:i + 1, to:Math.min(lr, i + n), h:d.map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join('')});
+    }
+    return {ok:true, rows:lr, cols:lc, chunk:n, chunks:ch, ms:Date.now() - t0};
+  }
+  if (mode === 'rows'){
+    var from = Math.max(1, Number(p.from) || 1), to = Math.min(lr, Number(p.to) || lr);
+    if (to < from) return {ok:true, rows:lr, cols:lc, data:[]};
+    return {ok:true, rows:lr, cols:lc, from:from, to:to, data:sh.getRange(from, 1, to - from + 1, lc).getValues(), ms:Date.now() - t0};
+  }
+  return {ok:false, error:'mode: list | hashes | hashesAll | rows'};
+}
 function whoAmI(p){
   var pl = _verifyToken(String((p && p.token) || ''));
   if (!pl || !pl.id) return {ok:false, code:'AUTH', error:'Недійсний токен'};
@@ -11953,8 +12007,9 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.787', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
+    else if (action === 'syncExport')         result = syncExport(e.parameter || {});   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.788', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
