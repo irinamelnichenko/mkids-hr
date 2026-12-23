@@ -4115,6 +4115,23 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {a: [1, 2], b: [3], c: true, d: false, rounds: [4, 2]});
 }
 
+// v7.774: швидка виписка — серверне прев'ю тих самих рядків, що й сторінка
+{
+  const rcH = fs.readFileSync(path.join(__dirname, '..', '..', 'reconcile.html'), 'utf8');
+  const pg = (name) => { const i = rcH.indexOf('function ' + name + '('); let d = 0, j = rcH.indexOf('{', i); for (; j < rcH.length; j++){ if (rcH[j] === '{') d++; else if (rcH[j] === '}' && !--d) break; } return rcH.slice(i, j + 1); };
+  const reLine = (rcH.match(/var _RC_INTERNAL_RE=[^\n]*/) || [''])[0];
+  const P = new Function(reLine + '\n' + pg('_rcIsInternal') + '\n' + pg('_rcPvSig') + '\nreturn {isInt:_rcIsInternal, sig:_rcPvSig};')();
+  const S2 = new Function((src.match(/var _RC_INTERNAL_RE_S = [^\n]*/) || [''])[0] + '\n' + fn('_rcPvPays') + '\n' + fn('_rcPvSig') + '\nreturn {pays:_rcPvPays, sig:_rcPvSig};')();
+  const own = {UA1: 1, UA2: 1};
+  const g = {payments: [{ref:'a', amount:100, date:'22.12.2026', time:'10:00', account:'UA9'}, {ref:'b', amount:5, date:'22.12.2026', account:'UA2'}, {ref:'c', amount:7, date:'22.12.2026', internal:true},
+                        {ref:'d', amount:9, date:'22.12.2026', purpose:'Переказ власних коштів'}, {ref:'e', amount:1.5, date:'22.12.2026', purpose:'за навчання'}]};
+  const pageKeep = g.payments.filter((x) => !P.isInt(x, own));
+  check('швидка виписка v7.774: сервер = сторінка', 'надходження без внутрішніх переказів і підпис рядків однакові на сервері й на сторінці; bankFetch fast — облік у черзі, прев\'ю з кешем запуску',
+    {same: S2.sig(S2.pays(g, own)) === P.sig(pageKeep), keep: S2.pays(g, own).map((x) => x.ref), re: !!reLine,
+     fast: /&fast=1/.test(rcH) && /_rcPvSig\(pr\.payments\)/.test(rcH) && /j\.own/.test(rcH), xm: /_XM = \{\};[\s\S]*finally \{ _XM = null; \}/.test(fn('_bankFastExtras')), piggy: /_bankIngestPiggy\(\)/.test(fn('invoiceQueueTick'))},
+    {same: true, keep: ['a', 'e'], re: true, fast: true, xm: true, piggy: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

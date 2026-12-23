@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.774', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.775', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -17610,6 +17610,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t7 = Date.now(); try { _bankDailyPiggy(); } catch(_bg){ try { _tgErr('bank:daily', _bg); } catch(_x){} } _trigAcc(BANK_DAILY_TRIG_NAME, _t7);   // v7.670
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
+  var _t14 = Date.now(); try { _bankIngestPiggy(); } catch(_bi){ try { _tgErr('bank:ingest', _bi); } catch(_x){} } _trigAcc('облік виписки «З банку» (на invoiceQueueTick)', _t14);   // v7.774
   var _t11 = Date.now(); try { _xProtPiggy(); } catch(_xp){ try { _tgErr('xprot:piggy', _xp); } catch(_x){} } _trigAcc('захист CFO — звіт 09:00 (на invoiceQueueTick)', _t11);   // v7.755
   var _t12 = Date.now(); try { _healthPiggy(_t); } catch(_hp){ try { _tgErr('health:piggy', _hp); } catch(_x){} } _trigAcc('звіт здоров\'я 09:05 (на invoiceQueueTick)', _t12);   // v7.759
   var _t13 = Date.now(); try { _ghzdDaily(); } catch(_gz){ try { _tgErr('ghzd:daily', _gz); } catch(_x){} } _trigAcc('ГХЗД — нагадування юристу (на invoiceQueueTick)', _t13);   // v7.764: без chat_id — нічого
@@ -24261,7 +24262,9 @@ function bankStatus(params){
   if (!_bankCfo(params.actorId)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var all = _pbTokens(), last = {}, office = _bankOffice();
   var sh = _opexEnsureCfgSheet(BANK_COVER_SHEET, BANK_COVER_HEADER, false);
-  if (sh) sh.getDataRange().getValues().slice(1).forEach(function(r){ var a = String(r[0]), d = _histIso(_histDate(r[1])).slice(0, 10); if (!last[a] || d > last[a]) last[a] = d; });
+  if (sh && sh.getLastRow() > 1){ var _mm = {};   // v7.774: лише A:B і дата з пам'яттю (було ~30 с: formatDate на кожен рядок)
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function(r){ var a = String(r[0]), x = r[1], kk = x instanceof Date ? x.getTime() : String(x || '');
+      if (!(kk in _mm)) _mm[kk] = _histIso(_histDate(x)).slice(0, 10); var d = _mm[kk]; if (!last[a] || d > last[a]) last[a] = d; }); }
   return {ok:true, tokens:Object.keys(all).map(function(k){ var t = all[k];
     return {key:k, label:t.label, masked:_pbMask(t.token), added:t.added, accounts:Object.keys(t.accounts || {}).map(function(a){
       var k = _bankKind(office, a);
@@ -24346,7 +24349,7 @@ function _bankCoverWrite(rows){ _cacheBump('anyw'); _cacheBump('debts');   // v7
 }
 // Завантажити з банку за період → групи «як файл» + покриття. Ядро для bankFetch і нічного прогону.
 // v7.405: tokFilter — лише ці ключі токенів (вибір локації на сторінці звірки); без нього — усі.
-function _bankFetchCore(from, to, tokFilter){
+function _bankFetchCore(from, to, tokFilter, opt){
   var all = _pbTokens(), groups = {}, errors = [], cover = [], now = new Date(), office = _bankOffice(), notReal = 0, total = 0, _t0 = Date.now();
   var _keys = Object.keys(all).filter(function(k){ return !(tokFilter && !tokFilter[k]); });
   var _res = _pbTransactionsMulti(_keys.map(function(k){ return {k:k, token:all[k].token}; }), from, to);   // v7.773: паралельно
@@ -24379,13 +24382,13 @@ function _bankFetchCore(from, to, tokFilter){
         cover.push([acc, iso, c.n, c.inc, c.exp, 'ПриватБанк API · ' + t.label, now]); });
     }
   });
-  var _t1 = Date.now(); try { _bankCoverWrite(cover); } catch(e){ errors.push('покриття: ' + e); } _BANK_TM.cover = Date.now() - _t1;
+  var _t1 = Date.now(); if (!(opt && opt.deferCover)){ try { _bankCoverWrite(cover); } catch(e){ errors.push('покриття: ' + e); } } _BANK_TM.cover = Date.now() - _t1;
   // v7.378: як у банківській виписці — за датою й часом операції (рівні — у порядку банку)
   var key = function(x){ var d = x.date.split('.'); return d[2] + d[1] + d[0] + (x.time || '00:00'); };
   var srt = function(arr){ return arr.map(function(x, i){ return {x:x, i:i, k:key(x)}; })
     .sort(function(a, b){ return a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i; }).map(function(o){ return o.x; }); };
   Object.keys(groups).forEach(function(a){ groups[a].payments = srt(groups[a].payments); groups[a].expenses = srt(groups[a].expenses); });
-  return {groups:Object.keys(groups).map(function(a){ return groups[a]; }), errors:errors, covered:cover.length, total:total, notReal:notReal};
+  return {groups:Object.keys(groups).map(function(a){ return groups[a]; }), errors:errors, covered:cover.length, total:total, notReal:notReal, cover:(opt && opt.deferCover) ? cover : null};
 }
 // GET ?action=bankFetch&from=YYYY-MM-DD&to=YYYY-MM-DD&actorId= — лише CFO, лише читання банку (у таблиці — лише покриття).
 function bankFetch(params){
@@ -24407,17 +24410,81 @@ function bankFetch(params){
       if (ibs[String(a).replace(/\s+/g, '').toUpperCase()]) tokFilter[k] = 1; }); });
     if (!Object.keys(tokFilter).length) return {ok:false, error:'Для локації «' + loc + '» немає рахунків під токенами банку (перевір «Реквізити_Локацій»)'};
   }
-  _BANK_TM = {}; var _tA = Date.now();
-  var r = _bankFetchCore(from, to, tokFilter);
-  var _tB = Date.now(), _bpAdded = _bankPurposeUpsert(r.groups);   // v7.567: призначення платежів для приміток
-  _BANK_TM.purpose = Date.now() - _tB; _tB = Date.now();
-  try { _rcPendIngest(r.groups); } catch(_pi){}   // v7.656
-  _BANK_TM.rcIngest = Date.now() - _tB; _tB = Date.now();
-  try { _opxPendIngest(r.groups); } catch(_oi){}   // v7.671 витрати: кожне «З банку» поповнює «Залишилось рознести»
-  _BANK_TM.opxIngest = Date.now() - _tB; _BANK_TM.total = Date.now() - _tA; _BANK_TM.tokens = tokFilter ? Object.keys(tokFilter).length : Object.keys(_pbTokens()).length;
+  _BANK_TM = {}; var _tA = Date.now(), fast = String(params.fast || '') === '1';
+  var r = _bankFetchCore(from, to, tokFilter, {deferCover:fast}), _bpAdded = 0, extra = {};
+  // v7.774 (Інна 23.12): швидкий шлях сторінки — облік (покриття, призначення, «Залишилось рознести») у фонову чергу;
+  //   у відповіді одразу локації рахунків, власні рахунки і прев'ю рахунків обраної локації (один запуск замість 3 + N)
+  if (fast && _bankIngestQueue(r)){ _BANK_TM.queued = 1; }
+  else {
+    if (r.cover){ try { _bankCoverWrite(r.cover); } catch(e){ r.errors.push('покриття: ' + e); } }
+    var _tB = Date.now(); _bpAdded = _bankPurposeUpsert(r.groups);   // v7.567: призначення платежів для приміток
+    _BANK_TM.purpose = Date.now() - _tB; _tB = Date.now();
+    try { _rcPendIngest(r.groups); } catch(_pi){}   // v7.656
+    _BANK_TM.rcIngest = Date.now() - _tB; _tB = Date.now();
+    try { _opxPendIngest(r.groups); } catch(_oi){}   // v7.671 витрати: кожне «З банку» поповнює «Залишилось рознести»
+    _BANK_TM.opxIngest = Date.now() - _tB;
+  }
+  if (fast){ var _tP = Date.now(); try { extra = _bankFastExtras(r.groups, loc); } catch(_fx){ extra = {}; } _BANK_TM.previews = Date.now() - _tP; }
+  _BANK_TM.total = Date.now() - _tA; _BANK_TM.tokens = tokFilter ? Object.keys(tokFilter).length : Object.keys(_pbTokens()).length;
   return {ok:!r.errors.length || r.groups.length > 0, from:from, to:to, groups:r.groups, errors:r.errors, purposesAdded:_bpAdded, purposesError:_BANK_PURPOSE_ERR,
           count:r.groups.reduce(function(a, g){ return a + g.payments.length + g.expenses.length; }, 0),
-          bankTotal:r.total, notReal:r.notReal, loc:loc || '', tm:_BANK_TM};   // v7.378; v7.773 tm — заміри етапів, мс: для звірки «у банку N — показано M»
+          bankTotal:r.total, notReal:r.notReal, loc:loc || '', tm:_BANK_TM, locOf:extra.locOf, own:extra.own, previews:extra.previews};   // v7.378; v7.773 tm — заміри етапів, мс: для звірки «у банку N — показано M»
+}
+// ═══ v7.774 ШВИДКА ВИПИСКА (Інна 23.12: ~10 хв на одну виписку) ═══
+// Підпис рядків прев'ю — однаковий на сторінці (reconcile.html _rcPvSig): сторінка бере серверне прев'ю лише при збігу.
+function _rcPvSig(pays){ return (pays || []).map(function(x){ return String(x.ref || '') + '|' + Number(x.amount || 0) + '|' + String(x.date || '') + '|' + String(x.time || ''); }).join(';'); }
+var _RC_INTERNAL_RE_S = /переказ\s+(між\s+(власними\s+)?рахунками|власних\s+коштів|коштів\s+між\s+рахунками)|між\s+власними\s+рахунками/i;   // = _RC_INTERNAL_RE сторінки
+// Чиста (тест): надходження, які сторінка відправила б на прев'ю (без внутрішніх переказів), — як _rcCutInternal + _rcSortRows
+function _rcPvPays(g, own){
+  return (g.payments || []).filter(function(x){ if (x.internal) return false; var a = String(x.account || '').replace(/\s+/g, '').toUpperCase();
+    if (a && own[a]) return false; return !_RC_INTERNAL_RE_S.test(String(x.purpose || '')); });
+}
+var BANK_FAST_PV_MS = 45000;
+function _bankFastExtras(groups, loc){
+  var own = {}, tok = _pbTokens(), ownList = [];
+  Object.keys(tok).forEach(function(k){ Object.keys(tok[k].accounts || {}).forEach(function(a){ ownList.push(a); own[String(a).replace(/\s+/g, '').toUpperCase()] = 1; }); });
+  (groups || []).forEach(function(g){ if (g.iban) own[String(g.iban).replace(/\s+/g, '').toUpperCase()] = 1; });
+  var ibs = (groups || []).filter(function(g){ return g.iban && !g.office && !g.service; }).map(function(g){ return g.iban; });
+  var locOf = (resolveIbanLocs(ibs.join(',')) || {}).map || {}, previews = {};
+  if (loc){
+    var t0 = Date.now(); _XM = {};   // картки, індекс платників, Payment — один раз на всі рахунки локації
+    try {
+      (groups || []).forEach(function(g){
+        if (Date.now() - t0 > BANK_FAST_PV_MS || g.office || g.service) return;
+        var ib = String(g.iban || '').replace(/\s+/g, '').toUpperCase(); if (locOf[ib] !== loc) return;
+        var pays = _rcPvPays(g, own); if (!pays.length) return;
+        var pv; try { pv = reconcilePreview({iban:g.iban, payments:pays}); } catch(e){ pv = {ok:false, error:String(e && e.message || e)}; }
+        previews[g.iban] = {sig:_rcPvSig(pays), pv:pv};
+      });
+    } finally { _XM = null; }
+  }
+  return {locOf:locOf, own:ownList, previews:previews};
+}
+// Фонова черга обліку виписки: дані — у кеші (gzip, 6 год), ключ — властивість BIQ_*; тік invoiceQueueTick доробляє.
+function _bankIngestQueue(r){
+  try {
+    var key = 'biq_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+    _cacheGzPutBig(key, {cover:r.cover || [], groups:r.groups || []}, 21600);
+    if (!CacheService.getScriptCache().get(key + '_n')) return false;   // не влізло в кеш — облік одразу, як раніше
+    PropertiesService.getScriptProperties().setProperty('BIQ_' + key, String(Date.now()));
+    return true;
+  } catch(_e){ return false; }
+}
+function _bankIngestPiggy(){
+  var P = PropertiesService.getScriptProperties(), keys = P.getKeys().filter(function(k){ return k.indexOf('BIQ_') === 0; }).sort();
+  if (!keys.length) return;
+  var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
+  try {
+    keys.slice(0, 4).forEach(function(pk){
+      var ck = pk.slice(4), d = _cacheGzGetBig(ck);
+      if (!d){ P.deleteProperty(pk); _tgErr('bank:ingest', new Error('дані черги зникли з кешу: ' + ck)); return; }
+      if (d.cover && d.cover.length) _bankCoverWrite(d.cover);
+      _bankPurposeUpsert(d.groups);
+      var a = _rcPendIngest(d.groups); _opxPendIngest(d.groups);
+      if (a === -1) return;   // «Залишилось рознести» зайняте — наступний тік (усе ідемпотентне: покриття й призначення за ключем, сховище за референсом)
+      P.deleteProperty(pk);
+    });
+  } finally { lk.releaseLock(); }
 }
 // Нічний прогін: забирає «вчора» по всіх токенах лише для реєстру покриття (внесення — після перегляду CFO).
 // v7.534: автозвірка заявок — лише в банківські дні (пн–пт). Виписка — за INV_AUTO_LOOKBACK днів до вчора: заявку часто
