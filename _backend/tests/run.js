@@ -4042,6 +4042,15 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {j: true, m: true, w: [1, 1, 2], set: ['Моя примітка CFO', 'ⓘ B', 'ⓘ C']});
 }
 
+// v7.793: примітки харчування 2027+
+{
+  const np = fn('_notesPayment'), em = fn('exportMealToPayments');
+  check('примітки харчування v7.793', 'лише файли 2027+ і 7 колонок; грудень попереднього року → січень; без формул у харчуванні; експорт харчування 2027 ставить примітки в чергу',
+    {on: /_harch = Number\(year\) > PAY_BASE_YEAR && cpm === 7 && LO\.budHarch != null/.test(np), dec: /my === year - 1 && mmo === 12\) mmo = 0/.test(np),
+     nofx: !/fx\.budHarch/.test(np), dirty: /year > PAY_BASE_YEAR\)\{ try \{ _notesMarkDirty/.test(em)},
+    {on: true, dec: true, nofx: true, dirty: true});
+}
+
 // v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
 {
   const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});

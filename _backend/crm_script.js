@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.792
+// m.kids CRM — Google Apps Script v7.793
+// v7.793: примітки харчування в Payment 2027+ (дні × ціна, дати, хто відмічав, запис експорту); експорт харчування в _27 ставить примітки.
 // v7.792: примітки Payment 2027 з журналів системи (розірвання, зміна суми, знижки, новий договір, перенос 2027, експорт допів); notes27Backfill; примітки людини не чіпаємо.
 // v7.791: допи грудня → січень _27 після межі CFO 17.12 (ручна частина CFO зберігається, решта «захищено» як було); примітки січня бачать відмітки грудня попереднього року.
 // v7.790: засновник (founder) = CFO повністю (бачить і редагує все, вкл. залишки банку; журнал «… (FOUNDER)»); syncExport ніколи не віддає «Користувачі» і «Лист1».
@@ -12039,7 +12040,7 @@ function doGet(e) {
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.792', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.793', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32824,6 +32825,7 @@ function exportMealToPayments(params){
       Object.keys(sumByNormTarget[nk].names).forEach(function(nm){ if (notFound.indexOf(nm)<0) notFound.push(nm); }); });
 
     if (mealProt.length) _xProtNotify('Payment, харчування', loc, paymentSS.getName(), mealProt, dryRun, {ssId:paymentSS.getId(), sheet:paySh.getName(), jk:'meal', jy:year});   // v7.756 лише скан
+    if (!dryRun && cellsWritten > 0 && year > PAY_BASE_YEAR){ try { _notesMarkDirty(monthList.map(function(m){ return 'payment|' + loc + '|' + year + '|' + m; })); } catch(_nd){} }   // v7.793: примітки харчування в _27
     var _res = {ok:true, target:'Бюджет-харчування', loc:loc, year:year, file:paymentSS.getName(), dryRun:dryRun,
       months:monthList, skippedClosed:skippedClosed, updated:updated, totalAmount:totalAmount,
       cellsWritten:cellsWritten, formulaCellsConverted:formulaConverted, notFound:notFound,
@@ -55040,7 +55042,7 @@ var NOTE_J_ROUTE = {payTermination:'розірвання', setLocPaymentBudget:'
   pay27Budget:'перенос 2027: бюджет = договір з картки', addLocPaymentDop:'доп вручну через систему', fillPaymentRowLikeNeighbor:'рядок як у сусіда', addPaymentRow:'новий рядок'};
 function _notesJournalLines(loc, year, locs, payNames){
   var out = {}, push = function(k, l){ (out[k] = out[k] || []).push(l); }, fold = _nameFoldTight, money = function(v){ return (typeof v === 'number') ? _noteMoney(v) : String(v == null ? '' : v); };
-  var colType = function(c){ c = String(c || '').toLowerCase(); return /доп/.test(c) ? 'budDop' : (/навч|бюджет/.test(c) ? 'budNavch' : ''); };
+  var colType = function(c){ c = String(c || '').toLowerCase(); return /харч/.test(c) ? 'budHarch' : (/доп/.test(c) ? 'budDop' : (/навч|бюджет/.test(c) ? 'budNavch' : '')); };
   var wide = [];
   _noteCfgRows(MONEY_JOURNAL_SHEET).forEach(function(r){
     if (Number(r[5]) !== Number(year) || !locs[String(r[3] || '').trim()]) return;
@@ -55058,9 +55060,10 @@ function _notesJournalLines(loc, year, locs, payNames){
   try {
     var js = _getExportJournalSheet().getDataRange().getValues();
     for (var i = 1; i < js.length; i++){
-      if (!locs[String(js[i][0] || '').trim()] || String(js[i][1]) !== 'payment' || Number(js[i][3]) !== Number(year)) continue;
+      var _jk = String(js[i][1]);
+      if (!locs[String(js[i][0] || '').trim()] || (_jk !== 'payment' && _jk !== 'meal') || Number(js[i][3]) !== Number(year)) continue;
       var w2 = js[i][6] instanceof Date ? Utilities.formatDate(js[i][6], 'Europe/Kiev', 'dd.MM.yyyy HH:mm') : String(js[i][6] || '');
-      push(fold(js[i][2]) + '|' + Number(js[i][4]) + '|budDop', {text:'• експорт допів з відміток (останній запис ' + w2 + '): ' + money(Number(js[i][5]) || 0) + ' · система', tail:true, noSum:true});
+      push(fold(js[i][2]) + '|' + Number(js[i][4]) + '|' + (_jk === 'meal' ? 'budHarch' : 'budDop'), {text:'• експорт ' + (_jk === 'meal' ? 'харчування' : 'допів') + ' з відміток (останній запис ' + w2 + '): ' + money(Number(js[i][5]) || 0) + ' · система', tail:true, noSum:true});   // v7.793: + харчування
     }
   } catch(_ej){}
   return out;
@@ -55130,6 +55133,18 @@ function _notesPayment(loc, year, months, dryRun, opt){
     var k2 = _nameFoldTight(a.child) + '|' + _mM;
     (marks[k2] = marks[k2] || []).push({activityName:a.activityName, price:a.price, date:a.date});
   }
+  // v7.793: відмітки харчування (файли 2027+, лише 7-колонкові локації): дні × ціна, дати, хто відмічав; ціль = наступний місяць, як у експорті
+  var meals = {}, _harch = Number(year) > PAY_BASE_YEAR && cpm === 7 && LO.budHarch != null;
+  if (_harch){ try {
+    var ma = _mealAttSheet(false), mv = ma ? ma.getDataRange().getValues() : [];
+    for (var mi = 1; mi < mv.length; mi++){
+      if (!locs[String(mv[mi][2] || '').trim()]) continue;
+      var md = mv[mi][1], mds = (md instanceof Date) ? Utilities.formatDate(md, tz, 'yyyy-MM-dd') : String(md || '').slice(0, 10), mm2 = /^(\d{4})-(\d{2})/.exec(mds); if (!mm2) continue;
+      var my = Number(mm2[1]), mmo = Number(mm2[2]); if (my === year - 1 && mmo === 12) mmo = 0; else if (my !== year) continue;
+      var mk = _nameFoldTight(mv[mi][4]) + '|' + mmo;
+      (meals[mk] = meals[mk] || []).push({activityName:String(mv[mi][6] || '').trim(), price:Number(mv[mi][7]) || 0, date:mds, by:String(mv[mi][8] || '').trim()});
+    }
+  } catch(_me){} }
   // договір з картки
   var contract = {};
   try {
@@ -55148,6 +55163,7 @@ function _notesPayment(loc, year, months, dryRun, opt){
     var st0 = _detectMonthColByHeader(data, m - 1); if (st0 < 0) st0 = 1 + (m - 1) * cpm;
     var vac = _readJournalForTarget(loc, 'vacation', year, m).byNormName;
     var cols = {factNavch:st0 + LO.factNavch, factVstup:st0 + LO.factVstup, factDop:st0 + LO.factDop, budDop:st0 + LO.budDop, budNavch:st0 + LO.budNavch};
+    if (_harch) cols.budHarch = st0 + LO.budHarch;   // v7.793 (лише примітки; формул тут не будуємо)
     var notes = {}, fx = {}; Object.keys(cols).forEach(function(k){ notes[k] = {}; fx[k] = {}; });
     for (var r = 3; r < data.length; r++){
       var nm = trim(String(data[r][0] || '')); if (!nm || isGroupHeaderRow(data[r], 1)) continue;
@@ -55160,6 +55176,12 @@ function _notesPayment(loc, year, months, dryRun, opt){
       });
       notes.budDop[row1] = _noteCompose(nm + ', бюджет допів, ' + mon, _noteDopLines(marks[nk + '|' + (m - 1)] || []).concat(JL[nk + '|' + m + '|budDop'] || []), _opexNum(data[r][cols.budDop]));
       fx.budDop[row1] = _fxDopParts(marks[nk + '|' + (m - 1)] || []);   // v7.578 =4*340+430
+      if (_harch){   // v7.793 харчування: дні × ціна (дати) + хто відмічав + журнал експорту
+        var _ml = meals[nk + '|' + (m - 1)] || [], _by = {};
+        _ml.forEach(function(x){ if (x.by) _by[x.by] = (_by[x.by] || 0) + 1; });
+        var _bl = Object.keys(_by).length ? [{text:'відмічали: ' + Object.keys(_by).map(function(b){ return b + ' (' + _by[b] + ')'; }).join(', '), tail:true, noSum:true}] : [];
+        notes.budHarch[row1] = _noteCompose(nm + ', бюджет харчування, ' + mon, _noteDopLines(_ml).concat(_bl, JL[nk + '|' + m + '|budHarch'] || []), _opexNum(data[r][cols.budHarch]));
+      }
       var bl = [];
       var _bn = _opexNum(data[r][cols.budNavch]);
       if (contract[nk] && _bn) bl.push({text:'договір: ' + _noteMoney(contract[nk]), amount:contract[nk]});   // v7.568: нуль у клітинці — договір не «− вручну»
@@ -55176,6 +55198,7 @@ function _notesPayment(loc, year, months, dryRun, opt){
       if (noNotes) return;
       var w = _noteWriteColumn(sh, col1, notes[k], dryRun, _keepU);
       res.cells += w.withNote; res.changed += w.changed; res.added += w.added || 0; res.keptUser += w.keptUser || 0;
+      var _bc = (res.byCol = res.byCol || {})[k] = (res.byCol[k] || {added:0, changed:0, withNote:0, keptUser:0}); _bc.added += w.added || 0; _bc.changed += w.changed; _bc.withNote += w.withNote; _bc.keptUser += w.keptUser || 0;
       if (!res.samples[k]){ var rr = Object.keys(notes[k]).filter(function(x){ return notes[k][x] && notes[k][x].split('\n').length > 2; })[0]; if (rr) res.samples[k] = notes[k][rr]; }
     });
     res.months.push(m);
