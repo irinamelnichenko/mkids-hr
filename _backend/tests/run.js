@@ -4051,6 +4051,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {on: true, dec: true, nofx: true, dirty: true});
 }
 
+// v7.794: квота ≤50 хв
+{
+  const tz = (d, f) => { const k = new Date(d.getTime() + 2 * 3600000); return f === 'u' ? String(k.getUTCDay() || 7) : String(k.getUTCHours()); };
+  const Q = new Function('Utilities', [varLine('DSNAP_SLOT_MS'), fn('_dsnapSlotOk'), fn('_hourlyOk'), fn('_auditNewBank'), varLine('GUARD_NIGHT_END_HOUR'), fn('_guardNight')].join('\n') + '\nreturn {ds:_dsnapSlotOk, h:_hourlyOk, nb:_auditNewBank, gn:_guardNight};')({formatDate: (d, z, f) => tz(d, f)});
+  const at = (iso) => new Date(iso);
+  check('квота v7.794', 'dashSnapshot — пн–пт 08–20 раз на 2 год; гарантії — лише 00–07; раз на годину; звірка — лише після нової виписки',
+    {ds: [Q.ds(at('2026-12-23T08:00:00Z'), 0), Q.ds(at('2026-12-23T04:00:00Z'), 0), Q.ds(at('2026-12-26T08:00:00Z'), 0), Q.ds(at('2026-12-23T08:00:00Z'), at('2026-12-23T07:00:00Z').getTime())],
+     h: [Q.h(0, 3600000), Q.h(1, 3600000)], nb: [Q.nb('', null), Q.nb('1000', {started: '1970-01-01T00:00:02Z'}), Q.nb('5000', {started: '1970-01-01T00:00:02Z'})],
+     gn: [Q.gn(at('2026-12-23T01:00:00Z')), Q.gn(at('2026-12-23T06:00:00Z'))],
+     q: /var QUOTA_WARN_MIN = 50/.test(src) && /function _guardFullDay\(d\)\{ return false; \}/.test(src)},
+    {ds: [true, false, false, false], h: [true, false], nb: [false, false, true], gn: [true, false], q: true});
+}
+
 // v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
 {
   const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});
