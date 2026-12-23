@@ -11892,7 +11892,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.779', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.780', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32904,7 +32904,7 @@ function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з ф
   if (reg && reg.sheetId){
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
-    var data = sh.getDataRange().getValues();
+    var data = _xm('paydata|' + reg.sheetId + '|' + sh.getName(), function(){ return sh.getDataRange().getValues(); });   // v7.779: те саме читання, що й у прев'ю (було двічі за запуск)
     var partyCol = _detectContractPartyCol(data);
     diag.bjColDetected = (partyCol >= 0);
     var curGroup = '', curRaw = '';
