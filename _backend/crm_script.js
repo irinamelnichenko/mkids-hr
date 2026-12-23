@@ -11891,7 +11891,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.775', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.776', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -24044,7 +24044,7 @@ function _bankCfo(id){
   return !!(a && _roleKey(a.role) === 'cfo');
 }
 // GET до банку. Повертає {ok, code, json|error}. Пауза ≥1.1 с між викликами (ліміт банку — 1 запит/с).
-var _PB_LAST_CALL = 0, _BANK_TM = {};
+var _PB_LAST_CALL = 0, _BANK_TM = {}, _RCPV_TM = {};
 function _pbGet(token, path){
   var wait = 1100 - (Date.now() - _PB_LAST_CALL); if (wait > 0) Utilities.sleep(wait);
   _PB_LAST_CALL = Date.now();
@@ -24424,7 +24424,7 @@ function bankFetch(params){
     try { _opxPendIngest(r.groups); } catch(_oi){}   // v7.671 витрати: кожне «З банку» поповнює «Залишилось рознести»
     _BANK_TM.opxIngest = Date.now() - _tB;
   }
-  if (fast){ var _tP = Date.now(); try { extra = _bankFastExtras(r.groups, loc); } catch(_fx){ extra = {}; } _BANK_TM.previews = Date.now() - _tP; }
+  if (fast){ var _tP = Date.now(); _RCPV_TM = {}; try { extra = _bankFastExtras(r.groups, loc); } catch(_fx){ extra = {}; } _BANK_TM.previews = Date.now() - _tP; _BANK_TM.pv = _RCPV_TM; }
   _BANK_TM.total = Date.now() - _tA; _BANK_TM.tokens = tokFilter ? Object.keys(tokFilter).length : Object.keys(_pbTokens()).length;
   return {ok:!r.errors.length || r.groups.length > 0, from:from, to:to, groups:r.groups, errors:r.errors, purposesAdded:_bpAdded, purposesError:_BANK_PURPOSE_ERR,
           count:r.groups.reduce(function(a, g){ return a + g.payments.length + g.expenses.length; }, 0),
@@ -33199,7 +33199,9 @@ function _reconcilePreviewY(body, year){
     body = body || {};
     var iban = trim(body.iban);
     var payments = body.payments || [];
+    var _q0 = Date.now(), _qm = function(k){ var t = Date.now(); _RCPV_TM[k] = (_RCPV_TM[k] || 0) + (t - _q0); _q0 = t; };   // v7.775 заміри етапів прев'ю
     var acct = _xm('acct|' + iban, function(){ return _resolveAccountByIban(iban); });   // v7.697: кеш запуску
+    _qm('acct');
     if (!acct || !acct.loc) return {ok:false, error:'Рахунок "' + iban + '" не знайдено в Реквізити_Локацій'};
     var loc = acct.loc, type = acct.type;
 
@@ -33208,7 +33210,9 @@ function _reconcilePreviewY(body, year){
     var ss = SpreadsheetApp.openById(reg.sheetId);
     var paySh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0];
     var data = _xm('paydata|' + reg.sheetId + '|' + paySh.getName(), function(){ return paySh.getDataRange().getValues(); });   // v7.697
+    _qm('payFile');
     var built = _xmClone('payidx|' + loc + '|' + year, function(){ return _buildPayerIndex(loc, year); });
+    _qm('payerIdx');
     var idx = built.index;
     // v7.383: рахунок хоста, яким користується й під-локація (PAY_SUBLOCATIONS.shareHostAccounts) — додаємо її дітей.
     // Під-локація лежить у ТОМУ Ж файлі Payment, тож номери рядків її дітей — з цього ж аркуша.
@@ -33260,8 +33264,10 @@ function _reconcilePreviewY(body, year){
     // Дати, що вже звірялися (для цього loc+iban) — м'яке попередження «день уже оброблено».
     var processed = {}, appliedRefs = {};   // v7.376: референси, уже внесені (ключ дедупу «REF|…», як у reconcileApply)
     var ibanN = iban.replace(/\s+/g, '').toUpperCase();
+    _qm('family');
     var logSh0 = _getReconcileLogSheet();
     var lv0 = _xm('rclog', function(){ return logSh0.getDataRange().getValues(); });   // v7.697
+    _qm('rcLog');
     var _appliedBy = _rcAppliedByRef(lv0);   // v7.566
     for (var lr = 1; lr < lv0.length; lr++){
       var _k = trim(lv0[lr][14]); if (_k) appliedRefs[_k] = true;
@@ -33271,6 +33277,7 @@ function _reconcilePreviewY(body, year){
       }
     }
 
+    _qm('logScan');
     var rows = payments.map(function(rec, i){
       var payer = _extractPayer(rec);
       var tech = _rcIsTechPayer(payer, rec);              // v7.595: транзитний / технічний платник — не людина
