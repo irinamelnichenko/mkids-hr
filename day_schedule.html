@@ -6,7 +6,7 @@
 <script src="locswitch.js?v=7.783"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — Розклад дня</title>
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,8 +16,8 @@
 <style>
 
   /* v7.240: спільний шелл (сайдбар/шапка) — змінні під ті самі імена, що в решті сторінок */
-  :root{--sw:230px;--sidebar:#1e293b;--green:#16a34a;--green2:#4ade80;--gray2:#e2e8f0;--dark2:#1e293b}
-  :root{--b:#2563eb;--g:#16a34a;--r:#dc2626;--o:#ea580c;--mut:#94a3b8;--bg:#f1f5f9;--line:#e2e8f0;--dark:#1e293b;--gray:#64748b}
+  :root{--sw:230px;--sidebar:#2B2B2B;--green:#16a34a;--green2:#4ade80;--gray2:#e2e8f0;--dark2:#2B2B2B}
+  :root{--b:#F26C30;--g:#16a34a;--r:#dc2626;--o:#ea580c;--mut:#94a3b8;--bg:#f1f5f9;--line:#e2e8f0;--dark:#1e293b;--gray:#64748b}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--dark);font-size:14px}
   .top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -129,11 +129,13 @@ table.ds thead th.tm{z-index:4}
 table.ds td.c{padding:0;vertical-align:top;height:34px}
 table.ds td.c .t{padding:6px 7px;min-height:33px;line-height:1.3;white-space:pre-wrap;word-break:break-word}
 table.ds td.c textarea{display:block;width:100%;height:100%;min-height:34px;border:0;background:transparent;resize:none;padding:6px 7px;font:inherit;line-height:1.3;color:inherit}
+table.ds td.c select.dssel{display:block;width:100%;border:0;background:transparent;font:inherit;font-size:12px;padding:5px 4px;color:inherit;cursor:pointer}   /* v7.785 список занять */
+table.ds td.c select.dssel:focus{outline:2px solid var(--b);outline-offset:-2px}
 table.ds td.c textarea:focus{outline:2px solid var(--b);outline-offset:-2px;background:rgba(255,255,255,.55)}
 table.ds td.c.cont .t,table.ds td.c.cont textarea{color:#64748b}
 table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
 .k-food{background:#FFE699} .k-less{background:#F8CBAD} .k-club{background:#E8743B;color:#fff} .k-club textarea{color:#fff}
-.k-walk{background:#C6E0B4} .k-sleep{background:#BDD7EE} .k-door{background:#D9D9D9}
+.k-walk{background:#C6E0B4} .k-sleep{background:#FFE3D4} .k-door{background:#D9D9D9}
 .legend2{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;font-size:12px;color:var(--gray)}
 .legend2 span{padding:2px 8px;border-radius:6px;color:var(--dark)}
 .hint{padding:10px 14px;font-size:12px;color:var(--gray);border-top:1px solid var(--line)}
@@ -142,12 +144,13 @@ table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
 .codebig{font-size:34px;font-weight:800;letter-spacing:6px;text-align:center;margin:14px 0;color:var(--dark)}
 @media print{.sidebar,.top,.gtabs,.dsacts,.hint{display:none!important}.main{margin:0!important}}
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -450,7 +453,7 @@ table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
 var CFG = { SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec' };
 var MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 var WD = ['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
-var TG_COLORS = ['#2563eb','#ea580c','#16a34a','#7c3aed','#db2777'];
+var TG_COLORS = ['#F26C30','#ea580c','#16a34a','#7c3aed','#db2777'];
 var S = { user:null };
 
 // ── AUTH (shared session) ──
@@ -572,7 +575,7 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };
@@ -998,7 +1001,7 @@ function readSession(){ try{ var s=JSON.parse(localStorage.getItem(SESSION_KEY)|
 function isHR(){ return S.user && NETWORK_ROLES.indexOf(S.user.role)!==-1; }
 // v7.502: «🚪 Вийти» — сесія геть і на головний вхід (функції doLogout на цій сторінці не було — кнопка не працювала)
 function doLogout(){ try { localStorage.removeItem('mkids_session'); } catch(e){} window.location.href = 'index.html'; }
-function goLogin(){ document.body.innerHTML='<div style="padding:60px;text-align:center;font-family:system-ui"><div style="font-size:44px">🔒</div><h2>Потрібно увійти</h2><p style="color:#64748b">Відкрийте головний застосунок і увійдіть.</p><a href="index.html" style="display:inline-block;margin-top:10px;padding:12px 20px;background:#2563eb;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Увійти →</a></div>'; }
+function goLogin(){ document.body.innerHTML='<div style="padding:60px;text-align:center;font-family:system-ui"><div style="font-size:44px">🔒</div><h2>Потрібно увійти</h2><p style="color:#64748b">Відкрийте головний застосунок і увійдіть.</p><a href="index.html" style="display:inline-block;margin-top:10px;padding:12px 20px;background:#F26C30;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Увійти →</a></div>'; }
 
 // ── API ──
 async function _fetch(url,opts){ var c=new AbortController(); var t=setTimeout(function(){c.abort();},45000);
@@ -1017,7 +1020,7 @@ async function cloudFetch(url,opts){ opts=opts||{}; url=_tokUrl(url); var tmo=op
       if(r&&r.status>=500&&i<n-1){ await _cfSleep(del[i]); continue; } // 5xx/SW-офлайн(503) → повтор
       return r; }
     catch(e){ clearTimeout(t); last=e; if(i<n-1){ await _cfSleep(del[i]); continue; } throw last; } } throw last; }
-var _CLAB={ sync:{t:'☁️ Синхронізація…',c:'#e67e22'}, ok:{t:'☁️ Синхронізовано',c:'#16a34a'}, err:{t:'⚠️ Помилка хмари',c:'#dc2626'}, none:{t:'',c:'#94a3b8'} };
+var _CLAB={ sync:{t:'☁️ Синхронізація…',c:'#F26C30'}, ok:{t:'☁️ Синхронізовано',c:'#16a34a'}, err:{t:'⚠️ Помилка хмари',c:'#dc2626'}, none:{t:'',c:'#94a3b8'} };
 function setCloudStatus(state,reason){ var el=document.getElementById('syncStatus'); if(!el)return; var s=_CLAB[state]||_CLAB.none;
   // v7.244: причину показуємо і для 'sync' — інакше відлік «збереження через 5с»
   // не було видно, а індикатор лишився єдиним джерелом стану.
@@ -1043,7 +1046,13 @@ try { localStorage.removeItem('mk_ds_codes'); } catch(e){}   // v7.782: стар
 // Підсвітка — як у шаблоні CFO (умовне форматування «Приклад»): перше правило, що спрацювало
 var DS_KW = [['k-food', ['сніданок','обід','полуден','вечер','харч'], 'Харчування'], ['k-less', ['занятт'], 'Заняття'], ['k-club', ['гурт'], 'Гурток'],
              ['k-walk', ['прогул'], 'Прогулянка'], ['k-sleep', ['сон'], 'Сон'], ['k-door', ['прийом','вихід','ранков','зустріч'], 'Прийом / вихід дітей']];
-function dsKwClass(t){ t = String(t || '').toLowerCase(); for (var i = 0; i < DS_KW.length; i++) if (DS_KW[i][1].some(function(w){ return t.indexOf(w) >= 0; })) return DS_KW[i][0]; return ''; }
+// v7.785: назва заняття — зі списку (порядок і написання — від CFO); «Інше» — власний текст. Збережене не зі списку = «Інше» з його текстом.
+var DS_LESSONS = ['Brain Design (BD)','Read & Write (RW)','NanoNeuro (NN)','Money (M)','LogopedHub (LH)','PsychologicalHub (PH)','Eco-Science (ES)','Social Skills (SS)',
+  'English (E)','Sport (S)','Art Music (AM)','MineBuilders (MB)','Україна: відкриваю світ','Art (A)','Individual Training (IndTrain)'];
+var DS_OTHER = '__other';
+function dsSelHtml(d, s){ return '<select class="dssel" data-d="' + d + '" data-s="' + s + '"><option value=""></option>' +
+  DS_LESSONS.map(function(x){ return '<option>' + esc(x) + '</option>'; }).join('') + '<option value="' + DS_OTHER + '">Інше</option></select>'; }
+function dsKwClass(t){ if (DS_LESSONS.indexOf(String(t || '').trim()) >= 0) return 'k-less'; t = String(t || '').toLowerCase(); for (var i = 0; i < DS_KW.length; i++) if (DS_KW[i][1].some(function(w){ return t.indexOf(w) >= 0; })) return DS_KW[i][0]; return ''; }
 function dsIsCont(t){ return /^\s*[—–-]{1,3}\s*$/.test(String(t || '')); }
 function dsSlot(i){ function t(m){ return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); } var a = 480 + i * 30; return t(a) + '–' + t(a + 30); }
 function dsCur(){ return DS.data && (DS.data.groups || []).filter(function(g){ return g.group === DS.group; })[0] || null; }
@@ -1112,7 +1121,7 @@ function dsRender(){
   h.push('<div class="tblwrap"><table class="ds"><thead><tr><th class="tm">Час</th>' + days.map(function(d){ return '<th>' + d + '</th>'; }).join('') + '</tr></thead><tbody>');
   for (var s = 0; s < 22; s++){
     h.push('<tr><td class="tm">' + dsSlot(s) + '</td>');
-    for (var d = 0; d < 5; d++) h.push('<td class="c" data-d="' + d + '" data-s="' + s + '">' + (ed ? '<textarea rows="1" data-d="' + d + '" data-s="' + s + '"></textarea>' : '<div class="t"></div>') + '</td>');
+    for (var d = 0; d < 5; d++) h.push('<td class="c" data-d="' + d + '" data-s="' + s + '">' + (ed ? dsSelHtml(d, s) + '<textarea rows="1" data-d="' + d + '" data-s="' + s + '" placeholder="Назва вручну"></textarea>' : '<div class="t"></div>') + '</td>');
     h.push('</tr>');
   }
   h.push('</tbody></table></div>');
@@ -1128,6 +1137,15 @@ function dsRender(){
         if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); var n = body.querySelector('textarea[data-d="' + ta.dataset.d + '"][data-s="' + (+ta.dataset.s + 1) + '"]'); if (n) n.focus(); }
       });
     });
+    body.querySelectorAll('select.dssel').forEach(function(se){
+      se.addEventListener('change', function(){
+        var d = +se.dataset.d, s = +se.dataset.s, td = se.parentNode, ta = td.querySelector('textarea');
+        if (se.value === DS_OTHER){ td.dataset.other = '1'; var cur = DS.grid[d][s] || ''; if (DS_LESSONS.indexOf(cur) >= 0) cur = ''; DS.grid[d][s] = cur; if (ta){ ta.value = cur; } }
+        else { td.dataset.other = ''; DS.grid[d][s] = se.value; }
+        dsMarkDirty(); dsPaintCol(d);
+        if (se.value === DS_OTHER && ta) ta.focus();
+      });
+    });
     var ai = document.getElementById('ageIn'); if (ai) ai.addEventListener('input', function(){ DS.age = ai.value; dsMarkDirty(); });
     document.getElementById('saveBtn').onclick = dsSave;
     document.getElementById('copyBtn').onclick = dsCopyDlg;
@@ -1141,7 +1159,13 @@ function dsPaintCol(d){
     var v = DS.grid[d][s] || '', cont = dsIsCont(v), cls = cont ? prev : dsKwClass(v);
     if (!cont) prev = v.trim() ? cls : '';
     td.className = 'c' + (cls ? ' ' + cls : '') + (cont ? ' cont' : '') + (DS.orig && DS.orig[d][s] !== v ? ' chg' : '');
-    var ta = td.querySelector('textarea'), t = td.querySelector('.t');
+    var ta = td.querySelector('textarea'), t = td.querySelector('.t'), se = td.querySelector('select.dssel');
+    if (se){   // v7.785: список занять; «Інше» — показати поле з текстом
+      var inList = DS_LESSONS.indexOf(v) >= 0, other = !inList && (v !== '' || td.dataset.other === '1');
+      se.value = inList ? v : (other ? DS_OTHER : '');
+      if (ta) ta.style.display = other ? '' : 'none';
+      if (inList && ta){ if (ta.value) ta.value = ''; ta = null; }
+    }
     if (ta && ta !== document.activeElement && ta.value !== v) ta.value = v;
     if (ta) ta.title = cont ? 'Продовження попередньої події' : '';
     if (t) t.textContent = cont ? '↑' : v;

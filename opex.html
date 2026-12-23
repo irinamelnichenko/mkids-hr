@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Бюджет (OPEX)</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -44,10 +44,10 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --green:#27ae60;--green2:#2ecc71;--blue:#2980b9;--blue2:#3498db;
-  --red:#c0392b;--red2:#e74c3c;--orange:#e67e22;--yellow:#f1c40f;
-  --dark:#1a2332;--dark2:#2c3e50;--gray:#7f8c8d;--gray2:#bdc3c7;
-  --bg:#f0f4f8;--white:#fff;--sidebar:#1e2d3d;--sw:250px;
+  --green:#27ae60;--green2:#2ecc71;--blue:#F26C30;--blue2:#E0601F;
+  --red:#c0392b;--red2:#e74c3c;--orange:#F26C30;--yellow:#f1c40f;
+  --dark:#2B2B2B;--dark2:#3D3D3D;--gray:#7f8c8d;--gray2:#bdc3c7;
+  --bg:#f0f4f8;--white:#fff;--sidebar:#2B2B2B;--sw:250px;
   --r:10px;--sh:0 2px 12px rgba(0,0,0,.08)
 }
 body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
@@ -230,7 +230,7 @@ select{font-family:inherit}
 .n27-own{font-weight:700;color:var(--dark)}
 .n27-inh{color:#9aa5b1}
 .n27-g{background:#f3faf6}
-.n27-note{color:#2471a3;font-weight:700}
+.n27-note{color:#D9561C;font-weight:700}
 .n27-f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--gray);font-weight:600}
 .n27-f input{padding:8px 10px;border:1px solid #dfe6ee;border-radius:8px;font:inherit;font-size:14px;color:var(--dark)}
 
@@ -293,13 +293,14 @@ select{font-family:inherit}
   }
 }
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -938,7 +939,7 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };
@@ -2053,7 +2054,7 @@ function _budRender(msg){
       var k = r.row + '|' + c.month, ed = b.edits[k];
       var val = ed ? ed.value : _budFmt(c.value);
       h += '<td style="padding:2px;position:relative">' + (c.formula ? '<span title="' + escapeHtml(c.a1 + ': ' + c.formula) + '" style="position:absolute;left:3px;top:1px;font-size:10px;color:#8e44ad;cursor:help">ƒ</span>' : '') +
-           '<input data-k="' + k + '" value="' + escapeHtml(val) + '" inputmode="decimal" oninput="_budEdit(this)" style="width:84px;text-align:right;padding:4px 5px 4px 12px;border:1px solid ' + (ed ? '#e67e22' : 'var(--gray2,#dde3ea)') + ';border-radius:6px;background:' + (ed ? '#fff4e0' : '#fff') + '"></td>';
+           '<input data-k="' + k + '" value="' + escapeHtml(val) + '" inputmode="decimal" oninput="_budEdit(this)" style="width:84px;text-align:right;padding:4px 5px 4px 12px;border:1px solid ' + (ed ? '#F26C30' : 'var(--gray2,#dde3ea)') + ';border-radius:6px;background:' + (ed ? '#fff4e0' : '#fff') + '"></td>';
     });
     h += '</tr>';
   });
@@ -2071,7 +2072,7 @@ function _budEdit(inp){
   var orig = _budFmt(c.value), nv = inp.value.trim();
   var same = (_budNum(nv) === '' && orig === '') || (_budNum(nv) !== '' && orig !== '' && Math.abs(_budNum(nv) - Number(orig)) < 0.005);
   if (same) delete S.bud.edits[k]; else S.bud.edits[k] = {row: row, name: r.name, month: m, expected: c.value, value: nv, formula: c.formula, a1: c.a1};
-  inp.style.background = same ? '#fff' : '#fff4e0'; inp.style.borderColor = same ? 'var(--gray2,#dde3ea)' : '#e67e22';
+  inp.style.background = same ? '#fff' : '#fff4e0'; inp.style.borderColor = same ? 'var(--gray2,#dde3ea)' : '#F26C30';
   var n = Object.keys(S.bud.edits).length, btn = $('budFoot') && $('budFoot').querySelector('.btn-primary');
   if (btn){ btn.disabled = !n; btn.textContent = '💾 Зберегти (' + n + ')'; }
 }
@@ -2549,7 +2550,7 @@ function _normsRender(note){
       var net = s.network ? '<b style="' + tag(s.network.type) + '">' + escapeHtml(s.network.label) + '</b><div class="muted" style="font-size:11px">' + s.network.count + ' з ' + s.network.of + ' лок.</div>'
                           : '<span class="muted">своя по локаціях</span><div class="muted" style="font-size:11px">заповнено ' + s.filled + ' з ' + s.of + '</div>';
       var ex = s.exceptions.map(function(x){
-        return '<div' + (x.loc === cur ? ' style="background:#eaf2fb;border-radius:6px;padding:0 4px"' : '') + '>' + escapeHtml(x.loc) + ': <span style="' + tag(x.type) + '">' + escapeHtml(x.label) + '</span></div>'; }).join('');
+        return '<div' + (x.loc === cur ? ' style="background:#FFF1EA;border-radius:6px;padding:0 4px"' : '') + '>' + escapeHtml(x.loc) + ': <span style="' + tag(x.type) + '">' + escapeHtml(x.label) + '</span></div>'; }).join('');
       return '<tr><td style="font-weight:600;white-space:nowrap">' + escapeHtml(s.name) + '</td><td style="min-width:170px">' + net + '</td><td>' + (ex || '<span class="muted">—</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
   $('budBody').innerHTML = h;
@@ -2717,7 +2718,7 @@ function renderCategoryTable(cat){
     if (p !== null && p > 100) tr.classList.add('row-over');
     // v7.339: клік по місяцю — платежі цього місяця під таблицею
     tr.classList.add('clickable');
-    if (m === S.catPayMonth) tr.style.outline = '2px solid var(--blue, #2F6DB3)';
+    if (m === S.catPayMonth) tr.style.outline = '2px solid var(--blue, #D9561C)';
     (function(mm){ tr.addEventListener('click', function(){ S.catPayMonth = mm; renderCategoryTable(cat); renderCatPays(cat); }); })(m);
     tr.innerHTML =
       '<td class="cat-name">' + escapeHtml(CFG.MONTHS_DISP[m-1]) + '</td>' +

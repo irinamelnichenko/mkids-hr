@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Задачник</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,10 +15,10 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --green:#27ae60;--green2:#2ecc71;--blue:#2980b9;--blue2:#3498db;
-  --red:#c0392b;--red2:#e74c3c;--orange:#e67e22;--yellow:#f1c40f;
-  --dark:#1a2332;--dark2:#2c3e50;--gray:#7f8c8d;--gray2:#bdc3c7;
-  --bg:#f0f4f8;--white:#fff;--sidebar:#1e2d3d;--sw:250px;
+  --green:#27ae60;--green2:#2ecc71;--blue:#F26C30;--blue2:#E0601F;
+  --red:#c0392b;--red2:#e74c3c;--orange:#F26C30;--yellow:#f1c40f;
+  --dark:#2B2B2B;--dark2:#3D3D3D;--gray:#7f8c8d;--gray2:#bdc3c7;
+  --bg:#f0f4f8;--white:#fff;--sidebar:#2B2B2B;--sw:250px;
   --r:10px;--sh:0 2px 12px rgba(0,0,0,.08)
 }
 body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
@@ -78,7 +78,7 @@ select,input,textarea{font-family:inherit}
   font-size:12px;font-weight:700;text-align:center}
 .b-ok{background:#e8f8f0;color:var(--green)}
 .b-off{background:#f0f4f8;color:var(--gray2)}
-.b-info{background:#e0f2fe;color:#0369a1}
+.b-info{background:#FFF1EA;color:#D9561C}
 
 .coming{padding:60px 24px;text-align:center;color:var(--gray)}
 .coming-ic{font-size:42px;margin-bottom:14px}
@@ -222,7 +222,7 @@ select,input,textarea{font-family:inherit}
 .sync-dot{font-size:11px;line-height:1}
 .sync-dot.sync-idle    {color:#94a3b8}
 .sync-dot.sync-pending {color:#f59e0b}
-.sync-dot.sync-syncing {color:#3b82f6;animation:pulse-spin 1s linear infinite}
+.sync-dot.sync-syncing {color:#E0601F;animation:pulse-spin 1s linear infinite}
 .sync-dot.sync-ok      {color:#10b981}
 .sync-dot.sync-err     {color:#ef4444}
 @keyframes pulse-spin{50%{opacity:.4}}
@@ -284,7 +284,7 @@ select,input,textarea{font-family:inherit}
   z-index:1100;max-width:90vw;white-space:pre-line}
 .toast.toast-ok  {background:#10b981}
 .toast.toast-err {background:#ef4444}
-.toast.toast-info{background:#3b82f6}
+.toast.toast-info{background:#E0601F}
 
 @media(max-width:640px){
   .wrap{padding:16px 12px 40px}
@@ -371,7 +371,7 @@ select,input,textarea{font-family:inherit}
 .t-today{background:#fff0db;color:var(--orange)}
 .t-group{background:#ede9fe;color:#6d28d9}
 .t-st{background:#f0f4f8;color:var(--dark2)}
-.t-st.s-new{background:#e0f2fe;color:#0369a1}
+.t-st.s-new{background:#FFF1EA;color:#D9561C}
 .t-st.s-in_progress{background:#fef9c3;color:#a16207}
 .t-st.s-review{background:#ede9fe;color:#6d28d9}
 .t-st.s-done{background:#dcfce7;color:#15803d}
@@ -422,6 +422,7 @@ select,input,textarea{font-family:inherit}
   }
 }
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 <script>
@@ -442,7 +443,7 @@ select,input,textarea{font-family:inherit}
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -992,7 +993,7 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };

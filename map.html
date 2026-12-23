@@ -5,7 +5,7 @@
 <script src="locswitch.js?v=7.783"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — Карта клієнтів</title>
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,8 +15,8 @@
 <style>
 
   /* v7.240: спільний шелл (сайдбар/шапка) — змінні під ті самі імена, що в решті сторінок */
-  :root{--sw:230px;--sidebar:#1e293b;--green:#16a34a;--green2:#4ade80;--gray2:#e2e8f0;--dark2:#1e293b}
-  :root{--b:#2563eb;--g:#16a34a;--r:#dc2626;--o:#ea580c;--mut:#94a3b8;--bg:#f1f5f9;--line:#e2e8f0;--dark:#1e293b;--gray:#64748b}
+  :root{--sw:230px;--sidebar:#2B2B2B;--green:#16a34a;--green2:#4ade80;--gray2:#e2e8f0;--dark2:#2B2B2B}
+  :root{--b:#F26C30;--g:#16a34a;--r:#dc2626;--o:#ea580c;--mut:#94a3b8;--bg:#f1f5f9;--line:#e2e8f0;--dark:#1e293b;--gray:#64748b}
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--dark);font-size:14px}
   .top{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -133,7 +133,7 @@ table.locs tr.grp td{padding-top:10px;border-bottom:1px solid #e2e8f0}
 ul.miss{margin:8px 0;padding-left:18px;max-height:260px;overflow:auto;font-size:13px}
 ul.miss li{margin:2px 0}
 .kid-dot span{display:block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 2px rgba(0,0,0,.5)}
-.loc-pin span{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #1e293b;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.loc-pin span{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:#fff;border:3px solid #2B2B2B;font-size:17px;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .kid-cluster span{display:flex;align-items:center;justify-content:center;border-radius:50%;color:#fff;font-weight:800;font-size:13px;text-shadow:0 0 2px rgba(0,0,0,.4)}
 .ring-lbl{font-size:11px;font-weight:700;color:#475569;text-shadow:0 0 3px #fff,0 0 3px #fff}
 .chk{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--dark)}
@@ -147,12 +147,13 @@ ul.miss li{margin:2px 0}
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -462,7 +463,7 @@ ul.miss li{margin:2px 0}
 var CFG = { SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec' };
 var MONTHS = ['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
 var WD = ['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
-var TG_COLORS = ['#2563eb','#ea580c','#16a34a','#7c3aed','#db2777'];
+var TG_COLORS = ['#F26C30','#ea580c','#16a34a','#7c3aed','#db2777'];
 var S = { user:null };
 
 // ── AUTH (shared session) ──
@@ -584,7 +585,7 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };
@@ -1010,7 +1011,7 @@ function readSession(){ try{ var s=JSON.parse(localStorage.getItem(SESSION_KEY)|
 function isHR(){ return S.user && NETWORK_ROLES.indexOf(S.user.role)!==-1; }
 // v7.502: «🚪 Вийти» — сесія геть і на головний вхід (функції doLogout на цій сторінці не було — кнопка не працювала)
 function doLogout(){ try { localStorage.removeItem('mkids_session'); } catch(e){} window.location.href = 'index.html'; }
-function goLogin(){ document.body.innerHTML='<div style="padding:60px;text-align:center;font-family:system-ui"><div style="font-size:44px">🔒</div><h2>Потрібно увійти</h2><p style="color:#64748b">Відкрийте головний застосунок і увійдіть.</p><a href="index.html" style="display:inline-block;margin-top:10px;padding:12px 20px;background:#2563eb;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Увійти →</a></div>'; }
+function goLogin(){ document.body.innerHTML='<div style="padding:60px;text-align:center;font-family:system-ui"><div style="font-size:44px">🔒</div><h2>Потрібно увійти</h2><p style="color:#64748b">Відкрийте головний застосунок і увійдіть.</p><a href="index.html" style="display:inline-block;margin-top:10px;padding:12px 20px;background:#F26C30;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">Увійти →</a></div>'; }
 
 // ── API ──
 async function _fetch(url,opts){ var c=new AbortController(); var t=setTimeout(function(){c.abort();},45000);
@@ -1029,7 +1030,7 @@ async function cloudFetch(url,opts){ opts=opts||{}; url=_tokUrl(url); var tmo=op
       if(r&&r.status>=500&&i<n-1){ await _cfSleep(del[i]); continue; } // 5xx/SW-офлайн(503) → повтор
       return r; }
     catch(e){ clearTimeout(t); last=e; if(i<n-1){ await _cfSleep(del[i]); continue; } throw last; } } throw last; }
-var _CLAB={ sync:{t:'☁️ Синхронізація…',c:'#e67e22'}, ok:{t:'☁️ Синхронізовано',c:'#16a34a'}, err:{t:'⚠️ Помилка хмари',c:'#dc2626'}, none:{t:'',c:'#94a3b8'} };
+var _CLAB={ sync:{t:'☁️ Синхронізація…',c:'#F26C30'}, ok:{t:'☁️ Синхронізовано',c:'#16a34a'}, err:{t:'⚠️ Помилка хмари',c:'#dc2626'}, none:{t:'',c:'#94a3b8'} };
 function setCloudStatus(state,reason){ var el=document.getElementById('syncStatus'); if(!el)return; var s=_CLAB[state]||_CLAB.none;
   // v7.244: причину показуємо і для 'sync' — інакше відлік «збереження через 5с»
   // не було видно, а індикатор лишився єдиним джерелом стану.
@@ -1051,7 +1052,7 @@ function markKey(child,date,itemId){ return child+'||'+date+'||'+itemId; }
 // Точка садочка — setLocGeo (ставиться кліком по карті), точку дитини можна пересунути — setClientGeo.
 var MAP_ROLES = ['cfo','ceo','director'];
 var LOC_COLORS = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#0ea5b7','#f032e6','#9a6324','#469990','#800000',
-                  '#808000','#000075','#d69e00','#2f855a','#b83280','#2b6cb0','#c05621','#553c9a','#718096','#d53f8c'];
+                  '#808000','#000075','#d69e00','#2f855a','#b83280','#D9561C','#c05621','#553c9a','#718096','#d53f8c'];
 var GEO_LABEL = {ok:'знайдено', picked:'обрано зі списку', manual:'поставлено вручну', approx:'приблизно (вулиця)',
                  far:'⚠️ інше місто', not_found:'⚠️ адресу не знайдено', pending:'⏳ координати ще шукаються',
                  error:'⚠️ помилка пошуку', no_address:'немає адреси'};
@@ -1158,7 +1159,7 @@ function render(fit){
   var bounds = [];
   kids.forEach(function(k){
     if (k.lat == null || k.lng == null) return;
-    var color = M.colors[k.loc] || '#2563eb';
+    var color = M.colors[k.loc] || '#F26C30';
     var ring = (k.geo === 'approx' || k.geo === 'far') ? 'rgba(234,88,12,.45)' : '';
     var m = L.marker([k.lat, k.lng], {icon:dotIcon(color, ring), title:k.name, locName:k.loc});
     m.bindPopup(function(){ return kidPopup(k); });
@@ -1173,7 +1174,7 @@ function render(fit){
   Object.keys(locGeo).forEach(function(loc){
     if (M.sel && loc !== M.sel) return;
     if (!M.sel && M.hidden[loc]) return;
-    var p = locGeo[loc], color = M.colors[loc] || '#1e293b';
+    var p = locGeo[loc], color = M.colors[loc] || '#2B2B2B';
     L.marker(p, {icon:locIcon(color), zIndexOffset:1000, title:loc}).bindPopup('<b>' + esc(loc) + '</b>').addTo(M.locLayer);
     if (M.sel) [1, 3, 5].forEach(function(r){
       L.circle(p, {radius:r * 1000, color:color, weight:1.5, opacity:.6, fill:false, dashArray:'4 6', interactive:false}).addTo(M.locLayer);
@@ -1199,7 +1200,7 @@ function clusterIcon(cl){
   var top = Object.keys(by).sort(function(a, b){ return by[b] - by[a]; })[0], mixed = Object.keys(by).length > 1;
   var size = n < 10 ? 30 : n < 50 ? 36 : 44;
   return L.divIcon({className:'kid-cluster', iconSize:[size, size],
-    html:'<span style="background:' + (M.colors[top] || '#2563eb') + ';width:' + size + 'px;height:' + size + 'px;' +
+    html:'<span style="background:' + (M.colors[top] || '#F26C30') + ';width:' + size + 'px;height:' + size + 'px;' +
          (mixed ? 'box-shadow:0 0 0 4px rgba(100,116,139,.45)' : 'box-shadow:0 0 0 4px rgba(255,255,255,.7)') + '">' + n + '</span>'});
 }
 

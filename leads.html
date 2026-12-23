@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Ліди</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,10 +15,10 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --green:#27ae60;--green2:#2ecc71;--blue:#2980b9;--blue2:#3498db;
-  --red:#c0392b;--red2:#e74c3c;--orange:#e67e22;--yellow:#f1c40f;
-  --dark:#1a2332;--dark2:#2c3e50;--gray:#7f8c8d;--gray2:#bdc3c7;
-  --bg:#f0f4f8;--white:#fff;--sidebar:#1e2d3d;--sw:250px;
+  --green:#27ae60;--green2:#2ecc71;--blue:#F26C30;--blue2:#E0601F;
+  --red:#c0392b;--red2:#e74c3c;--orange:#F26C30;--yellow:#f1c40f;
+  --dark:#2B2B2B;--dark2:#3D3D3D;--gray:#7f8c8d;--gray2:#bdc3c7;
+  --bg:#f0f4f8;--white:#fff;--sidebar:#2B2B2B;--sw:250px;
   --r:10px;--sh:0 2px 12px rgba(0,0,0,.08)
 }
 body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
@@ -177,7 +177,7 @@ select,input{font-family:inherit}
 .fc-chip b{font-size:18px}
 .fc-banner{background:#fff7e6;border:1px solid #f5d99b;color:#9a6a00;padding:12px 16px;border-radius:10px;margin-bottom:14px;font-weight:600}
 .fc-stat{display:inline-flex;align-items:center;gap:5px;font-weight:700;white-space:nowrap}
-.fc-stat.green{color:#1e8e4e}.fc-stat.yellow{color:#e67e22}.fc-stat.red{color:#c0392b}.fc-stat.gray{color:#7f8c8d}
+.fc-stat.green{color:#1e8e4e}.fc-stat.yellow{color:#F26C30}.fc-stat.red{color:#c0392b}.fc-stat.gray{color:#7f8c8d}
 .fc-meta{color:var(--gray);font-size:12px;font-weight:500}
 .fc-dim{opacity:.55}
 /* v6.51.2: drill-down по групах */
@@ -354,6 +354,7 @@ table.ld td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:n
 .fc-period button.active{background:var(--blue);color:#fff}
 
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 <script>
@@ -402,7 +403,7 @@ table.ld td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:n
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -1006,7 +1007,7 @@ function sortLocationsByZone(locs){ return sortByLocationOrder(locs); }
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };
@@ -1507,8 +1508,8 @@ var LD = { rows: [], agg: null, meta: null, loading: false, srcMonthAll: false }
 
 var STATUS_PILL = {
   new:            {t:'новий',        bg:'#fff4d6', c:'#8a6d00'},
-  in_progress:    {t:'в роботі',     bg:'#e3f0fb', c:'#1b5e8a'},
-  called:         {t:'додзвонились', bg:'#e3f0fb', c:'#1b5e8a'},
+  in_progress:    {t:'в роботі',     bg:'#e3f0fb', c:'#D9561C'},
+  called:         {t:'додзвонились', bg:'#e3f0fb', c:'#D9561C'},
   no_answer:      {t:'не відповів',  bg:'#f1f3f4', c:'#5f6b6d'},
   callback_later: {t:'передзвонити', bg:'#fdf0e3', c:'#a05a00'},
   excursion:      {t:'екскурсія',    bg:'#ece5fb', c:'#4b3a8a'},
@@ -1966,8 +1967,8 @@ function _daysSince(day){
 
 var CHASE=[
   {k:'noreact', t:'Без реакції',              c:'#c0392b', f:function(r){ return r.origin==='bot' && (r.reactMin===null||r.reactMin===undefined) && ['signed','refused','closed'].indexOf(r.status)<0; }},
-  {k:'cbover',  t:'Прострочений передзвін',   c:'#e67e22', f:function(r){ return r.status==='callback_later' && _dmPast(r.cbDate,false); }},
-  {k:'future',  t:'«На майбутній період» — час настав', c:'#e67e22', f:function(r){ return r.status==='callback_later' && _dmPast(r.cbDate,true) && !_dmPast(r.cbDate,false); }},
+  {k:'cbover',  t:'Прострочений передзвін',   c:'#F26C30', f:function(r){ return r.status==='callback_later' && _dmPast(r.cbDate,false); }},
+  {k:'future',  t:'«На майбутній період» — час настав', c:'#F26C30', f:function(r){ return r.status==='callback_later' && _dmPast(r.cbDate,true) && !_dmPast(r.cbDate,false); }},
   {k:'noshow',  t:'Не дійшли на екскурсію',   c:'#8e44ad', f:function(r){ return r.status==='excursion' && r.excDate && _dmPast(r.excDate,false); }},
   {k:'think',   t:'«Думає» довше 7 днів',     c:'#7f8c8d', f:function(r){ var d=_daysSince(r.day); return ['called','excursion'].indexOf(r.status)>=0 && d!==null && d>7; }}
 ];

@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Звіт розсилок рахунків</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="m.kids System">
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-:root{--green:#27ae60;--red:#c0392b;--blue:#2980b9;--dark:#1a2332;--dark2:#2c3e50;
+:root{--green:#27ae60;--red:#c0392b;--blue:#F26C30;--dark:#2B2B2B;--dark2:#3D3D3D;
   --gray:#7f8c8d;--gray2:#bdc3c7;--bg:#f0f4f8;--white:#fff;--r:10px}
 body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);
   color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
@@ -39,7 +39,7 @@ td{padding:11px 10px;border-bottom:1px solid #eef2f6}
 tr:hover td{background:#fafbfc}
 td.num,th.num{text-align:right}
 .pct{display:inline-block;min-width:46px;text-align:right;font-weight:700}
-.pct.hi{color:var(--green)}.pct.mid{color:#e67e22}.pct.lo{color:var(--red)}
+.pct.hi{color:var(--green)}.pct.mid{color:#F26C30}.pct.lo{color:var(--red)}
 .bar{height:6px;border-radius:4px;background:#eef2f6;margin-top:4px;overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--green)}
 tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);background:#f4f7fa}
@@ -54,6 +54,7 @@ tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);
 .empty{text-align:center;padding:30px;color:var(--gray)}
 @media(max-width:600px){.hd h1{font-size:20px}}
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 <div class="wrap">
@@ -198,7 +199,7 @@ tr.total td{font-weight:800;color:var(--dark);border-top:2px solid var(--gray2);
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };

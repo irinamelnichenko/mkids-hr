@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Предметники</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#FF6B35">
+<meta name="theme-color" content="#F26C30">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,10 +16,10 @@
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --green:#27ae60;--green2:#2ecc71;--blue:#2980b9;--blue2:#3498db;
-  --red:#c0392b;--red2:#e74c3c;--orange:#e67e22;--yellow:#f1c40f;
-  --dark:#1a2332;--dark2:#2c3e50;--gray:#7f8c8d;--gray2:#bdc3c7;
-  --bg:#f0f4f8;--white:#fff;--sidebar:#1e2d3d;--sw:250px;
+  --green:#27ae60;--green2:#2ecc71;--blue:#F26C30;--blue2:#E0601F;
+  --red:#c0392b;--red2:#e74c3c;--orange:#F26C30;--yellow:#f1c40f;
+  --dark:#2B2B2B;--dark2:#3D3D3D;--gray:#7f8c8d;--gray2:#bdc3c7;
+  --bg:#f0f4f8;--white:#fff;--sidebar:#2B2B2B;--sw:250px;
   --r:10px;--sh:0 2px 12px rgba(0,0,0,.08)
 }
 body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--dark2);font-size:14px;line-height:1.5;min-height:100vh}
@@ -79,7 +79,7 @@ select,input,textarea{font-family:inherit}
   font-size:12px;font-weight:700;text-align:center}
 .b-ok{background:#e8f8f0;color:var(--green)}
 .b-off{background:#f0f4f8;color:var(--gray2)}
-.b-info{background:#e0f2fe;color:#0369a1}
+.b-info{background:#FFF1EA;color:#D9561C}
 
 .coming{padding:60px 24px;text-align:center;color:var(--gray)}
 .coming-ic{font-size:42px;margin-bottom:14px}
@@ -223,7 +223,7 @@ select,input,textarea{font-family:inherit}
 .sync-dot{font-size:11px;line-height:1}
 .sync-dot.sync-idle    {color:#94a3b8}
 .sync-dot.sync-pending {color:#f59e0b}
-.sync-dot.sync-syncing {color:#3b82f6;animation:pulse-spin 1s linear infinite}
+.sync-dot.sync-syncing {color:#E0601F;animation:pulse-spin 1s linear infinite}
 .sync-dot.sync-ok      {color:#10b981}
 .sync-dot.sync-err     {color:#ef4444}
 @keyframes pulse-spin{50%{opacity:.4}}
@@ -286,9 +286,9 @@ select,input,textarea{font-family:inherit}
 .pred-th-day .mrg.dim{opacity:.30}
 .pred-th-day.merged{background:#e8f0ff}
 .pred-mstatus{font-size:12px;font-weight:600;border-radius:8px;padding:7px 12px;margin:0 0 10px}
-.pred-mstatus.on{background:#eef5ff;color:#1e40af;border:1px solid #bfdbfe}
+.pred-mstatus.on{background:#eef5ff;color:#D9561C;border:1px solid #FFE3D4}
 .pred-mstatus.off{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
-.pred-merge-note{font-size:12px;font-weight:700;color:#1e40af;background:#eef5ff;
+.pred-merge-note{font-size:12px;font-weight:700;color:#D9561C;background:#eef5ff;
   border-radius:8px;padding:1px 7px;margin-left:4px}
 /* v7.265 — поділ групи на підгрупи (зворотна операція до обʼєднання) */
 .pred-split-note{font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;
@@ -319,7 +319,7 @@ select,input,textarea{font-family:inherit}
   z-index:1100;max-width:90vw;white-space:pre-line}
 .toast.toast-ok  {background:#10b981}
 .toast.toast-err {background:#ef4444}
-.toast.toast-info{background:#3b82f6}
+.toast.toast-info{background:#E0601F}
 
 @media(max-width:640px){
   .wrap{padding:16px 12px 40px}
@@ -451,7 +451,7 @@ select,input,textarea{font-family:inherit}
   border-right:1px solid #eef1f4;display:flex;align-items:center;
   justify-content:center;cursor:pointer;transition:background .12s;
   user-select:none;min-height:64px}
-.pred-cell-day:hover:not(.disabled){background:#f0f7ff}
+.pred-cell-day:hover:not(.disabled){background:#FFF7F2}
 .pred-cell-day.checked{background:#e8f8f0}
 .pred-cell-day.checked:hover:not(.disabled){background:#d1f1de}
 .pred-cell-day.disabled{cursor:not-allowed;opacity:.5}
@@ -479,7 +479,7 @@ select,input,textarea{font-family:inherit}
   font-variant-numeric:tabular-nums;background:#fcfdfe}
 .pred-counter-cell.maxed{background:#e8f8f0;color:#1e8449}
 .pred-counter-cell.over{background:#fff4e0;color:#b45309}   /* v7.365: понад норму — підказка, не блок */
-.pred-counter-cell.unlimited{background:#e0f2fe;color:#0369a1}
+.pred-counter-cell.unlimited{background:#FFF1EA;color:#D9561C}
 .pred-counter-cell.forbidden{color:var(--gray);font-style:italic;font-size:11px}
 
 .pred-row-msg{border-bottom:1px solid #f0f4f8;border-right:1px solid #eef1f4;
@@ -525,13 +525,14 @@ select,input,textarea{font-family:inherit}
   }
 }
 </style>
+<link rel="stylesheet" href="brand.css?v=7.785">   <!-- v7.785 фірмовий стиль m.kids (спільний, останнім) -->
 </head>
 <body>
 
 <div id="app">
   <nav class="sidebar" id="sidebar">
     <div class="sb-brand">
-      <h2>🍊 m.kids</h2>
+      <h2><img class="mk-logo" src="logo.png?v=7.785" alt="m.kids">m.kids</h2>
       <p>m.kids System</p>
     </div>
     <div class="sb-user">
@@ -1288,7 +1289,7 @@ var SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
       if (window.dispatchEvent(ev) === false) return;          // сторінка оновилась сама
       if (document.getElementById('mkSwrToast')) return;
       var d = document.createElement('div'); d.id = 'mkSwrToast';
-      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#1f2d3d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
+      d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#2B2B2B;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);font:13px/1.3 system-ui,sans-serif;display:flex;gap:10px;align-items:center';
       d.innerHTML = '🔄 Є свіжіші дані <button style="background:#27ae60;color:#fff;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700">Оновити</button><span style="cursor:pointer;opacity:.7;padding:0 4px">✕</span>';
       d.querySelector('button').onclick = function(){ location.reload(); };
       d.querySelector('span').onclick = function(){ d.remove(); };
@@ -1419,9 +1420,9 @@ function _showStaleSession(){
     o.setAttribute('style','position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#f0f4f8;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px');
     o.innerHTML = '<div style="background:#fff;border-radius:16px;padding:36px 30px;max-width:360px;width:100%;text-align:center;box-shadow:0 10px 34px rgba(15,23,42,.14)">' +
       '<div style="font-size:44px;margin-bottom:12px">🔒</div>' +
-      '<h2 style="font-size:19px;font-weight:800;color:#1e293b;margin:0 0 8px">Сесія застаріла</h2>' +
+      '<h2 style="font-size:19px;font-weight:800;color:#2B2B2B;margin:0 0 8px">Сесія застаріла</h2>' +
       '<p style="color:#64748b;font-size:14px;line-height:1.5;margin:0 0 22px">Дані входу оновились. Будь ласка, увійдіть знову.</p>' +
-      '<button id="_staleReloginBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Увійти знову →</button>' +
+      '<button id="_staleReloginBtn" style="width:100%;padding:12px;border:0;border-radius:10px;background:#F26C30;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Увійти знову →</button>' +
       '</div>';
     document.body.appendChild(o);
     document.getElementById('_staleReloginBtn').onclick = function(){ clearSession(); window.location.href = 'index.html'; };

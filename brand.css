@@ -1,0 +1,90 @@
+/* m.kids — фірмовий стиль (брендбук «СТАНДАРТ ВІЗУАЛЬНОГО БРЕНД-СТИЛЮ m.kids»), v7.785.
+   Спільний для всіх сторінок; підключається ОСТАННІМ у <head>, тому перекриває стилі сторінок.
+   Лише вигляд: шрифт Montserrat, помаранчевий #F26C30 — головний акцент, зелений #0C8E3A — успіх,
+   текст — темно-графітовий, фон — білий і світлі пастельні підкладки, червоний — лише помилки й борги, синього немає. */
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
+
+html:root{
+  --mk-orange:#F26C30; --mk-orange-d:#D9561C; --mk-orange-l:#F58A55; --mk-orange-p:#FFF1EA; --mk-orange-p2:#FFE3D4;
+  --mk-green:#0C8E3A;  --mk-green-d:#0A7430;  --mk-green-l:#3DAA5E;  --mk-green-p:#E8F5EC;
+  --mk-ink:#2B2B2B;    --mk-ink2:#3D3D3D;     --mk-muted:#6E6A66;    --mk-line:#ECE4DE;  --mk-bg:#FBF8F5;
+  /* змінні сторінок → фірмові */
+  --green:var(--mk-green); --green2:var(--mk-green-l);
+  --blue:var(--mk-orange); --blue2:#E0601F;
+  --orange:var(--mk-orange); --yellow:#F5B82E;
+  --red:#C62828; --red2:#E53935;
+  --dark:var(--mk-ink); --dark2:var(--mk-ink2); --gray:var(--mk-muted); --gray2:#D9D1CA;
+  --bg:var(--mk-bg); --white:#fff; --sidebar:#fff;
+  --r:12px; --sh:0 2px 12px rgba(242,108,48,.07),0 1px 3px rgba(43,43,43,.05);
+}
+
+/* ── Шрифт: Montserrat усюди ── */
+html body, html body button, html body input, html body select, html body textarea, html body table, html body .btn,
+html body h1, html body h2, html body h3, html body h4, html body h5, html body h6{
+  font-family:'Montserrat','Segoe UI',system-ui,-apple-system,sans-serif !important;
+}
+html body{ color:var(--mk-ink2); background:var(--mk-bg); }
+html body h1, html body h2, html body h3, html body h4, html body .topbar h2, html body .card-hd h3{ font-weight:800; color:var(--mk-ink); letter-spacing:-.1px; }
+html body b, html body strong, html body th{ font-weight:700; }
+html body ::selection{ background:var(--mk-orange-p2); }
+
+/* ── Логотип ── */
+.mk-logo{ width:34px; height:34px; border-radius:50%; vertical-align:middle; margin-right:8px; flex-shrink:0;
+  background:#fff; box-shadow:0 0 0 2px #fff, 0 2px 6px rgba(242,108,48,.25); }
+.mk-logo-lg{ width:84px; height:84px; border-radius:50%; display:block; margin:0 auto 12px; box-shadow:0 4px 18px rgba(242,108,48,.3); }
+
+/* ── Бічне меню: білий фон, активний пункт — помаранчева округлена плашка ── */
+html body .sidebar{ background:#fff !important; border-right:1px solid var(--mk-line); box-shadow:2px 0 14px rgba(43,43,43,.04); }
+html body .sb-brand{ border-bottom:1px solid var(--mk-line); display:block; }
+html body .sb-brand h2{ color:var(--mk-ink) !important; display:flex; align-items:center; font-weight:800; font-size:17px; }
+html body .sb-brand p{ color:var(--mk-muted) !important; }
+html body .sb-user{ border-bottom:1px solid var(--mk-line); }
+html body .sb-user-info p{ color:var(--mk-ink) !important; }
+html body .sb-user-info span{ color:var(--mk-muted) !important; }
+html body .avatar{ background:var(--mk-orange); color:#fff; }
+html body .nav-sec{ color:var(--mk-orange) !important; opacity:.85; font-weight:700; }
+html body .nav-item{ color:var(--mk-ink2) !important; border-left:0 !important; border-radius:10px; margin:2px 10px; padding:9px 12px; font-weight:500; }
+html body .nav-item:hover{ background:var(--mk-orange-p) !important; color:var(--mk-orange-d) !important; }
+html body .nav-item.active{ background:var(--mk-orange) !important; color:#fff !important; font-weight:700; box-shadow:0 3px 10px rgba(242,108,48,.28); }
+html body .sb-footer{ border-top:1px solid var(--mk-line); }
+html body .sb-footer .btn{ background:var(--mk-orange-p) !important; color:var(--mk-orange-d) !important; }
+html body .sb-footer .btn:hover{ background:var(--mk-orange-p2) !important; }
+html body .sidebar select, html body .sidebar input{ color:var(--mk-ink); }
+
+/* ── Шапка ── */
+html body .topbar{ background:#fff; border-bottom:1px solid var(--mk-line); }
+
+/* ── Кнопки: округлені прямокутники; головна — помаранчева ── */
+html body .btn, html body button.btn{ border-radius:10px; font-weight:600; }
+html body .btn-primary{ background:var(--mk-orange) !important; color:#fff !important; border-color:var(--mk-orange) !important; }
+html body .btn-primary:hover{ background:var(--mk-orange-d) !important; }
+html body .btn-success, html body .btn.g, html body .btn-green{ background:var(--mk-green) !important; color:#fff !important; }
+html body .btn-secondary{ background:#fff; color:var(--mk-ink2); border:1px solid var(--gray2); }
+html body .btn-secondary:hover{ border-color:var(--mk-orange); color:var(--mk-orange-d); }
+html body .btn-danger{ background:var(--red2) !important; }
+
+/* ── Плашки, вкладки, фільтри ── */
+html body .card{ border-radius:14px; }
+html body .card-hd{ border-bottom-color:var(--mk-line); }
+html body .badge{ border-radius:8px; font-weight:600; }
+html body .tab.active{ color:var(--mk-orange) !important; border-bottom-color:var(--mk-orange) !important; }
+html body .tabs{ border-bottom-color:var(--mk-line); }
+html body .chip.active, html body .pill.active, html body .fchip.active, html body .seg.active, html body .seg button.active,
+html body .filter-btn.active, html body .loc-btn.active, html body .typ-btn.active, html body .month-btn.active{
+  background:var(--mk-orange) !important; border-color:var(--mk-orange) !important; color:#fff !important; }
+html body input:focus, html body select:focus, html body textarea:focus{ outline:none; border-color:var(--mk-orange) !important; box-shadow:0 0 0 3px rgba(242,108,48,.15); }
+html body a{ color:var(--mk-orange-d); }
+html body table thead th{ color:var(--mk-muted); }
+
+/* ── Екран входу ── */
+html body #loginScreen{ background:linear-gradient(135deg,#FFF1EA 0%,#FFE3D4 55%,#E8F5EC 100%) !important; }
+html body .login-card{ box-shadow:0 20px 56px rgba(242,108,48,.18) !important; border-radius:22px; }
+html body .rtab.active{ background:var(--mk-orange) !important; border-color:var(--mk-orange) !important; color:#fff !important; }
+html body .rtab:hover{ border-color:var(--mk-orange) !important; color:var(--mk-orange) !important; }
+
+/* ── Телефон: читабельність ── */
+@media (max-width:768px){
+  html body{ font-size:14.5px; line-height:1.55; }
+  html body .nav-item{ padding:11px 12px; font-size:14.5px; }
+  html body .mk-logo{ width:30px; height:30px; }
+}

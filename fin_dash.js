@@ -18,7 +18,7 @@ var MET = [
 ];   // v7.712: «Залишок коштів» з CF прибрано — реальні залишки ПриватБанку в окремому блоці (лише CFO)
 var MK = {}; MET.forEach(function(m){ MK[m.k] = m; });
 // роки: одна послідовна гама (старші світліші), поточний — найтемніший
-var YC = {2021:'#b9cde8', 2022:'#8fb0dc', 2023:'#6492cc', 2024:'#3f74b8', 2025:'#e08a2e', 2026:'#0b2f6b'};
+var YC = {2021:'#FAD7C3', 2022:'#F7B993', 2023:'#F59B66', 2024:'#F47F42', 2025:'#0C8E3A', 2026:'#D9561C'};
 var D = null, S = {loc:'', y:0, m:0, per:'m', met:'rev', sort:'rev', dir:-1, hide:{}};
 var NOW = new Date(), CY = NOW.getFullYear(), CM = NOW.getMonth();
 

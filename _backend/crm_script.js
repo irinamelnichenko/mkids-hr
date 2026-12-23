@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.784
+// m.kids CRM — Google Apps Script v7.785
+// v7.785: фронт у фірмовому стилі m.kids (brand.css, лише вигляд); бекенд — cfoNotifyPhotos (альбом скрінів особисто CFO).
 // v7.784: одноразовий звіт фактичної квоти тригерів за день CFO (quotaReportSchedule → _quotaOncePiggy на invoiceQueueTick).
 // v7.783: повернуто безпечне з відкоченої серії v7.758–v7.780: квота тригерів (нічні гарантії й звірка експортів — лише змінені локації,
 //   повний прогін у неділю; примітки раз на 8 год; «Залишилось рознести» — кілька рахунків за тік з кешем запуску, стеля 5 хв/добу),
@@ -11393,6 +11394,29 @@ function cfoNotify(body){
   var r = _invSend(chat, _htmlEsc(t));
   return {ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''};
 }
+// v7.785: POST {action:'cfoNotifyPhotos', actorId, text, photos:[base64 jpg/png ≤ 10]} — альбом особисто CFO (бот рахунків). Лише CFO; ліміт як у cfoNotify.
+function cfoNotifyPhotos(body){
+  body = body || {};
+  var a = null; try { a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId); } catch(_a){}
+  if (!(a && _roleKey(a.role) === 'cfo' && !a.founder && !a.ceo)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var ph = (body.photos || []).slice(0, 10); if (!ph.length) return {ok:false, error:'Немає фото'};
+  var c = CacheService.getScriptCache(), hk = 'cfonotify_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyyMMddHH'), n = Number(c.get(hk) || 0);
+  if (n >= 20) return {ok:false, error:'Ліміт 20 повідомлень на годину'};
+  c.put(hk, String(n + 1), 3700);
+  var chat = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (!chat) return {ok:false, error:'Не задано чат CFO'};
+  var payload = {chat_id:String(chat)}, media = [], caps = body.captions || [];
+  ph.forEach(function(b64, i){
+    var bytes = Utilities.base64Decode(String(b64 || '').replace(/^data:[^,]+,/, ''));
+    if (bytes.length > 9 * 1024 * 1024) return;
+    var key = 'p' + i; payload[key] = Utilities.newBlob(bytes, 'image/jpeg', key + '.jpg');
+    var m = {type:'photo', media:'attach://' + key}; if (i === 0 && body.text) m.caption = String(body.text).slice(0, 1000); else if (caps[i]) m.caption = String(caps[i]).slice(0, 200);
+    media.push(m);
+  });
+  payload.media = JSON.stringify(media);
+  var r = UrlFetchApp.fetch('https://api.telegram.org/bot' + _invTok() + '/sendMediaGroup', {method:'post', payload:payload, muteHttpExceptions:true});
+  var j = null; try { j = JSON.parse(r.getContentText()); } catch(_j){}
+  return {ok:!!(j && j.ok), error:j && !j.ok ? String(j.description || '') : (j ? '' : 'HTTP ' + r.getResponseCode())};
+}
 function tgEscalationTest(body){
   var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var list = []; try { list = _tgEscRecipients(true); } catch(e){ list = []; }
@@ -11920,7 +11944,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.784', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.785', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12322,6 +12346,7 @@ function doPost(e) {
     else if (body.action === 'ownerReportDraft')          result = ownerReportDraft(body);   // v7.623 чернетка тижневого звіту особисто (CFO)
     else if (body.action === 'leadMerge')                 result = leadMerge(body);   // v7.622 злиття дубль-ліда (CFO, dryRun за замовч.)
     else if (body.action === 'cfoNotify')                 result = cfoNotify(body);
+    else if (body.action === 'cfoNotifyPhotos')           result = cfoNotifyPhotos(body);   // v7.785 альбом скрінів CFO
     else if (body.action === 'quotaReportSchedule')       result = quotaReportSchedule(body);   // v7.784 одноразовий звіт квоти CFO   // v7.782 службове «готово: …» в особистий чат CFO (бот рахунків)
     else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
