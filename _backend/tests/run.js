@@ -2719,6 +2719,13 @@ if (src.indexOf('\nfunction _salAuditRows(') >= 0){
   check('Salary v7.686: перевірка власника рядка', 'рядок нової з виплатами до її початку + виплати звірки під старою назвою → у перевірку; звільнена з розрахунком у листопаді — ні',
     {r19: (a.byRow[19] || []).map(x => x.kind).sort(), fx: (a.byRow[19] || []).filter(x => x.kind === 'foreign-pay').map(x => [x.month, x.amount])[0], r20: !!a.byRow[20], start: H._salStartMonth(a.cardOf[19], 2026)},
     {r19: ['foreign-pay', 'not-working'], fx: [9, 40], r20: false, start: 11});
+  // v7.796: двоє отримали однакову суму; рядок одного з них — поза секцією main
+  const dz = [{last:'Перший', first:'Петро', stat:'працює'}, {last:'Друга', first:'Олена', stat:'працює'}], d12 = ms([0,0,0,0,0,0,0,0,0,0,0,1500]);
+  const k17 = {row:17, name:'Тімлід  Друга Олена', _section:'main', _category:'teacher', months:d12}, k48 = {row:48, name:'ИНФОРМАТИКА Перший Петро', _section:'subjects', _category:'subject', months:d12};
+  const lk = {when:'20.12.2026', emp:'Перший Петро', label:'ИНФОРМАТИКА Перший Петро', month:12, now:1500, sum:'500'}, la = {when:'20.12.2026', emp:'Друга Олена', label:'Тімлід  Друга Олена', month:12, now:1500, sum:'500'};
+  check('Salary v7.796: виплата не в чужому рядку', 'рядок є в іншій секції — гаразд; сума пояснена власним записом — гаразд; справжній чужий запис — ловиться',
+    [H._salAuditRows([k17, k48], dz, [lk], 2026).issues.length, H._salAuditRows([k17], dz, [lk, la], 2026).issues.length, H._salAuditRows([k17], dz, [lk], 2026).issues.map((x) => x.kind),
+      H._salAuditRows([k17, Object.assign({}, k17, {row:18, name:'Тімлід Інша Ірина'})], dz, [lk, la], 2026).issues.length], [0, 0, ['foreign-pay'], 0]);
   const mm = (b, f) => b.map((x, i) => ({month:i + 1, budget:x, fact:f[i]}));
   check('Salary v7.687: стать у примітці', 'жіночі імена на -а/-я, чоловічі винятки (Микола, Ілля)',
     ['Олена', 'Наталія', 'Сергій', 'Микола', 'Ілля', 'Борис'].map(H._salNotWorked),
@@ -4130,8 +4137,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const G = new Function('Utilities', [fn('trim'), varLine('_APOSTROPHES'), fn('_nameFold'), varLine('GHZD_UO_OK'), varLine('_GHZD_U'), varLine('_GHZD_UF'), varLine('_GHZD_T'), varLine('_GHZD_D'), varLine('_GHZD_H'),
     fn('_ghzdWorkDays'), fn('_ghzdCalc'), fn('_ghzdTri3'), fn('_ghzdForm'), fn('_ghzdWords'), fn('_ghzdMoney'), fn('_ghzdTriFor'), fn('_ghzdIsoOf'), fn('_ghzdDmy'),
-    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'), fn('_ghzdRate'), fn('_ghzdRateErr'),
-    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm, rate:_ghzdRate, rateErr:_ghzdRateErr};'].join('\n'))({formatDate: () => ''});
+    fn('_ghzdCertKey'), fn('_ghzdCertParse'), fn('_ghzdUoPlan'), fn('_ghzdCompDiff'), fn('_ghzdFlagsOf'), fn('_ghzdPurpose'), fn('_ghzdStartYm'), fn('_ghzdRateOwn'), fn('_ghzdRate'), fn('_ghzdRateNote'), fn('_ghzdRateErr'),
+    'return {wd:_ghzdWorkDays, calc:_ghzdCalc, words:_ghzdWords, money:_ghzdMoney, tri:_ghzdTriFor, ck:_ghzdCertKey, cp:_ghzdCertParse, plan:_ghzdUoPlan, comp:_ghzdCompDiff, flags:_ghzdFlagsOf, purp:_ghzdPurpose, start:_ghzdStartYm, rate:_ghzdRate, rateNote:_ghzdRateNote, rateErr:_ghzdRateErr};'].join('\n'))({formatDate: () => ''});
   const wd = G.wd(2026, 10), c = (f, fee, ok) => G.calc(f, fee, 7852, wd, ok);
   // 12а (Осокорки, жовтень 2026): 34 повних + неповні 15/5/5/10/10 днів × 357 = 283 033
   const part = [15, 5, 5, 10, 10].map((d) => G.calc(12750, 25500, 7852, 22, true, d).sum);   // v7.765: дні — з табеля, не з частки оплати
@@ -4161,11 +4168,11 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {d: G.flags(k, 'Кар\'єрна', true), o: G.flags(k, 'Осокорки', true), t: G.flags(Object.assign({}, k, {uo: null, tri: {no: 'Ч'}, parentDate: '2026-09-01', gen: 'Г'}), 'Тичини', false)},
     {d: ['немає № тристороннього договору', 'немає дати договору з батьками', 'немає ПІБ у родовому відмінку', 'статус УО: дитина оформлена ЗДО', 'не підписано'], o: ['немає дати договору з батьками', 'статус УО: дитина оформлена ЗДО', 'не підписано'], t: ['немає даних представника']});
   const RS = {'Загальні': {RATE_2026: '7852', RATE_2027: ''}};
-  check('ГХЗД v7.769: норматив лише з документів УО', 'на рік без значення — помилка «Немає нормативу УО на рррр»; пакет не формується, документ не зберігається; 9000 у коді немає',
-    {r26: G.rate(RS, 2026), e26: G.rateErr(RS, 2026), r27: G.rate(RS, 2027), e27: G.rateErr(RS, 2027), e28: G.rateErr(RS, 2028),
+  check('ГХЗД v7.796: норматив лише з документів УО', 'немає на рік — за попереднім роком з позначкою; немає обох — помилка й пакет не формується; внесено — без позначки; суми 2027 у коді немає',
+    {r26: G.rate(RS, 2026), e26: G.rateErr(RS, 2026), r27: G.rate(RS, 2027), e27: G.rateErr(RS, 2027), e28: G.rateErr(RS, 2028), n26: G.rateNote(RS, 2026), n27: G.rateNote(RS, 2027), set: [G.rate({'Загальні': {RATE_2026: '7852', RATE_2027: '9 100'}}, 2027), G.rateNote({'Загальні': {RATE_2026: '7852', RATE_2027: '9 100'}}, 2027)],
      pack: /errs\.push\(_ghzdRateErr\(b\.S, y\)\)/.test(src), save: /function ghzdSaveDoc[\s\S]{0,900}_ghzdRateErr\(/.test(src), blocked: /if \(r\.errors\.length\) return \{ok:false/.test(src),
-     no9000: !/\['Загальні','RATE_2027','9000'/.test(src), noOk: src.indexOf("'RATE_' + y + '_OK'") < 0},
-    {r26: 7852, e26: '', r27: 0, e27: 'Немає нормативу УО на 2027 — заповніть у Налаштуваннях', e28: 'Немає нормативу УО на 2028 — заповніть у Налаштуваннях', pack: true, save: true, blocked: true, no9000: true, noOk: true});
+     no9000: !/\['Загальні','RATE_2027','\d/.test(src), noOk: src.indexOf("'RATE_' + y + '_OK'") < 0},
+    {r26: 7852, e26: '', r27: 7852, e27: '', e28: 'Немає нормативу УО на 2028 — заповніть у Налаштуваннях', n26: '', n27: 'норматив 2027 не підтверджено УО', set: [9100, ''], pack: true, save: true, blocked: true, no9000: true, noOk: true});
   const rt = src.indexOf("result = GHZD_POST[body.action](body)") > 0, gw = /function ghzdUoSync\(b\)\{[\s\S]*?var dry = b\.dryRun !== false/.test(src);
   const noPay = !/ghzd[\s\S]*?(_payWriteCell|setPaymentCell|_rcApply)\(/.test(src.slice(src.indexOf('// v7.764 ГХЗД — гарантована')));
   check('ГХЗД v7.764: межі', 'маршрути запису — лише через білий список; синхронізація з УО — dryRun за замовчуванням; модуль не пише в Payment', {rt, gw, noPay}, {rt: true, gw: true, noPay: true});

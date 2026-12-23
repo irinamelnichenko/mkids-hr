@@ -1398,7 +1398,7 @@ async function load(){
   try {
     ST.data = await gGet('ghzdList', {ym:ST.ym, uo:'1'});
     ST.role = ST.data.role;
-    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : ST.data.rate < 0 ? 'норматив УО є' : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
+    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : ST.data.rate < 0 ? (ST.data.rateNote ? 'норматив' : 'норматив УО є') : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + (ST.data.rateNote ? (ST.data.rate < 0 ? ST.data.rateNote.replace(/^норматив/, '') + ' ⚠️' : ' ⚠️ ' + ST.data.rateNote) : '') + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
     if (ST.data.packs2 && ST.data.packs2.length) PACKS = ST.data.packs2;   // v7.771: пакети — з налаштувань
     document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir())
       : n === 'dir' ? CAN.dir() : n === 'sub' ? CAN.view() : n === 'nodir' ? !CAN.dir() : true)); });
@@ -1829,7 +1829,8 @@ function renderSettings(){
   });
   if (ed) h += '<div class="row end"><button class="btn" onclick="saveSettings(this)">Зберегти зміни</button></div>';
   var G = S['Загальні'] || {}, rb = '', yNow = new Date().getFullYear();
-  [yNow, yNow + 1].forEach(function(y){ if (!(Number(String(G['RATE_' + y] || '').replace(/\s/g, '').replace(',', '.')) > 0)) rb += '<div class="wrn">⛔ Немає нормативу УО на ' + y + ' — заповніть у Налаштуваннях (поле RATE_' + y + ', лише з документів УО). Документи за ' + y + ' не формуються.</div>'; });
+  var rOk = function(y){ return Number(String(G['RATE_' + y] || '').replace(/\s/g, '').replace(',', '.')) > 0; };
+  [yNow, yNow + 1].forEach(function(y){ if (!rOk(y)) rb += rOk(y - 1) ? '<div class="wrn">⚠️ Норматив ' + y + ' не підтверджено УО — рахуємо за ' + esc(G['RATE_' + (y - 1)]) + ' грн (' + (y - 1) + '). Коли УО надасть документ — внесіть у поле RATE_' + y + '.</div>' : '<div class="wrn">⛔ Немає нормативу УО на ' + y + ' — заповніть у Налаштуваннях (поле RATE_' + y + ', лише з документів УО). Документи за ' + y + ' не формуються.</div>'; });
   $('setWrap').innerHTML = rb + h;
 }
 async function saveSettings(btn){
@@ -1940,7 +1941,7 @@ async function renderSub(){
     groups.forEach(function(g, gidx){
       var all = g.units, allReady = all.every(function(u){ return u.status === 'Готово директором'; }), allVer = all.every(function(u){ return u.status === 'Звірено юристом'; }), anyNot = all.some(function(u){ return !u.formed; });
       all.forEach(function(u, ui){ var ev = u.eval;
-        h += '<tr><td>' + (ui ? '' : '<b>' + esc(g.district) + '</b><div class="mut">пакет ' + esc(g.pack) + '</div>') + '</td><td>' + esc(u.loc) + testTag() + '</td><td>' + esc(ymLabel(u.ym)) + '</td><td>' + stBadge(u) + (u.sub ? '<div class="mut">подано ' + esc(u.sub) + '</div>' : '') + '</td>' +
+        h += '<tr><td>' + (ui ? '' : '<b>' + esc(g.district) + '</b><div class="mut">пакет ' + esc(g.pack) + '</div>') + '</td><td>' + esc(u.loc) + testTag() + '</td><td>' + esc(ymLabel(u.ym)) + (u.rateNote ? '<div class="warn">⚠️ ' + esc(u.rateNote) + '</div>' : '') + '</td><td>' + stBadge(u) + (u.sub ? '<div class="mut">подано ' + esc(u.sub) + '</div>' : '') + '</td>' +
           '<td>' + dlTxt(u) + '</td><td>' + (ev.canReady ? '<span class="ok">дані й скани є</span>' : '<span class="warn">' + esc(ev.reasons.join('; ')) + '</span>') + '<div class="mut">у пакеті ' + ev.inPackN + '</div></td><td>' +
           (u.status === 'Готово директором' && CAN.law() ? '<button class="btn ghost sm" onclick="backDlg(' + jsq(u.pack) + ',' + jsq(u.ym) + ',' + jsq(u.loc) + ')">↩️ Повернути</button>' : '') + '</td></tr>'; });
       h += '<tr class="total"><td colspan="7"><div class="row" style="margin:0">' +
