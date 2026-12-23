@@ -4290,7 +4290,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {ok: [{ok: true, token: 'T10|director|Позняки|true'}, {ok: true, token: 'T1|CFO||true'}], no: ['PERM_DENIED', 'PERM_DENIED', 'INACTIVE', 'INACTIVE', 'NOT_FOUND', 'Потрібен id користувача', 'Потрібен id користувача', 'Потрібен id користувача'], route: true, post: false});
   const X = new Function([varLine('SYNC_PROPS_RE'), varLine('SYNC_PROPS_DENY_RE'), 'return function(k){ return SYNC_PROPS_RE.test(k) && !SYNC_PROPS_DENY_RE.test(k); };'].join('\n'))();
   check('Дзеркало v7.798: налаштування лікарняних', 'SICK_SPLIT_KEEP, SICK_ONE_ROW і локації з пробілом віддаються; секрети й схожі назви — ні',
-    ['BANK_DEBT_HOLD_Школа 228', 'BANK_ENTRY_ADJ_Школа Осокорки', 'BANK_DEBT_HOLD_Пуща', 'BANK_DEBT_HOLD_', 'BANK_DEBT_HOLD_ ', 'BANK_DEBT_HOLD_А\nCLI_TOKEN', 'SICK_SPLIT_KEEP', 'SICK_ONE_ROW', 'RC_AUTO_APPLY', 'SICK_ONE_ROW_X', 'XSICK_ONE_ROW', 'CLI_TOKEN', 'AUTH_SECRET', 'SYSTEM_READONLY_LAST'].map(X), [true, true, true, false, false, false, true, true, true, false, false, false, false, false]);
+    ['BANK_DEBT_HOLD_Школа 228', 'BANK_ENTRY_ADJ_Школа Осокорки', 'BANK_DEBT_HOLD_Пуща', 'BANK_DEBT_HOLD_', 'BANK_DEBT_HOLD_ ', 'BANK_DEBT_HOLD_А\nCLI_TOKEN', 'OPX_PEND_FILE', 'LOC_GEO', 'OPX_PEND_X', 'SICK_SPLIT_KEEP', 'SICK_ONE_ROW', 'RC_AUTO_APPLY', 'SICK_ONE_ROW_X', 'XSICK_ONE_ROW', 'CLI_TOKEN', 'AUTH_SECRET', 'SYSTEM_READONLY_LAST'].map(X), [true, true, true, false, false, false, true, true, false, true, true, true, false, false, false, false, false]);
+}
+
+// v7.799: доступи сервісним акаунтам нової системи
+{
+  const Sh = (owner, eds) => { const log = [], E = new Set(eds || []), V = new Set(), u = (s) => [...s].map((e) => ({getEmail: () => e}));
+    const f = {getOwner: () => (owner ? {getEmail: () => owner} : null), getName: () => 'n', addEditor: (e) => { log.push('E ' + e.split('@')[0]); E.add(e); }, addViewer: (e) => { log.push('V ' + e.split('@')[0]); V.add(e); }, getEditors: () => u(E), getViewers: () => u(V)};
+    const A = new Function('DriveApp', [varLine('SYNC_SA_EMAIL'), varLine('SYNC_SA_MORE'), fn('_shareSaPlan'), fn('_shareSaOne'), 'return {plan:_shareSaPlan, one:_shareSaOne};'].join('\n'))({getFileById: () => f}); return {A, log}; };
+  const pl = Sh('me@x').A.plan({FIN_SNAP_FILE: 'a', RC_PEND_FILE: 'b', OPX_PEND_FILE: 'c'}, 'k'), run = (i, owner, eds) => { const s = Sh(owner, eds), r = s.A.one(pl[i], 'me@x'); return [typeof r === 'string' ? r : 'ok', s.log]; };
+  check('Дзеркало v7.799: shareSa', 'головний — редактор на три черги; черга OPEX — ще два на перегляд; «Комплектація» — трьом перегляд; чужий або невідомий власник — не чіпаємо; редактора не знижуємо',
+    {k: pl.map((x) => [x.key, x.id]), fin: run(0, 'me@x'), rc: run(1, 'me@x'), opx: run(2, 'me@x'), km: run(3, 'Me@x'), alien: run(3, 'other@x'), none: run(3, ''), ed: run(3, 'me@x', ['mkids-system@mkids-system.iam.gserviceaccount.com'])[1], noId: Sh('me@x').A.one({id: null, edit: [], view: []}, 'me@x')},
+    {k: [['FIN_SNAP_FILE', 'a'], ['RC_PEND_FILE', 'b'], ['OPX_PEND_FILE', 'c'], ['KOMPLEKTACIYA', 'k']], fin: ['ok', ['E mkids-system']], rc: ['ok', ['E mkids-system']], opx: ['ok', ['E mkids-system', 'V mkids-system-2', 'V mkids-system-3']],
+     km: ['ok', ['V mkids-system', 'V mkids-system-2', 'V mkids-system-3']], alien: ['пропущено: власник інший', []], none: ['пропущено: власник інший', []], ed: ['V mkids-system-2', 'V mkids-system-3'], noId: 'немає'});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

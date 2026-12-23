@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.798
+// m.kids CRM — Google Apps Script v7.799
+// v7.799: дзеркало — OPX_PEND_(FROM|FILE), LOC_GEO; shareSa — головному акаунту нової системи редактор на три JSON-черги, черга OPEX і «Комплектація» — перегляд трьом акаунтам (лише файли, власник яких — власник скрипта).
 // v7.798: issueUserToken (id, лише токен синхронізації) — вхід старої для людини, що працює через проксі нової: журнали знають автора, директор — лише своя локація; syncExport mode=props + SICK_SPLIT_KEEP, SICK_ONE_ROW і назви локацій із пробілом (BANK_DEBT_HOLD_Школа …).
 // v7.797: перехід на нову систему — перемикач «лише читання» для старого фронту (SYSTEM_READONLY; setSystemReadonly — лише CFO id 1; getSystemMode); записи → MOVED «Система переїхала: …»; тригери, вебхуки, проксі нової (n2.) працюють; для n2. без authStale.
 // v7.796: ГХЗД — немає нормативу року від УО → розрахунок за попереднім роком з позначкою «норматив рррр не підтверджено УО»; Salary — перевірка «виплати в чужому рядку» бачить рядки всіх секцій і власні записи звірки.
@@ -11775,8 +11776,25 @@ var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 // v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
-var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
+var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|OPX_PEND_(FROM|FILE)|LOC_GEO|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
 var SYNC_SA_EMAIL = 'mkids-system@mkids-system.iam.gserviceaccount.com';
+var SYNC_SA_MORE = ['mkids-system-2@mkids-system.iam.gserviceaccount.com', 'mkids-system-3@mkids-system.iam.gserviceaccount.com'];
+// v7.799: план доступів (чиста, тест). Лише ці чотири файли й три акаунти; нічого не забирає.
+function _shareSaPlan(ids, komplId){
+  return [{key:'FIN_SNAP_FILE', id:ids.FIN_SNAP_FILE, edit:[SYNC_SA_EMAIL], view:[]}, {key:'RC_PEND_FILE', id:ids.RC_PEND_FILE, edit:[SYNC_SA_EMAIL], view:[]},
+          {key:'OPX_PEND_FILE', id:ids.OPX_PEND_FILE, edit:[SYNC_SA_EMAIL], view:SYNC_SA_MORE}, {key:'KOMPLEKTACIYA', id:komplId, edit:[], view:[SYNC_SA_EMAIL].concat(SYNC_SA_MORE)}];
+}
+function _shareSaOne(x, me){
+  if (!x.id) return 'немає';
+  var f = DriveApp.getFileById(x.id), ow = f.getOwner(), own = ow ? String(ow.getEmail() || '').toLowerCase() : '';
+  if (!own || own !== me) return 'пропущено: власник інший';
+  x.edit.forEach(function(e){ f.addEditor(e); });
+  var ed = {}; f.getEditors().forEach(function(u){ ed[String(u.getEmail()).toLowerCase()] = 1; });
+  x.view.forEach(function(e){ if (!ed[e]) f.addViewer(e); });   // редактора не знижуємо
+  var vw = {}; f.getViewers().forEach(function(u){ vw[String(u.getEmail()).toLowerCase()] = 1; });
+  var short = function(e){ return e.split('@')[0]; };
+  return {name:f.getName(), edit:[SYNC_SA_EMAIL].concat(SYNC_SA_MORE).filter(function(e){ return ed[e]; }).map(short), view:[SYNC_SA_EMAIL].concat(SYNC_SA_MORE).filter(function(e){ return vw[e] && !ed[e]; }).map(short)};
+}
 var SYNC_PROPS_DENY_RE = /TOKEN|SECRET|KEY|PASS|HASH|PB_/i;
 function syncExport(p){
   if (!(_CURRENT_AUTH && _CURRENT_AUTH.cli) && !_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
@@ -11788,10 +11806,12 @@ function syncExport(p){
     });
     return {ok:true, files:out, ms:Date.now() - t0};
   }
-  if (mode === 'shareSa'){   // v7.795: сервісному акаунту нової системи — перегляд JSON-файлів черги звірок і знімка фін. дашборда (лише ці два)
-    var P0 = PropertiesService.getScriptProperties(), got = {};
-    ['FIN_SNAP_FILE', 'RC_PEND_FILE'].forEach(function(k){ var id = P0.getProperty(k); if (!id){ got[k] = 'немає'; return; }
-      try { DriveApp.getFileById(id).addViewer(SYNC_SA_EMAIL); got[k] = 'ok'; } catch(e){ got[k] = String(e && e.message || e).slice(0, 120); } });
+  if (mode === 'shareSa'){   // v7.799 (v7.795): доступ сервісним акаунтам нової системи — лише за _shareSaPlan
+    var P0 = PropertiesService.getScriptProperties(), got = {}, me0 = '';
+    try { me0 = String(DriveApp.getFileById(P0.getProperty('FIN_SNAP_FILE')).getOwner().getEmail() || '').toLowerCase(); } catch(_m){}   // файл створив сам скрипт → його власник = власник скрипта (дозволу userinfo.email немає)
+    if (!me0) return {ok:false, error:'Не визначено власника скрипта — доступи не змінено'};
+    _shareSaPlan({FIN_SNAP_FILE:P0.getProperty('FIN_SNAP_FILE'), RC_PEND_FILE:P0.getProperty('RC_PEND_FILE'), OPX_PEND_FILE:P0.getProperty('OPX_PEND_FILE')}, KOMPLEKTACIYA_SHEET_ID).forEach(function(x){
+      try { got[x.key] = _shareSaOne(x, me0); } catch(e){ got[x.key] = String(e && e.message || e).slice(0, 120); } });
     return {ok:true, shared:got};
   }
   if (mode === 'props'){   // v7.795: лише відкладений борг і поправки вступного (потік 2) — інших властивостей (там секрети) не віддаємо ніколи
@@ -12144,7 +12164,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.798', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.799', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
