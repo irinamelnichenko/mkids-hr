@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.796
+// m.kids CRM — Google Apps Script v7.797
+// v7.797: перехід на нову систему — перемикач «лише читання» для старого фронту (SYSTEM_READONLY; setSystemReadonly — лише CFO id 1; getSystemMode); записи → MOVED «Система переїхала: …»; тригери, вебхуки, проксі нової (n2.) працюють; для n2. без authStale.
 // v7.796: ГХЗД — немає нормативу року від УО → розрахунок за попереднім роком з позначкою «норматив рррр не підтверджено УО»; Salary — перевірка «виплати в чужому рядку» бачить рядки всіх секцій і власні записи звірки.
 // v7.795: «Банк_Коментарі» — місяць як текст і як дата (20 грудневих коментарів не показувались), новий запис текстом; syncExport mode=props — лише BANK_DEBT_HOLD_*/BANK_ENTRY_ADJ_* (потік 2); відкликання токенів (TOKEN_REVOKED — хеші, TEST_TOKEN_MIN_IAT — тестові t:1); revokeTokens.
 // v7.794: квота ≤50 хв/добу — гарантії лише вночі й лише змінені локації; «Залишилось рознести» і звірка експортів — раз на годину й лише з новою випискою; dashSnapshotTick — пн–пт 08–20 раз на 2 год; пауза dash.
@@ -11942,13 +11943,47 @@ function getLoginUsers(){
     return {ok:true, users:out};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
 }
+// ═══ v7.797: ПЕРЕХІД НА НОВУ СИСТЕМУ — «ЛИШЕ ЧИТАННЯ» ДЛЯ СТАРОГО ФРОНТУ ═══
+// Один прапорець: властивість SYSTEM_READONLY='1' (немає / інше — вимкнено). Вмикає й вимикає ЛИШЕ CFO (id 1, за токеном).
+// Діє лише на веб-запити старого фронту: записи → code MOVED з адресою нової. НЕ діє на нічні тригери (вони не йдуть через doGet/doPost),
+// вебхуки ботів і форму сайту (маршрути до _authGate), проксі нової системи (токен n2.), її службові токени та термінал.
+var NEW_SYSTEM_URL = 'https://mkids-system.vercel.app';
+function _isNewSysToken(t){ return /^n2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(String(t || '')); }
+function _sysReadonlyOn(){ try { return PropertiesService.getScriptProperties().getProperty('SYSTEM_READONLY') === '1'; } catch(_e){ return false; } }
+function _sysMoved(){ return {ok:false, code:'MOVED', error:'Система переїхала: ' + NEW_SYSTEM_URL, message:'Система переїхала: ' + NEW_SYSTEM_URL, url:NEW_SYSTEM_URL}; }
+// Чиста (тест): чи це запис. POST — усе, крім get*, входу й прев'ю звірок (dryRun теж відхиляємо: не кожна дія його знає).
+function _sysIsWrite(action, method, p){
+  var a = String(action || '');
+  if (String(method) === 'GET') return CEO_GET_WRITE_RE.test(a) || /^(opexNormsExtract|repair|backup|generateInvoicePDF)/.test(a) || String((p && p.dryRun) || '') === 'false';
+  return !(/^get/i.test(a) || a === 'authenticate' || a === 'setSystemReadonly' || FOUNDER_POST_READ.indexOf(a) !== -1);
+}
+function _sysService(token){
+  var a = _CURRENT_AUTH;
+  return !!(a && (a.cli || a.t === 1)) || _isNewSysToken(token) || _syncTokenOk(token);   // t:1 — службові входи нової системи (issueTestTokens)
+}
+function _sysReadonlyGate(action, token, method, p){
+  if (!_sysIsWrite(action, method, p) || !_sysReadonlyOn() || _sysService(token)) return null;
+  return _sysMoved();
+}
+function getSystemMode(){ var on = _sysReadonlyOn(); return {ok:true, readOnly:on, url:on ? NEW_SYSTEM_URL : ''}; }
+// POST {action:'setSystemReadonly', on:true|false} — лише справжній вхід CFO (id 1) або термінал; actorId без токена не приймаємо.
+function setSystemReadonly(body){
+  var a = _CURRENT_AUTH;
+  if (!a || Number(a.id) !== 1 || a.t === 1 || _roleKey(a.role) !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Режим «лише читання» перемикає лише CFO'};
+  if (!body || typeof body.on !== 'boolean') return {ok:false, error:'on має бути true або false'};
+  var P = PropertiesService.getScriptProperties(), was = _sysReadonlyOn();
+  if (body.on) P.setProperty('SYSTEM_READONLY', '1'); else P.deleteProperty('SYSTEM_READONLY');
+  P.setProperty('SYSTEM_READONLY_LAST', JSON.stringify({at:new Date().toISOString(), on:body.on, was:was, via:a.cli ? 'термінал' : 'CFO'}));
+  return getSystemMode();
+}
 function _authGate(action, token, method){
   _CURRENT_AUTH = null; _AUTH_STALE = ''; _ENTRY_AUTHOR_CACHE = null; _ERR_CTX = null;   // v7.372: автор — на кожен запит заново
   _CEO_READ = _ceoReadAction(action, method);   // v7.782: CEO читає як CFO
-  if (action === 'ping' || action === 'authenticate' || action === 'getLoginUsers' || action === 'whoAmI') return null;   // v7.787 whoAmI сам перевіряє токен   // завжди без токена (v7.491 + список для входу)
+  if (action === 'ping' || action === 'authenticate' || action === 'getLoginUsers' || action === 'whoAmI' || action === 'getSystemMode') return null;   // v7.787 whoAmI сам перевіряє токен   // завжди без токена (v7.491 + список для входу)
   // v7.491: службовий токен терміналу (властивість CLI_TOKEN, ≥ 32 символи) — права CFO (id 1). Без властивості не діє.
   var _cli = _cliToken();
   if (_cli && token && String(token) === _cli){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }
+  if (_isNewSysToken(token)) return null;   // v7.797: проксі нової системи — вхід уже перевірила вона; без authStale (інакше її фронт скидає вхід і повторює збережене)
   var payload = _verifyToken(token);
   if (payload && _roleRetired(payload.role)) payload = null;              // v7.440: токен скасованої ролі (COO) — як без токена
   if (payload){ _CURRENT_AUTH = _founderAsCfo(_ceoAsCfo(payload)); return null; }    // валідний токен (v7.782: + CEO читає як CFO)
@@ -12066,6 +12101,7 @@ function doGet(e) {
     var _g = _authGate(action, (e && e.parameter && e.parameter.token) || '', 'GET');   // v7.110
     _ERR_CTX = {req:1, loc:(e && e.parameter && e.parameter.loc) || '', actorId:(e && e.parameter && e.parameter.actorId) || ''};   // v7.724 для журналу помилок
     if (_g) return jsonOut(_g);
+    var _ro = _sysReadonlyGate(action, (e && e.parameter && e.parameter.token) || '', 'GET', e && e.parameter); if (_ro) return jsonOut(_ro);   // v7.797
     var _dir = _dirAuth(e.parameter || {});                                                  // v7.486 директор — своя локація (v7.516: свої)
     if (_dir){ var _dp = _dirPre(action, e.parameter || {}, _dir); if (_dp) return jsonOut(_dp); }
     if (LEGAL_GET_DENY_RE.test(action) && _isLegalReq(e.parameter || {})) return jsonOut(LEGAL_DENY);   // v7.731
@@ -12090,7 +12126,8 @@ function doGet(e) {
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.796', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.797', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12355,6 +12392,8 @@ function doPost(e) {
     var _g = _authGate(body.action, body.token || '', 'POST');   // v7.110
     _ERR_CTX = {req:1, loc:body.loc || (body.data && (body.data['Локація'] || body.data.loc)) || '', actorId:body.actorId || ''};   // v7.724 для журналу помилок
     if (_g) return jsonOut(_g);
+    var _ro = _sysReadonlyGate(body.action, body.token || '', 'POST', body); if (_ro) return jsonOut(_ro);   // v7.797
+    if (body.action === 'setSystemReadonly') return jsonOut(setSystemReadonly(body));   // v7.797
     if (!_founderPostAllowed(body) && _isFounderReq(body)) return jsonOut(FOUNDER_READONLY);   // v7.404
     if (CEO_WRITE_DENY_RE.test(String(body.action || '')) && !_ceoReadAction(body.action, 'POST') && _isCeoReq(body)) return jsonOut(CEO_DENY);   // v7.782
     if (!_legalPostAllowed(body) && _isLegalReq(body)) return jsonOut(LEGAL_READONLY);   // v7.731

@@ -183,3 +183,60 @@
   window.addEventListener('unhandledrejection', function(ev){ var r = ev && ev.reason; send('Promise: ' + (r && r.message || String(r)), '', 0, 0, r && r.stack); });
   window.mkidsReportError = send;
 })();
+
+// v7.797: ПЕРЕХІД — «лише читання». Бекенд відхиляє записи з code MOVED; тут — банер з адресою нової і перемикач у меню (лише CFO, id 1).
+//   У новій системі (vercel.app, фронт імпортовано звідси) не діє.
+(function(){
+  if (!window.fetch || window.__mkMoved || /(^|\.)vercel\.app$/.test(location.hostname)) return; window.__mkMoved = 1;
+  var X = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec';
+  var CK = 'mkids_sys_mode', DEF = 'https://mkids-system.vercel.app', _of = window.fetch.bind(window), mode = {on:false, url:DEF}, last = 0;
+  function ses(){ try { return JSON.parse(localStorage.getItem('mkids_session') || 'null') || {}; } catch(e){ return {}; } }
+  function isCfo(){ var u = ses().user || {}; return Number(u.id) === 1 && String(u.role || '').toLowerCase().trim() === 'cfo' && !u.ceo; }
+  function banner(){
+    var b = document.getElementById('mkMoved');
+    if (!mode.on){ if (b) b.remove(); return; }
+    if (b || !document.body) return;
+    b = document.createElement('div'); b.id = 'mkMoved';
+    b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483000;background:#b91c1c;color:#fff;padding:12px 16px;text-align:center;font:600 15px/1.4 system-ui,sans-serif;box-shadow:0 -2px 10px rgba(0,0,0,.25)';
+    b.appendChild(document.createTextNode('Система переїхала: '));
+    var a = document.createElement('a'); a.href = mode.url; a.textContent = mode.url; a.style.cssText = 'color:#fff;text-decoration:underline'; b.appendChild(a);
+    b.appendChild(document.createTextNode(' · тут лише перегляд, зміни не зберігаються'));
+    document.body.appendChild(b);
+  }
+  function menu(){
+    var ref = document.getElementById('navGhzd') || document.getElementById('navPromos'), el = document.getElementById('navReadonly');
+    if (!isCfo()){ if (el) el.remove(); return; }
+    if (!ref || !ref.parentNode) return;
+    if (!el){ el = document.createElement('div'); el.className = 'nav-item'; el.id = 'navReadonly'; el.onclick = toggle; ref.parentNode.insertBefore(el, ref.nextSibling); }
+    el.textContent = (mode.on ? '🔒 Лише читання: УВІМК' : '🔓 Лише читання: вимк');
+  }
+  function apply(on, url){
+    mode = {on:!!on, url:/^https:\/\//.test(url || '') ? url : DEF}; last = Date.now();
+    try { sessionStorage.setItem(CK, JSON.stringify({on:mode.on, url:mode.url, at:last})); } catch(e){}
+    banner(); menu();
+  }
+  function load(force){
+    if (!force){ try { var c = JSON.parse(sessionStorage.getItem(CK) || 'null'); if (c && Date.now() - c.at < 300000){ mode = {on:!!c.on, url:c.url || DEF}; last = c.at; banner(); menu(); return; } } catch(e){} }
+    last = Date.now();
+    _of(X + '?action=getSystemMode', {redirect:'follow'}).then(function(r){ return r.json(); }).then(function(j){ if (j && j.ok && typeof j.readOnly === 'boolean') apply(j.readOnly, j.url); }).catch(function(){});
+  }
+  function toggle(){
+    var on = !mode.on;
+    if (!window.confirm(on ? 'Увімкнути «лише читання»?\n\nУсі, хто працює в старій системі, більше не зможуть нічого зберегти. Нічні задачі працюватимуть далі.' : 'Вимкнути «лише читання»?\n\nЗбереження в старій системі знову запрацює для всіх.')) return;
+    _of(X, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action:'setSystemReadonly', on:on, token:ses().token || ''})})
+      .then(function(r){ return r.json(); }).then(function(j){ if (j && j.ok) apply(j.readOnly, j.url); else window.alert('Не перемкнуто: ' + ((j && j.error) || 'невідома відповідь')); })
+      .catch(function(){ window.alert('Немає відповіді. Оновіть сторінку й перевірте стан перемикача.'); });
+  }
+  // відмова MOVED на будь-якій сторінці → банер одразу (навіть якщо вкладку відкрито до ввімкнення)
+  window.fetch = function(input, init){
+    var p = _of(input, init), url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (url.indexOf('script.google.com') < 0) return p;
+    return p.then(function(r){
+      try { var c = r.clone(); if (c.body && c.body.getReader){ var rd = c.body.getReader();
+        rd.read().then(function(x){ if (x && x.value && /"code"\s*:\s*"MOVED"/.test(new TextDecoder('utf-8').decode(x.value.subarray(0, 600)))) apply(true, ''); try { rd.cancel().catch(function(){}); } catch(_e){} }, function(){}); } } catch(e){}
+      return r; });
+  };
+  function run(){ load(false); setTimeout(menu, 1500); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden && Date.now() - last > 300000) load(true); });
+})();

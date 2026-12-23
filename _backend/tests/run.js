@@ -4251,6 +4251,34 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {n:r.ghzd.n, sum:r.ghzd.sum, rest:r.rest.map((x) => x.amount)}, {n:3, sum:24000.5, rest:[5000, 700]});
 }
 
+// v7.797: перехід — «лише читання» для старого фронту
+{
+  const mk = (flag, auth) => { const st = Object.assign({}, flag ? {SYSTEM_READONLY: '1'} : {});
+    const P = {getProperty: (k) => (k in st ? st[k] : null), setProperty: (k, v) => { st[k] = v; }, deleteProperty: (k) => { delete st[k]; }};
+    return Object.assign(new Function('PropertiesService', '_CURRENT_AUTH', '_syncTokenOk', [varLine('FOUNDER_POST_READ'), varLine('CEO_GET_WRITE_RE'), varLine('NEW_SYSTEM_URL'), fn('_roleKey'), fn('_isNewSysToken'), fn('_sysReadonlyOn'), fn('_sysMoved'), fn('_sysIsWrite'), fn('_sysService'), fn('_sysReadonlyGate'), fn('getSystemMode'), fn('setSystemReadonly'),
+      'return {gate:_sysReadonlyGate, mode:getSystemMode, set:setSystemReadonly, w:_sysIsWrite};'].join('\n'))({getScriptProperties: () => P}, auth || null, (t) => t === 'SYNC'), {st}); };
+  const on = mk(true, {id: 5, role: 'director'}), off = mk(false, {id: 5, role: 'director'}), code = (r) => (r ? r.code : null);
+  check('Перехід v7.797: шлюз', 'увімкнено — записи старого фронту (з токеном і без, POST і GET) → MOVED з адресою; читання, вхід і прев\'ю — ні; вимкнено — усе як було',
+    {w: [code(on.gate('saveClient', 'a.b', 'POST', {})), code(on.gate('saveAttendance', '', 'POST', {})), code(on.gate('syncPayments', 'a.b', 'GET', {})), code(on.gate('updatePassword', 'a.b', 'POST', {})), code(on.gate('saveClient', 'a.b', 'POST', {dryRun: true})), code(on.gate('', 'a.b', 'POST', {}))],
+     r: [on.gate('getClients', '', 'GET', {}), on.gate('getInvoicePrecheck', '', 'POST', {}), on.gate('authenticate', '', 'POST', {}), on.gate('reconcilePreview', 'a.b', 'POST', {}), on.gate('ping', '', 'GET', {})],
+     off: [off.gate('saveClient', '', 'POST', {}), off.gate('syncPayments', '', 'GET', {})], msg: on.gate('save', '', 'POST', {}).error, mode: [on.mode(), off.mode()]},
+    {w: ['MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED'], r: [null, null, null, null, null], off: [null, null], msg: 'Система переїхала: https://mkids-system.vercel.app',
+     mode: [{ok: true, readOnly: true, url: 'https://mkids-system.vercel.app'}, {ok: true, readOnly: false, url: ''}]});
+  check('Перехід v7.797: нова система й термінал', 'токен n2., токен синхронізації, службовий t:1 і термінал — пишуть далі; «n2» без підпису — ні',
+    [on.gate('saveClient', 'n2.abc.def', 'POST', {}), on.gate('saveClient', 'SYNC', 'POST', {}), mk(true, {id: 1, role: 'cfo', t: 1}).gate('patchClientCell', 'a.b', 'POST', {}), mk(true, {id: 1, role: 'cfo', cli: true}).gate('saveClient', 'x', 'POST', {}), code(on.gate('saveClient', 'n2.abc', 'POST', {}))],
+    [null, null, null, null, 'MOVED']);
+  const cfo = mk(false, {id: 1, role: 'cfo'}), s1 = cfo.set({on: true}), k1 = cfo.st.SYSTEM_READONLY, s2 = cfo.set({on: false});
+  check('Перехід v7.797: перемикає лише CFO', 'CFO (id 1) за токеном — так; без токена (навіть з actorId 1), засновник, CEO, директор, службовий t:1 — ні; on — лише true/false',
+    {on: [s1.readOnly, k1], off: [s2.readOnly, 'SYSTEM_READONLY' in cfo.st], no: [null, {id: 69, role: 'cfo', owner: true}, {id: 2, role: 'cfo', ceo: true}, {id: 10, role: 'director'}, {id: 1, role: 'cfo', t: 1}].map((a) => { const x = mk(true, a); return [x.set({on: false, actorId: 1}).code, x.st.SYSTEM_READONLY]; }), bad: cfo.set({on: 'true'}).ok},
+    {on: [true, '1'], off: [false, false], no: [['PERM_DENIED', '1'], ['PERM_DENIED', '1'], ['PERM_DENIED', '1'], ['PERM_DENIED', '1'], ['PERM_DENIED', '1']], bad: false});
+  const dp = fn('doPost'), dg = fn('doGet'), ag = fn('_authGate');
+  check('Перехід v7.797: місце у маршрутах', 'вебхуки ботів, форма сайту — до шлюзу; шлюз — одразу після входу і до будь-якого запису; прапорець читає лише шлюз (тригери не залежать); n2. — без authStale',
+    {post: ['tgWebhook', 'tgInvoiceWebhook', 'tgHrWebhook', 'webLead'].every((a) => dp.indexOf("'" + a + "'") >= 0 && dp.indexOf("'" + a + "'") < dp.indexOf('_sysReadonlyGate')) && dp.indexOf('_authGate(') < dp.indexOf('_sysReadonlyGate') && dp.indexOf('_sysReadonlyGate') < dp.indexOf('_gcBumpFor('),
+     get: dg.indexOf('_authGate(') < dg.indexOf('_sysReadonlyGate') && dg.indexOf('_sysReadonlyGate') < dg.indexOf('_cacheBump'), uses: (src.match(/_sysReadonlyOn\(\)/g) || []).length, gate: (src.match(/_sysReadonlyGate\(/g) || []).length,
+     stale: ag.indexOf('_isNewSysToken(token)) return null') > 0 && ag.indexOf('_isNewSysToken(token)') < ag.indexOf('_AUTH_STALE = why')},
+    {post: true, get: true, uses: 4, gate: 3, stale: true});
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

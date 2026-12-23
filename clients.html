@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.783"></script>
+<script src="locswitch.js?v=7.797"></script>
 <script src="dev_report.js?v=7.603"></script><script src="growth.js?v=7.603"></script>   <!-- v7.602 «📏 Вага і зріст» -->   <!-- v7.599 «📄 Звіт для батьків (PDF)» у вкладці «Розвиток» -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Клієнти</title>
@@ -1658,6 +1658,7 @@ async function saveClientSure(data, label){
   var r=await apiPost(body);
   if(r && r.ok===true && !r._assumed){ if(label) _saveOkMsg('✅ '+label+' — збережено'); return {ok:true, res:r}; }
   if(r && r.error==='STALE_FE') return {ok:false, error:'Стара версія сторінки'};
+  if(r && r.code==='MOVED'){ _saveErrMsg('❌ '+(label||'Зміни')+': НЕ збережено. '+r.error); return {ok:false, moved:true, error:r.error}; }   // v7.797: перехід — без черги
   var err=(r && (r._assumed ? 'сервер не підтвердив запис' : (r.message||r.error))) || 'немає зв\'язку з сервером';
   _pqPush(body);
   _saveErrMsg('❌ '+(label||'Зміни')+': НЕ збережено на сервері ('+err+'). Дані збережені на цьому пристрої — повторюю автоматично, не закривайте сторінку.');
@@ -6176,6 +6177,7 @@ function _postSafe(url, body, fromQueue){
     .then(function(x){ var j=null; try{ j=JSON.parse(x.t); }catch(_){}
       if(!x.ok || !j) return _q('unconfirmed', 'сервер не підтвердив (HTTP '+x.status+')');
       if(j.code==='AUTH' || j.authStale) return _q('auth');
+      if(j.code==='MOVED') return {ok:false, queued:false, moved:true, reason:'moved', error:j.error};   // v7.797: перехід — новий запис у чергу не кладемо
       if(j.ok===false) return _q('refused', j.error||j.message||j.code||'відмова сервера');
       return {ok:true, res:j}; })
     .catch(function(){ return _q('net', 'немає зв\'язку'); });
@@ -6187,6 +6189,7 @@ function _pqFlush(url){
     if(!b._qid){ b._qid=_pqId(); }
     return _postSafe(url,b,true).then(function(r){
       if(r.ok){ _pqUpd(b._qid, function(){ return null; }); return; }      // підтверджено — лише тепер прибираємо
+      if(r.moved) return;   // v7.797: давніший запис лишається в черзі, спроби не рахуємо
       _pqUpd(b._qid, function(x){ x._tries=(x._tries||0)+1; x._err=r.error||r.reason;
         if(x._tries>=POSTQ_MAX_TRIES){ try{ var f=JSON.parse(localStorage.getItem(POSTQ_FAIL_KEY)||'[]')||[]; f.push(x); localStorage.setItem(POSTQ_FAIL_KEY, JSON.stringify(f.slice(-100))); }catch(_){} return null; }
         return x; });
@@ -6223,6 +6226,7 @@ function flushAttCloudSave(){
     .then(function(res){
       if(res.ok){ setSyncStatus('ok'); showFloatMsg('☁️ Збережено в хмарі'); return; }
       setSyncStatus('err');
+      if(res.moved){ _saveErrMsg('❌ Відмітки НЕ збережено. '+res.error); return; }   // v7.797
       if(res.reason==='refused' || res.reason==='unconfirmed'){ _saveErrMsg('❌ Відмітки НЕ збережено на сервері ('+res.error+'). Вони на цьому пристрої — повторюю автоматично.'); return; }   // v7.724: у черзі, повтор
       showFloatMsg(res.reason==='net'?'☁️ Хмара недоступна — збережено локально, надішлю пізніше':'☁️ Сесія недійсна — відмітки збережено локально, надішлю після входу','err');
     });
