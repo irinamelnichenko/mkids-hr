@@ -2812,9 +2812,11 @@ if (src.indexOf('RC_AUTO_MANUAL_RE') >= 0){
 // ── v7.658: фонові пропозиції — у межах денного ліміту; v7.659: ранкового підсумку немає ──
 if (src.indexOf('\nfunction _rcPendMayRun(') >= 0){
   const F = new Function(varLine('RC_PEND_DAY_MAX_MS') + '\n' + fn('_rcPendMayRun') + '\nreturn {M:_rcPendMayRun};')();
-  check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 8 хв на добу і не під час черги автовнесення',
-    {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,8*60000,false), busy:F.M(true,true,0,true)},
+  check('пропозиції у фоні v7.658', 'рахуються лише коли є нові, на початку виконання, до 5 хв на добу і не під час черги автовнесення',
+    {ok:F.M(true,true,0,false), clean:F.M(false,true,0,false), late:F.M(true,false,0,false), cap:F.M(true,true,5*60000,false), busy:F.M(true,true,0,true)},
     {ok:true, clean:false, late:false, cap:false, busy:false});
+  check('пропозиції у фоні v7.773', 'кеш запуску _XM на весь тік, кілька рахунків до RC_PEND_TICK_MS, кеш скидається у finally',
+    {xm:/_XM = \{\};[\s\S]*while \(more && Date\.now\(\) - t0 < RC_PEND_TICK_MS\)[\s\S]*finally \{ _XM = null;/.test(fn('_rcPendPiggy'))}, {xm:true});
   const piggy = fn('_rcAutoPiggy');
   check('ранковий підсумок v7.659', 'вимкнено: тік автовнесення нічого не надсилає CFO, функцій підсумку немає',
     {send:/_invSend|RC_AUTO_SENT/.test(piggy), fns:/\nfunction _rcMorning(Text|Due)\(/.test(src)}, {send:false, fns:false});
@@ -3675,7 +3677,7 @@ if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
      clean:[Q.clean({ok:true, cellsWritten:0}), Q.clean({ok:true, cellsWritten:3}), Q.clean({ok:false}), Q.clean({ok:true, notFound:['x']}), Q.clean({ok:true, delegated:true})],
      groups:Object.keys(Q.groups([['Дата', 'Локація', 'x'], ['2027-01-05', 'Бігова', 1], ['2027-01-09', 'Бігова', 2], ['2026-12-30', 'Бігова', 3], ['2027-01-05', 'Кругла', 4]])).sort(),
      audit:/_guardCanSkip\(_gl\[_ak\], _as, Date\.now\(\), st\.full\)/.test(fn('_auditExpRun')) && /full:_guardFullDay\(now\), sigs:_auditExpSigs/.test(fn('_auditExpPiggy')) && /return \{\};   \/\/ відмітки не прочитано/.test(fn('_auditExpSigs')),
-     notes:/var NOTES_TICK_EVERY_MS = 8 \* 3600 \* 1000/.test(src) || /NOTES_TICK_EVERY_MS = 8 \*/.test(src), warm:/return _dsWarm\(c0\)/.test(src)},
+     notes:/NOTES_TICK_EVERY_MS = 12 \*/.test(src), warm:/return _dsWarm\(c0\)/.test(src)},
     {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], audit:true, notes:true, warm:true});
 }
 
@@ -4095,6 +4097,22 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('ГХЗД v7.772: завантаження на Диск', 'лише CFO, лише всередині папки ГХЗД, файл з такою назвою не перезаписується; дія в білому списку POST',
     {cfo: /au\.role !== 'cfo'/.test(up), root: /_ghzdUnderRoot\(fo\)/.test(up), noOverwrite: /getFilesByName\(name\)[\s\S]*skipped:true/.test(up), noTrash: !/setTrashed|removeFile|setContent/.test(up), route: /TestCleanup\|DriveUpload\)\$/.test(src)},
     {cfo: true, root: true, noOverwrite: true, noTrash: true, route: true});
+}
+
+// v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
+{
+  const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});
+  let calls = [];
+  const F = new Function('UrlFetchApp', 'Utilities', '_pbTransactions', 'var PB_BASE = "B/", _PB_LAST_CALL = 0;\n' + fn('_pbParse') + '\n' + fn('_pbDmy') + '\n' + fn('_pbTransactionsMulti') + '\nreturn _pbTransactionsMulti;');
+  const plan = {a: [mk(200, {status:'SUCCESS', transactions:[{ID:1}], exist_next_page:true, next_page_id:'p2'}), mk(200, {status:'SUCCESS', transactions:[{ID:2}], exist_next_page:false})],
+                b: [mk(500, {status:'ERROR'}), mk(200, {status:'SUCCESS', transactions:[{ID:3}]})],
+                c: [mk(429, {status:'ERROR', message:'Too many requests'})], d: [mk(400, {status:'ERROR', message:'bad token'})]};
+  const U = {fetchAll: (reqs) => { calls.push(reqs.length); return reqs.map((r) => plan[r.headers.token].shift()); }};
+  const M = F(U, {sleep: () => {}}, () => ({ok:true, items:[{ID:9}], seq:true}));
+  const o = M([{k:'a', token:'a'}, {k:'b', token:'b'}, {k:'c', token:'c'}, {k:'d', token:'d'}], '2026-12-01', '2026-12-02');
+  check('банк v7.773: паралельне читання виписки', 'усі юрособи одним fetchAll на раунд; друга сторінка — наступний раунд; 5xx — повтор; 429 — по черзі; погана відповідь — помилка цього токена',
+    {a: o.a.items.map((x) => x.ID), b: o.b.items.map((x) => x.ID), c: o.c.seq === true, d: o.d.ok, rounds: calls},
+    {a: [1, 2], b: [3], c: true, d: false, rounds: [4, 2]});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
