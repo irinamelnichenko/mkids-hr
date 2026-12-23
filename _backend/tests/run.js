@@ -4029,6 +4029,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {t: [false, true, false, true], ok: [true, false, false, false, true, false, true], src: true});
 }
 
+// v7.792: примітки 2027 — журнал пояснює клітинку, примітки людини не чіпаємо
+{
+  const N = new Function([varLine('NOTE_TAG'), varLine('NOTE_USER_SEP'), varLine('NOTE_ENTRY_HDR'), fn('_noteRound'), fn('_noteMoney'), fn('_noteCompose'), fn('_noteParts'), fn('_noteBuild'), fn('_noteMerge'), fn('_noteWriteColumn')].join('\n') + '\nreturn {c:_noteCompose, w:_noteWriteColumn};')();
+  const cells = [['Моя примітка CFO'], [''], ['ⓘ стара системна']]; let set = null;
+  const sh = {getRange: () => ({getNotes: () => cells, setNotes: (v) => { set = v; }})};
+  const w = N.w(sh, 6, {1: 'ⓘ A', 2: 'ⓘ B', 3: 'ⓘ C'}, false, true);
+  check('примітки v7.792', 'розірвання в журналі — без «− вручну»; без журналу «вручну» лишається; примітку CFO не змінено; порожню — додано; системну — оновлено',
+    {j: N.c('Х, бюджет навчання, січень', [{text: 'договір: 25 500', amount: 25500}, {text: '• розірвання', tail: true, noSum: true, explains: true}], 0).indexOf('вручну') < 0,
+     m: N.c('Х, бюджет навчання, січень', [{text: 'договір: 25 500', amount: 25500}], 0).indexOf('− вручну 25 500') > 0,
+     w: [w.added, w.keptUser, w.changed], set: set && set.map((x) => x[0])},
+    {j: true, m: true, w: [1, 1, 2], set: ['Моя примітка CFO', 'ⓘ B', 'ⓘ C']});
+}
+
 // v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
 {
   const mk = (code, body) => ({getResponseCode: () => code, getContentText: () => JSON.stringify(body)});
