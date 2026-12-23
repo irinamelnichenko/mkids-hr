@@ -11892,7 +11892,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.778', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.779', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32857,6 +32857,14 @@ function _rcIsTechPayer(payer, rec){
 //   (картка) батьки з CRM (мама/тато/підписант).
 // Один платник може мати кілька дітей (брати-сестри) → значення = СПИСОК (dedup по childName).
 // Повертає {index, diag:{bjColDetected, fromChild, fromBJ, fromCard}}.
+// v7.778: картки для індексу платників — 7 полів, gzip у кеші 10 хв, ключ — версія 'clients' (скидає будь-який запис картки)
+var PAYER_CARD_F = ['Локація', 'Статус', 'Група', 'ПІБ дитини', 'ПІБ мами', 'ПІБ тата', 'Підписант договору'];
+function _payerCardsSlim(cli){ return {ok:!!(cli && cli.ok), data:((cli && cli.data) || []).map(function(o){ var x = {}; PAYER_CARD_F.forEach(function(f){ x[f] = o[f] == null ? '' : o[f]; }); return x; })}; }
+function _payerCards(){
+  var ck = 'paycards_' + _cacheVer('clients'), hit = _cacheGzGetBig(ck); if (hit && hit.ok) return hit;
+  var d = _payerCardsSlim(getClients()); if (d.ok) _cacheGzPutBig(ck, d, 600);
+  return d;
+}
 function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з файлу Payment того року
   var idx = {};   // surnameKey -> [{childName, row(0-based; -1 якщо лише з CRM), group}]
   // v7.253: діагностика показує ПОВНИЙ шлях рядка — скільки прочитано з файлу,
@@ -32864,7 +32872,7 @@ function _buildPayerIndex(loc, year){   // v7.690: + рік — рядки з ф
   // скільки дублів схлопнуто. scanned vs roster = поведінка до і після правила.
   var diag = { bjColDetected:false, fromChild:0, fromBJ:0, fromCard:0,
                scanned:0, droppedBlock:0, droppedNoCard:0, mergedDup:0, cardRule:false, badKeys:[] };
-  var cli = _xm('clients', function(){ return getClients(); });   // v7.697 кеш запуску; v7.595: раніше — для статистики імен (ключі батьків)
+  var cli = _xm('payercards', _payerCards);   // v7.778: лише потрібні поля карток, кеш між запусками (було: повний getClients 2–17 с на кожне прев'ю); v7.697 кеш запуску
   var _st = _rcNameStats(((cli && cli.ok && cli.data) || []).reduce(function(a, o){ a.push(o['ПІБ дитини'], o['ПІБ мами'], o['ПІБ тата']); return a; }, []));
   function addParent(src, child, from){   // v7.595: поле батьків / сторони договору — лише справжнє прізвище
     var pk = _rcParentKey(src, _st);
