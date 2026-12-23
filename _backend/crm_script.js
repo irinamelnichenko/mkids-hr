@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.788
+// m.kids CRM — Google Apps Script v7.789
+// v7.789: issueTestTokens — токени CFO / CEO / директора Позняків для автоперевірки нової системи (лише токен синхронізації).
 // v7.788: syncExport — сирий експорт CRM/CONFIG/HR для синхронізації нової системи (лише CLI_TOKEN, лише читання).
 // v7.787: whoAmI — нова система перевіряє токен старої (паралельний етап переїзду).
 // v7.785: фронт у фірмовому стилі m.kids (brand.css, лише вигляд); бекенд — cfoNotifyPhotos (альбом скрінів особисто CFO).
@@ -11771,11 +11772,30 @@ function syncExport(p){
   }
   return {ok:false, error:'mode: list | hashes | hashesAll | rows'};
 }
+// v7.789: токени для автоматичної перевірки нової системи (parity): CFO (id 1), CEO, директор Позняків.
+// ЛИШЕ з токеном синхронізації; звичайні 7-денні токени тих самих користувачів (_issueToken). Іншим ролям / id — ні.
+function issueTestTokens(p){
+  if (!_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
+  var data = _getUsersSheet().getDataRange().getValues(), cfo = null, ceo = null, dir = null;
+  for (var i = 1; i < data.length; i++){
+    var u = _parseUserRow(data[i]); if (!u.active || _roleRetired(u.role)) continue;
+    var r = _roleKey(u.role);
+    if (!cfo && Number(u.id) === 1 && r === 'cfo') cfo = u;
+    if (!ceo && r === 'ceo') ceo = u;
+    if (!dir && r === 'director' && String(u.loc || '').trim() === 'Позняки') dir = u;
+  }
+  var out = {ok:true}, f = function(u){ return u ? {id:Number(u.id), role:_roleKey(u.role), loc:String(u.loc || ''), token:_issueToken(u)} : null; };
+  out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir);
+  return out;
+}
 function whoAmI(p){
   var pl = _verifyToken(String((p && p.token) || ''));
   if (!pl || !pl.id) return {ok:false, code:'AUTH', error:'Недійсний токен'};
-  var u = null; try { u = _getActor(pl.id); } catch(_e){}
-  return {ok:true, actor:{id:Number(pl.id), role:String((u && u.role) || pl.role || ''), loc:String((u && u.loc) || pl.loc || ''), name:String((u && u.name) || '')}};
+  var u = null;   // справжня роль з аркуша (без підміни CEO/founder → cfo, яку робить _getActor на читанні)
+  try { var d = _getUsersSheet().getDataRange().getValues();
+    for (var i = 1; i < d.length; i++) if (Number(d[i][0]) === Number(pl.id)){ u = _parseUserRow(d[i]); break; } } catch(_e){}
+  if (u && (!u.active || _roleRetired(u.role))) return {ok:false, code:'AUTH', error:'Користувач неактивний'};
+  return {ok:true, actor:{id:Number(pl.id), role:_roleKey((u && u.role) || pl.role || ''), loc:String((u && u.loc) || pl.loc || ''), name:String((u && u.name) || '')}};
 }
 function _founderAsCfo(u){
   if (u && String(u.role || '').toLowerCase().trim() === 'founder'){ u.founder = true; u.role = 'cfo'; }
@@ -12008,8 +12028,9 @@ function doGet(e) {
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
-    else if (action === 'syncExport')         result = syncExport(e.parameter || {});   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.788', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'syncExport')         result = syncExport(e.parameter || {});
+    else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.789', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
