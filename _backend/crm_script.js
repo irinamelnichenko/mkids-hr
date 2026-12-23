@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.797
+// m.kids CRM — Google Apps Script v7.798
+// v7.798: issueUserToken (id, лише токен синхронізації) — вхід старої для людини, що працює через проксі нової: журнали знають автора, директор — лише своя локація; syncExport mode=props + SICK_SPLIT_KEEP, SICK_ONE_ROW і назви локацій із пробілом (BANK_DEBT_HOLD_Школа …).
 // v7.797: перехід на нову систему — перемикач «лише читання» для старого фронту (SYSTEM_READONLY; setSystemReadonly — лише CFO id 1; getSystemMode); записи → MOVED «Система переїхала: …»; тригери, вебхуки, проксі нової (n2.) працюють; для n2. без authStale.
 // v7.796: ГХЗД — немає нормативу року від УО → розрахунок за попереднім роком з позначкою «норматив рррр не підтверджено УО»; Salary — перевірка «виплати в чужому рядку» бачить рядки всіх секцій і власні записи звірки.
 // v7.795: «Банк_Коментарі» — місяць як текст і як дата (20 грудневих коментарів не показувались), новий запис текстом; syncExport mode=props — лише BANK_DEBT_HOLD_*/BANK_ENTRY_ADJ_* (потік 2); відкликання токенів (TOKEN_REVOKED — хеші, TEST_TOKEN_MIN_IAT — тестові t:1); revokeTokens.
@@ -11774,7 +11775,7 @@ var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 // v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
-var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)[^\s]{1,80}|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE)$/;
+var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
 var SYNC_SA_EMAIL = 'mkids-system@mkids-system.iam.gserviceaccount.com';
 var SYNC_PROPS_DENY_RE = /TOKEN|SECRET|KEY|PASS|HASH|PB_/i;
 function syncExport(p){
@@ -11846,6 +11847,22 @@ function issueTestTokens(p){
   var out = {ok:true}, f = function(u){ return u ? {id:Number(u.id), role:_roleKey(u.role), loc:String(u.loc || ''), token:_issueToken(u, true)} : null; };
   out.cfo = f(cfo); out.ceo = f(ceo); out.director = f(dir); out.founder = fnd ? {id:Number(fnd.id), role:'founder', loc:String(fnd.loc || ''), token:_issueToken(fnd, true)} : null;
   return out;
+}
+// v7.798 GET issueUserToken&id=…&token=<синхронізації> — токен старої для активного користувача (той самий _issueToken(u, true), що в issueTestTokens).
+//   Проксі нової міняє на нього власний вхід людини. Роль і локація — лише з «Користувачів»; у відповіді тільки токен.
+function issueUserToken(p){
+  p = p || {};
+  if (!_syncTokenOk(p.token)) return {ok:false, code:'PERM_DENIED', error:'Лише токен синхронізації'};
+  var id = /^[1-9]\d*$/.test(String(p.id == null ? '' : p.id).trim()) ? Number(p.id) : 0;
+  if (!id) return {ok:false, error:'Потрібен id користувача'};
+  var data = _getUsersSheet().getDataRange().getValues();
+  for (var i = 1; i < data.length; i++){
+    if (Number(data[i][0]) !== id) continue;
+    var u = _parseUserRow(data[i]);
+    if (!u.active || _roleRetired(u.role) || !_roleKey(u.role)) return {ok:false, code:'INACTIVE', error:'Користувач неактивний'};
+    return {ok:true, token:_issueToken(u, true)};
+  }
+  return {ok:false, code:'NOT_FOUND', error:'Користувача не знайдено'};
 }
 function whoAmI(p){
   var pl = _verifyToken(String((p && p.token) || ''));
@@ -11946,7 +11963,7 @@ function getLoginUsers(){
 // ═══ v7.797: ПЕРЕХІД НА НОВУ СИСТЕМУ — «ЛИШЕ ЧИТАННЯ» ДЛЯ СТАРОГО ФРОНТУ ═══
 // Один прапорець: властивість SYSTEM_READONLY='1' (немає / інше — вимкнено). Вмикає й вимикає ЛИШЕ CFO (id 1, за токеном).
 // Діє лише на веб-запити старого фронту: записи → code MOVED з адресою нової. НЕ діє на нічні тригери (вони не йдуть через doGet/doPost),
-// вебхуки ботів і форму сайту (маршрути до _authGate), проксі нової системи (токен n2.), її службові токени та термінал.
+// вебхуки ботів і форму сайту (маршрути до _authGate), проксі нової системи (вхід через issueUserToken, t:1), її токен синхронізації та термінал.
 var NEW_SYSTEM_URL = 'https://mkids-system.vercel.app';
 function _isNewSysToken(t){ return /^n2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(String(t || '')); }
 function _sysReadonlyOn(){ try { return PropertiesService.getScriptProperties().getProperty('SYSTEM_READONLY') === '1'; } catch(_e){ return false; } }
@@ -11959,7 +11976,7 @@ function _sysIsWrite(action, method, p){
 }
 function _sysService(token){
   var a = _CURRENT_AUTH;
-  return !!(a && (a.cli || a.t === 1)) || _isNewSysToken(token) || _syncTokenOk(token);   // t:1 — службові входи нової системи (issueTestTokens)
+  return !!(a && (a.cli || a.t === 1)) || _syncTokenOk(token);   // t:1 — входи, видані новій системі (issueUserToken / issueTestTokens); n2. без обміну не приймаємо — підпис перевірити нічим (v7.798)
 }
 function _sysReadonlyGate(action, token, method, p){
   if (!_sysIsWrite(action, method, p) || !_sysReadonlyOn() || _sysService(token)) return null;
@@ -12125,8 +12142,9 @@ function doGet(e) {
     }
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
+    else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.797', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.798', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв

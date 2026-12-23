@@ -4264,9 +4264,9 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      off: [off.gate('saveClient', '', 'POST', {}), off.gate('syncPayments', '', 'GET', {})], msg: on.gate('save', '', 'POST', {}).error, mode: [on.mode(), off.mode()]},
     {w: ['MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED'], r: [null, null, null, null, null], off: [null, null], msg: 'Система переїхала: https://mkids-system.vercel.app',
      mode: [{ok: true, readOnly: true, url: 'https://mkids-system.vercel.app'}, {ok: true, readOnly: false, url: ''}]});
-  check('Перехід v7.797: нова система й термінал', 'токен n2., токен синхронізації, службовий t:1 і термінал — пишуть далі; «n2» без підпису — ні',
-    [on.gate('saveClient', 'n2.abc.def', 'POST', {}), on.gate('saveClient', 'SYNC', 'POST', {}), mk(true, {id: 1, role: 'cfo', t: 1}).gate('patchClientCell', 'a.b', 'POST', {}), mk(true, {id: 1, role: 'cfo', cli: true}).gate('saveClient', 'x', 'POST', {}), code(on.gate('saveClient', 'n2.abc', 'POST', {}))],
-    [null, null, null, null, 'MOVED']);
+  check('Перехід v7.797: нова система й термінал', 'токен синхронізації, видані новій t:1 і термінал — пишуть далі; n2. без обміну — ні',
+    [code(on.gate('saveClient', 'n2.abc.def', 'POST', {})), on.gate('saveClient', 'SYNC', 'POST', {}), mk(true, {id: 1, role: 'cfo', t: 1}).gate('patchClientCell', 'a.b', 'POST', {}), mk(true, {id: 1, role: 'cfo', cli: true}).gate('saveClient', 'x', 'POST', {}), mk(true, {id: 10, role: 'director', t: 1}).gate('saveClient', 'a.b', 'POST', {})],
+    ['MOVED', null, null, null, null]);
   const cfo = mk(false, {id: 1, role: 'cfo'}), s1 = cfo.set({on: true}), k1 = cfo.st.SYSTEM_READONLY, s2 = cfo.set({on: false});
   check('Перехід v7.797: перемикає лише CFO', 'CFO (id 1) за токеном — так; без токена (навіть з actorId 1), засновник, CEO, директор, службовий t:1 — ні; on — лише true/false',
     {on: [s1.readOnly, k1], off: [s2.readOnly, 'SYSTEM_READONLY' in cfo.st], no: [null, {id: 69, role: 'cfo', owner: true}, {id: 2, role: 'cfo', ceo: true}, {id: 10, role: 'director'}, {id: 1, role: 'cfo', t: 1}].map((a) => { const x = mk(true, a); return [x.set({on: false, actorId: 1}).code, x.st.SYSTEM_READONLY]; }), bad: cfo.set({on: 'true'}).ok},
@@ -4277,6 +4277,20 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      get: dg.indexOf('_authGate(') < dg.indexOf('_sysReadonlyGate') && dg.indexOf('_sysReadonlyGate') < dg.indexOf('_cacheBump'), uses: (src.match(/_sysReadonlyOn\(\)/g) || []).length, gate: (src.match(/_sysReadonlyGate\(/g) || []).length,
      stale: ag.indexOf('_isNewSysToken(token)) return null') > 0 && ag.indexOf('_isNewSysToken(token)') < ag.indexOf('_AUTH_STALE = why')},
     {post: true, get: true, uses: 4, gate: 3, stale: true});
+}
+
+// v7.798: issueUserToken і налаштування лікарняних у дзеркалі
+{
+  const rows = [['id'], [1, 'А', 'a', 'pw1', 'CFO', '', '', true], [10, 'Б', 'b', 'pw2', 'director', 'Позняки', '', true], [11, 'В', 'c', 'pw3', 'director', 'Осокорки', '', false], [12, 'Г', 'd', 'pw4', 'coo', '', '', true]];
+  const I = new Function('_syncTokenOk', '_getUsersSheet', '_issueToken', '_roleRetired', [fn('_roleKey'), fn('_parseUserRow'), fn('issueUserToken'), 'return issueUserToken;'].join('\n'))((t) => t === 'SYNC', () => ({getDataRange: () => ({getValues: () => rows})}), (u, t) => 'T' + u.id + '|' + u.role + '|' + u.loc + '|' + t, (r) => r === 'coo');
+  const c = (r) => r.token || r.code || r.error;
+  check('Перехід v7.798: issueUserToken', 'лише токен синхронізації; активний — токен з роллю й локацією з «Користувачів», без пароля; неактивний, скасована роль, чужий id, порожній id — відмова',
+    {ok: [I({token: 'SYNC', id: '10'}), I({token: 'SYNC', id: 1})], no: [c(I({token: 'x', id: 10})), c(I({id: 10})), c(I({token: 'SYNC', id: 11})), c(I({token: 'SYNC', id: 12})), c(I({token: 'SYNC', id: 99})), c(I({token: 'SYNC', id: ''})), c(I({token: 'SYNC', id: '10 OR 1'})), c(I({token: 'SYNC', id: 0}))],
+     route: /action === 'issueUserToken'\)\s+result = issueUserToken\(e\.parameter/.test(fn('doGet')), post: /issueUserToken/.test(fn('doPost'))},
+    {ok: [{ok: true, token: 'T10|director|Позняки|true'}, {ok: true, token: 'T1|CFO||true'}], no: ['PERM_DENIED', 'PERM_DENIED', 'INACTIVE', 'INACTIVE', 'NOT_FOUND', 'Потрібен id користувача', 'Потрібен id користувача', 'Потрібен id користувача'], route: true, post: false});
+  const X = new Function([varLine('SYNC_PROPS_RE'), varLine('SYNC_PROPS_DENY_RE'), 'return function(k){ return SYNC_PROPS_RE.test(k) && !SYNC_PROPS_DENY_RE.test(k); };'].join('\n'))();
+  check('Дзеркало v7.798: налаштування лікарняних', 'SICK_SPLIT_KEEP, SICK_ONE_ROW і локації з пробілом віддаються; секрети й схожі назви — ні',
+    ['BANK_DEBT_HOLD_Школа 228', 'BANK_ENTRY_ADJ_Школа Осокорки', 'BANK_DEBT_HOLD_Пуща', 'BANK_DEBT_HOLD_', 'BANK_DEBT_HOLD_ ', 'BANK_DEBT_HOLD_А\nCLI_TOKEN', 'SICK_SPLIT_KEEP', 'SICK_ONE_ROW', 'RC_AUTO_APPLY', 'SICK_ONE_ROW_X', 'XSICK_ONE_ROW', 'CLI_TOKEN', 'AUTH_SECRET', 'SYSTEM_READONLY_LAST'].map(X), [true, true, true, false, false, false, true, true, true, false, false, false, false, false]);
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
