@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.790
+// m.kids CRM — Google Apps Script v7.791
+// v7.791: допи грудня → січень _27 після межі CFO 17.12 (ручна частина CFO зберігається, решта «захищено» як було); примітки січня бачать відмітки грудня попереднього року.
 // v7.790: засновник (founder) = CFO повністю (бачить і редагує все, вкл. залишки банку; журнал «… (FOUNDER)»); syncExport ніколи не віддає «Користувачі» і «Лист1».
 // v7.789: issueTestTokens — токени CFO / CEO / директора Позняків для автоперевірки нової системи (лише токен синхронізації).
 // v7.788: syncExport — сирий експорт CRM/CONFIG/HR для синхронізації нової системи (лише CLI_TOKEN, лише читання).
@@ -12037,7 +12038,7 @@ function doGet(e) {
     if      (action === 'whoAmI')             result = whoAmI(e.parameter || {});
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.790', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.791', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -32312,6 +32313,24 @@ function _dopExpLocked(params, core){
   try { var r = core(params); try { SpreadsheetApp.flush(); } catch(_f){} return r; }
   finally { _DOP_EXP_LOCKED = false; _dopMutexRelease(); }
 }
+// v7.791 (рішення CFO 23.12): усе, що CFO звела до 17.12.2026 включно, — не перераховуємо. Грудневі відмітки, додані/змінені ПІСЛЯ
+// межі, дописуються в січень файлу _27 автоматично: клітинка = ручна частина CFO (поточне − записане експортом) + сума відміток.
+// Пише лише коли: ціль — січень наступного року від грудневих відміток; у дитини є відмітка з часом > межі; клітинка — число або
+// формула без посилань (=1560+750); ручна частина не від'ємна. Інакше — як раніше «захищено» (у список CFO, без запису).
+var DOP_CFO_CUTOFF_MS = Date.UTC(2026, 11, 17, 22, 0, 0);   // 17.12.2026 23:59:59 за Києвом (UTC+2)
+function _dopMarkedMs(v){
+  if (v instanceof Date) return v.getTime();
+  var t = String(v || '').trim(), m = /^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(t);
+  if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1], (+m[4] || 0) - 2, +m[5] || 0, +m[6] || 0);   // київський час (зима UTC+2)
+  var d = Date.parse(t); return isNaN(d) ? 0 : d;
+}
+function _dopAfterCutoffOk(cur, last, formula, hasNewMarks, newSum){
+  if (!hasNewMarks) return false;
+  if (formula && _fxParseArith(formula) === 'ref') return false;   // посилання (IMPORTRANGE, інші клітинки) — не чіпаємо
+  // запобіжник: у формулі вже є доданок, рівний сумі відміток (клітинку звели вручну разом із відмітками) — не додаємо вдруге
+  if (formula && Number(newSum) && String(formula).replace(/\s/g, '').split(/[=+\-*\/()]/).some(function(t){ return t !== '' && Number(t.replace(',', '.')) === Number(newSum); })) return false;
+  return (Number(cur) || 0) - (Number(last) || 0) >= 0;
+}
 // v7.639: відмітки грудня → «доп бюджет» січня у файлі НАСТУПНОГО року (як знижки у v7.610). Той самий замок, свій журнал (рік файлу).
 function _exportAttendanceToPaymentsWithNext(p){
   var a = _exportAttendanceToPaymentsCore(p);
@@ -32364,6 +32383,7 @@ function _exportAttendanceToPaymentsCore(params){
     var attSh = _getAttendanceSheet(false);
     var attData = attSh.getDataRange().getValues();
     var buckets = {};          // { childName: { targetM(1..12): sum } } — лише target у межах `year`
+    var lateMarks = {};        // v7.791: нормІм'я → є грудневі відмітки, поставлені після межі CFO (для січня наступного року)
     var monthsTouched = {};
     var srcMonthsSeen = {};
     for (var i = 1; i < attData.length; i++){
@@ -32378,6 +32398,7 @@ function _exportAttendanceToPaymentsCore(params){
       srcMonthsSeen[srcY + '-' + srcM] = true;
       buckets[rec.child] = buckets[rec.child] || {};
       buckets[rec.child][t.month] = (buckets[rec.child][t.month] || 0) + (rec.price || 0);
+      if (srcM === 12 && t.month === 1 && _dopMarkedMs(attData[i][9]) > DOP_CFO_CUTOFF_MS) lateMarks[_nameFoldTight(rec.child)] = true;
       monthsTouched[t.month] = true;
     }
 
@@ -32470,7 +32491,9 @@ function _exportAttendanceToPaymentsCore(params){
         // але тільки там, де відмітки є.
         var newValue     = (force && newSum !== 0) ? newSum : (baseValue + newSum);
         // v7.745: файл 2027+ — клітинку з числом/формулою CFO (не від експорту) не перезаписуємо, лише попередження
-        if (_xProtOn(year) && newValue !== currentValue && _xProtForeign(currentValue, lastWritten, wasFormula)){
+        var _late = (m === 1 && srcYear === year - 1) && _dopAfterCutoffOk(currentValue, lastWritten, wasFormula ? formulas[rowIdx0][col0] : '',
+          !!(lateMarks[nk] || (st && Object.keys(st.names).some(function(x){ return lateMarks[_nameFoldTight(x)]; }))), newSum);   // v7.791
+        if (_xProtOn(year) && newValue !== currentValue && !_late && _xProtForeign(currentValue, lastWritten, wasFormula)){
           var _pc = _colLetter(budgetDopCol1 - 1) + (rowIdx0 + 1);
           protectedCells.push({cell:_pc, name:paymentName, month:m, was:(wasFormula ? formulas[rowIdx0][col0] + ' (' + currentValue + ')' : currentValue), would:newValue, sum:newSum, lastWritten:lastWritten});
           details.push({child: paymentName, month: m, sum: newSum, currentBefore: currentValue, lastWritten: lastWritten, baseValue: baseValue,
@@ -32486,8 +32509,9 @@ function _exportAttendanceToPaymentsCore(params){
         }
         if (newSum !== 0 || lastWritten !== 0){
           details.push({child: paymentName, month: m, sum: newSum, currentBefore: currentValue,
-            lastWritten: lastWritten, baseValue: baseValue, newCell: newValue, row: rowIdx0 + 1,
-            status: (force && newSum !== 0 && newValue !== currentValue) ? 'forced'
+            lastWritten: lastWritten, baseValue: baseValue, newCell: newValue, row: rowIdx0 + 1, cell:_colLetter(budgetDopCol1 - 1) + (rowIdx0 + 1),
+            cfoPart: (_late && newValue !== currentValue) ? baseValue : undefined,   // v7.791: ручна частина CFO, збережена
+            status: (_late && newValue !== currentValue) ? 'after-cutoff' : (force && newSum !== 0 && newValue !== currentValue) ? 'forced'
                     : (newSum !== 0 ? 'updated' : 'cleared')});
           if (newSum !== 0){ mUpd++; mSum += newSum; }
         }
@@ -55063,8 +55087,11 @@ function _notesPayment(loc, year, months, dryRun, opt){
   var att = _getAttendanceSheet(false).getDataRange().getValues();
   for (var i = 1; i < att.length; i++){
     var a = _parseAttendanceRow(att[i]); if (!locs[a.loc]) continue;
-    var mm = /^(\d{4})-(\d{2})/.exec(String(a.date || '')); if (!mm || Number(mm[1]) !== year) continue;
-    var k2 = _nameFoldTight(a.child) + '|' + Number(mm[2]);
+    var mm = /^(\d{4})-(\d{2})/.exec(String(a.date || '')); if (!mm) continue;
+    var _mY = Number(mm[1]), _mM = Number(mm[2]);
+    if (_mY === year - 1 && _mM === 12) _mM = 0;          // v7.791: грудень попереднього року → січень цього файлу (ключ m−1 = 0)
+    else if (_mY !== year) continue;
+    var k2 = _nameFoldTight(a.child) + '|' + _mM;
     (marks[k2] = marks[k2] || []).push({activityName:a.activityName, price:a.price, date:a.date});
   }
   // договір з картки

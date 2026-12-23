@@ -2156,6 +2156,8 @@ if (src.indexOf('\nfunction _exportAttendanceToPaymentsWithNext(') >= 0){
       _payPickRow: (rows) => rows[0], _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, budDop: 4} : {cpm: 5, budDop: 3}),
       _colLetter: (i) => 'C' + (i + 1), _xProtNotify: () => null,   // v7.745
     };
+    Object.assign(env, new Function(varLine('DOP_CFO_CUTOFF_MS') + '\n' + fn('_dopMarkedMs') + '\n' + fn('_dopAfterCutoffOk') + '\nreturn {DOP_CFO_CUTOFF_MS, _dopMarkedMs, _dopAfterCutoffOk};')());   // v7.791
+    env._fxParseArith = (f) => /[A-Za-z]/.test(String(f).slice(1)) ? 'ref' : [{}];
     new Function('env', 'PAY_BASE_YEAR', ['_xProtOn', '_xProtForeign'].map(fn).join('\n') + '\nenv._xProtOn = _xProtOn; env._xProtForeign = _xProtForeign;')(env, 2026);
     if (opts.cfo) pay[4][4] = 777;   // v7.745: у Марти в «доп бюджет» січня вже є число CFO
     const R = new Function(...Object.keys(env), ['_exportAttendanceToPaymentsCore', '_exportAttendanceToPaymentsWithNext'].map(fn).join('\n') +
@@ -4014,6 +4016,17 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      src: /getSheets\(\)\.filter\(function\(sh\)\{ return !SYNC_DENY_RE\.test/.test(src) && /SYNC_SKIP_RE\.test\(name\) \|\| SYNC_DENY_RE\.test\(name\)/.test(src) && /if \(SYNC_DENY_RE\.test\(String\(p\.sheet/.test(src),
      author: /u\.owner \? ' \(FOUNDER\)'/.test(src)},
     {u: ['cfo', false, true], c: ['cfo', false], deny: [true, true, true, false, false], src: true, author: true});
+}
+
+// v7.791: допи грудня після межі CFO 17.12
+{
+  const _fxParseArith = (f) => /[A-Za-z]/.test(String(f).slice(1)) ? 'ref' : [{}];
+  const M = new Function('_fxParseArith', varLine('DOP_CFO_CUTOFF_MS') + '\n' + fn('_dopMarkedMs') + '\n' + fn('_dopAfterCutoffOk') + '\nreturn {ms:_dopMarkedMs, ok:_dopAfterCutoffOk, cut:DOP_CFO_CUTOFF_MS};')(_fxParseArith);
+  check('допи v7.791: межа CFO 17.12', 'відмітка 17.12 23:59 — до межі, 18.12 00:00 — після; формула без посилань і ручна частина ≥0 — пишемо; IMPORTRANGE, від\'ємна частина, без нових відміток — ні',
+    {t: ['17.12.2026 23:59:00', '18.12.2026 00:00:01', '08.12.2026 12:24:14', '20.12.2026 23:03:27'].map((x) => M.ms(x) > M.cut),
+     ok: [M.ok(2310, 1560, '=1560+750', true), M.ok(0, 0, '=IMPORTRANGE("x";"B1")', true), M.ok(1000, 1560, '', true), M.ok(2310, 1560, '=1560+750', false), M.ok(1560, 1560, '', true), M.ok(7980, 1560, '=1560+750+5670', true, 5670), M.ok(6420, 5670, '=750+5670', true, 6060)],
+     src: /\(m === 1 && srcYear === year - 1\) && _dopAfterCutoffOk/.test(src) && /_mY === year - 1 && _mM === 12\) _mM = 0/.test(src)},
+    {t: [false, true, false, true], ok: [true, false, false, false, true, false, true], src: true});
 }
 
 // v7.773: банк — усі токени паралельно, сторінки раундами, повтор разової помилки, частота → по черзі
