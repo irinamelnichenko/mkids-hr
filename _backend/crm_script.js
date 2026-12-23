@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.783
+// m.kids CRM — Google Apps Script v7.784
+// v7.784: одноразовий звіт фактичної квоти тригерів за день CFO (quotaReportSchedule → _quotaOncePiggy на invoiceQueueTick).
 // v7.783: повернуто безпечне з відкоченої серії v7.758–v7.780: квота тригерів (нічні гарантії й звірка експортів — лише змінені локації,
 //   повний прогін у неділю; примітки раз на 8 год; «Залишилось рознести» — кілька рахунків за тік з кешем запуску, стеля 5 хв/добу),
 //   журнал JS-помилок браузерів (logClientError → аркуш CRM «Помилки»), звіт здоров'я CFO пн–пт з 09:05 на invoiceQueueTick з клітинками
@@ -11919,7 +11920,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.783', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.784', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12320,7 +12321,8 @@ function doPost(e) {
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
     else if (body.action === 'ownerReportDraft')          result = ownerReportDraft(body);   // v7.623 чернетка тижневого звіту особисто (CFO)
     else if (body.action === 'leadMerge')                 result = leadMerge(body);   // v7.622 злиття дубль-ліда (CFO, dryRun за замовч.)
-    else if (body.action === 'cfoNotify')                 result = cfoNotify(body);   // v7.782 службове «готово: …» в особистий чат CFO (бот рахунків)
+    else if (body.action === 'cfoNotify')                 result = cfoNotify(body);
+    else if (body.action === 'quotaReportSchedule')       result = quotaReportSchedule(body);   // v7.784 одноразовий звіт квоти CFO   // v7.782 службове «готово: …» в особистий чат CFO (бот рахунків)
     else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
     else if (body.action === 'auditExportsSetup')         result = auditExportsSetup(body);     // v7.610 тригери 05:00 / 09:00 (CFO)
@@ -17563,6 +17565,35 @@ function _trigCount(name){
     var x = o[name] || (o[name] = {n:0, ms:0}); x.n++; P.setProperty(k, JSON.stringify(o)); } catch(_e){}
 }
 function _quotaTotalMin(o){ var tot = 0; Object.keys(o || {}).forEach(function(k){ if (k.charAt(0) !== '·') tot += Number(o[k].ms) || 0; }); return tot / 60000; }
+// v7.784: одноразовий звіт квоти за день (CFO): POST quotaReportSchedule {actorId, at:'рррр-мм-ддTгг:хх' (Київ), day:'рррр-мм-дд'};
+//   надсилає _quotaOncePiggy на invoiceQueueTick першим тіком після at — топ-10 тригерів і порівняння з попереднім днем; потім ключ видаляється.
+function quotaReportSchedule(body){
+  body = body || {};
+  var a = null; try { a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId); } catch(_a){}
+  if (!(a && _roleKey(a.role) === 'cfo' && !a.founder && !a.ceo)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var at = String(body.at || ''), day = String(body.day || '');
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return {ok:false, error:'at: рррр-мм-ддTгг:хх, day: рррр-мм-дд'};
+  PropertiesService.getScriptProperties().setProperty('QUOTA_REPORT_ONCE', JSON.stringify({at:at, day:day}));
+  return {ok:true, at:at, day:day};
+}
+function _quotaOnceText(o, day, prev, prevDay){
+  var rows = Object.keys(o || {}).filter(function(k){ return k.charAt(0) !== '·'; }).map(function(k){ return [k, (Number(o[k].ms) || 0) / 60000, Number(o[k].n) || 0]; })
+    .sort(function(a, b){ return b[1] - a[1]; }).slice(0, 10);
+  var t = Math.round(_quotaTotalMin(o) * 10) / 10, pt = prev ? Math.round(_quotaTotalMin(prev) * 10) / 10 : null;
+  return '⏱ <b>Фактична квота тригерів за ' + day.split('-').reverse().join('.') + '</b>: ' + t + ' хв з 90' +
+    (pt != null ? ' (' + prevDay.split('-').reverse().join('.') + ' — ' + pt + ' хв)' : '') + '\n' +
+    rows.map(function(r){ return '• ' + _htmlEsc(r[0]) + ' — ' + (Math.round(r[1] * 10) / 10) + ' хв, запусків ' + r[2]; }).join('\n');
+}
+function _quotaOncePiggy(){
+  var P = PropertiesService.getScriptProperties(), raw = P.getProperty('QUOTA_REPORT_ONCE'); if (!raw) return;
+  var q = null; try { q = JSON.parse(raw); } catch(_j){ P.deleteProperty('QUOTA_REPORT_ONCE'); return; }
+  if (Utilities.formatDate(new Date(), 'Europe/Kiev', "yyyy-MM-dd'T'HH:mm") < q.at) return;
+  P.deleteProperty('QUOTA_REPORT_ONCE');
+  var o = {}, pd = Utilities.formatDate(new Date(new Date(q.day + 'T12:00:00Z').getTime() - 86400000), 'UTC', 'yyyy-MM-dd'), pr = null;
+  try { o = JSON.parse(P.getProperty('trigstat_' + q.day) || '{}') || {}; } catch(_o){}
+  try { pr = JSON.parse(P.getProperty('trigstat_' + pd) || 'null'); } catch(_p){}
+  var chat = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (chat) _invSend(chat, _quotaOnceText(o, q.day, pr, pd));
+}
 function _quotaWarnText(o, day){
   var rows = Object.keys(o || {}).filter(function(k){ return k.charAt(0) !== '·'; }).map(function(k){ return [k, (Number(o[k].ms) || 0) / 60000]; })
     .sort(function(a, b){ return b[1] - a[1]; }).slice(0, 6);
@@ -17624,6 +17655,7 @@ function invoiceQueueTick(e){ _trigBatch(); var _t = Date.now(); try { return _i
   var _t9 = Date.now(); try { _guardPiggy(); } catch(_gp){ try { _tgErr('guard:piggy', _gp); } catch(_x){} } _trigAcc('нічні гарантії — пачки (на invoiceQueueTick)', _t9);   // v7.724
   var _t10 = Date.now(); try { _payYrFlush(2); } catch(_yf){} _trigAcc('Оплати-Рік після внесень (на invoiceQueueTick)', _t10);   // v7.726
   var _t11 = Date.now(); try { _xProtPiggy(); } catch(_xp){ try { _tgErr('xprot:piggy', _xp); } catch(_x){} } _trigAcc('захист CFO — звіт 09:00 (на invoiceQueueTick)', _t11);   // v7.755
+  try { _quotaOncePiggy(); } catch(_qo){ try { _tgErr('quota:once', _qo); } catch(_x){} }   // v7.784
   var _t12 = Date.now(); try { _healthPiggy(_t); } catch(_hp){ try { _tgErr('health:piggy', _hp); } catch(_x){} } _trigAcc('звіт здоров\'я 09:05 (на invoiceQueueTick)', _t12);   // v7.759
   var _t13 = Date.now(); try { _ghzdDaily(); } catch(_gz){ try { _tgErr('ghzd:daily', _gz); } catch(_x){} } _trigAcc('ГХЗД — нагадування юристу (на invoiceQueueTick)', _t13);   // v7.764: без chat_id — нічого
   var _t8 = Date.now(); try { _opxAutoPiggy(); } catch(_ox){ try { _tgErr('opx:auto', _ox); } catch(_x){} } _trigAcc('автовнесення витрат (на invoiceQueueTick)', _t8);   // v7.671
