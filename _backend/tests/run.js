@@ -2664,12 +2664,12 @@ if (src.indexOf('\nfunction _dsAccess(') >= 0){
     [['Перша Ая', 'Друга Бая'], ['Четверта Гая']]);
   const A = (role, loc, extra) => Object.assign({id:9, role:role, loc:loc, name:'X'}, extra || {});
   const f = (a, l, g, own) => { const r = D._dsAccess(a, l, g, own); return (r.read ? 'R' : '-') + (r.edit ? 'E' : '-'); };
-  check('Розклад дня v7.693: права на сервері', 'CFO усе (власник — лише перегляд); директор — свої локації; вихователь — лише своя група своєї локації; медсестра — перегляд своєї; CEO — перегляд; інші — ні',
+  check('Розклад дня v7.693: права на сервері', 'CFO усе (власник — лише перегляд); директор — свої локації; вихователь — будь-яка група своєї локації (v7.782: без кодів); медсестра — перегляд своєї; CEO — перегляд; інші — ні',
     [f(A('CFO', ''), 'Тест', 'G1'), f(A('cfo', '', {founder:true}), 'Тест', 'G1'),
      f(A('director', 'Тест, Школа Тест'), 'Школа Тест', 'G1'), f(A('director', 'Тест'), 'Інша', 'G1'),
      f(A('vyhovatel', 'Тест'), 'Тест', 'G1', ['G1']), f(A('vyhovatel', 'Тест'), 'Тест', 'G2', ['G1']), f(A('vyhovatel', 'Тест'), 'Інша', 'G1', ['G1']),
      f(A('nurse', 'Тест'), 'Тест', 'G1'), f(A('CEO', ''), 'Тест', 'G1'), f(A('accountant', ''), 'Тест', 'G1'), f(null, 'Тест', 'G1')],
-    ['RE', 'R-', 'RE', '--', 'RE', '--', '--', 'R-', 'R-', '--', '--']);
+    ['RE', 'R-', 'RE', '--', 'RE', 'RE', '--', 'R-', 'R-', '--', '--']);
 }
 
 // ── v7.691: платіж січня «за грудень» → Payment 2026 (сухий прогін) ──
@@ -3470,7 +3470,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {total:1200.5, errors:2, at:'11.12.2026 10:00', E:{'ТОВ «Мандаринка»':{total:1200.5, err:1, locs:['Голосієво:1000.5', 'Позняки:200', '🏢 Без локації (офіс / службовий):0⚠️']},
       'ФОП Корнієнко':{total:0, err:1, locs:['Пуща:0⚠️']}}});
   check('Залишки v7.712: доступ і маршрути', 'лише CFO (засновнику — ні); GET getBankBalances, POST bankBalancesRefresh; нічне оновлення в bankNightly',
-    {cfo:/!a\.founder && _bankCfo\(a\.id\)/.test(fn('_bankBalOk')), get:/action === 'getBankBalances'/.test(src), post:/body\.action === 'bankBalancesRefresh'/.test(src), night:/_bankBalRefresh\(\)/.test(fn('_bankNightly__impl'))},
+    {cfo:/!a\.founder && !a\.ceo && _roleKey\(a\.role\) !== 'ceo' && _bankCfo\(a\.id\)/.test(fn('_bankBalOk')), get:/action === 'getBankBalances'/.test(src), post:/body\.action === 'bankBalancesRefresh'/.test(src), night:/_bankBalRefresh\(\)/.test(fn('_bankNightly__impl'))},
     {cfo:true, get:true, post:true, night:true});
   const cr = B._bankBalTree([['UA723052990000026000046205925', '', 34000, 'UAH', '', 'a', 'T', ''], ['UA163052990000020634016232077', '', -3590000, 'UAH', '', 'a', 'T', ''],
     ['UA603052990000020689030134753', '', -7267.96, 'UAH', '', 'a', 'T', ''], ['UA553052990000026077000146655', '', -2927.58, 'UAH', '', 'a', 'T', ''], ['UA093052990000026009020150031', '', -543571.47, 'UAH', '', 'a', 'T', '']], {});
@@ -3501,7 +3501,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
   check('Кредити v7.753: віддає getBankBalances, рендер у «💰 Фінанси»', 'credits у відповіді (перегляд — CFO і засновник); фронт: кредити, овердрафти, по юрособах, «—» для відсутнього; новий кеш-ключ',
     {api:/t\.credits = _bankCreditView\(t\)/.test(fn('getBankBalances')), view:/_bankBalView\(p\)/.test(fn('getBankBalances')), hdr:/'Поля банку'/.test(src),
      ui:['Кредити', 'Овердрафти', 'Юрособи', 'Локації', 'Дата погашення', 'Доступно', 'Ліміт'].every((x) => fd.indexOf(x) >= 0),
-     ver:/fin_dash\.js\?v=7\.75[4-9]/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8')), d1900:/Number\(m\[1\]\) > 1900/.test(fd) && /realDate\(a\.close\)/.test(fd)},
+     ver:/fin_dash\.js\?v=7\.(75[4-9]|7[6-9]\d)/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8')), d1900:/Number\(m\[1\]\) > 1900/.test(fd) && /realDate\(a\.close\)/.test(fd)},
     {api:true, view:true, hdr:true, ui:true, ver:true, d1900:true});
 }
 
@@ -3535,7 +3535,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {tiles:true, od:[true, true, true, true, true], cred:[true, true, true, true, true, true], toggle:true, loc:[true, true, true], bt:'loc'});
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
   check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
-    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.75[4-9]/.test(sw)}, {click:true, key:true, cache:true});
+    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.(75[4-9]|7[6-9]\d)/.test(sw)}, {click:true, key:true, cache:true});
 }
 
 // ── v7.755: «🔴 Боржники» — ПІБ до 18 символів; «🛡 Захист CFO» — черга, звіт 09:00 особисто CFO, кнопка «Записати суму експорту» ──
@@ -3881,7 +3881,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 // v7.752: засновник — перегляд усього (залишки банку, стан автовнесень, прев'ю звірок); запис — ні
 {
   const mk = (auth, actors) => new Function('_CURRENT_AUTH', '_getActor', '_roleKey', [varLine('FOUNDER_POST_READ'), varLine('FOUNDER_READONLY'),
-    fn('_founderPostAllowed'), fn('_isFounderReq'), fn('_founderView'), fn('_bankCfo'), fn('_bankBalOk'), fn('_bankBalView'), fn('_rcAutoAdmin'),
+    fn('_founderPostAllowed'), fn('_isFounderReq'), fn('_isCeoReq'), fn('_founderView'), fn('_bankCfo'), fn('_bankBalOk'), fn('_bankBalView'), fn('_rcAutoAdmin'),
     'return {post:_founderPostAllowed, view:_bankBalView, ok:_bankBalOk, auto:function(p){ return _rcAutoAdmin(p.actorId) || _founderView(p); }};'].join('\n'))(
     auth, (id) => { const a = actors[String(id)]; if (!a) throw new Error('no'); return Object.assign({}, a); }, (r) => String(r || '').toLowerCase());
   const A = {'1': {id: 1, role: 'cfo'}, '69': {id: 69, role: 'cfo', founder: true}, '7': {id: 7, role: 'director'}};
@@ -3891,7 +3891,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('засновник v7.752: перегляд', 'залишки банку й стан автовнесень — CFO і засновник (директор — ні); запит до банку — лише CFO; прев\'ю звірок дозволені, запис — ні; у фронті кнопки сховані',
     {bal: [F.view({}), C.view({}), D.view({}), N.view({actorId: 69}), N.view({actorId: 7})], refresh: [F.ok({}), C.ok({})], auto: [F.auto({}), C.auto({actorId: 1}), D.auto({actorId: 7})],
      post: ['reconcilePreview', 'salaryReconcilePreview', 'getX', 'reconcileApply', 'salaryReconcileApply', 'bankBalancesRefresh', 'opexAutoSet'].map((a) => F.post({action: a})),
-     gate: /function getBankBalances\(p\)\{\s*if \(!_bankBalView\(p\)\)/.test(src) && /function bankBalancesRefresh\(body\)\{\s*if \(!_bankBalOk\(body\)\)/.test(src) && /function getOpexAutoStatus\(p\)\{\s*if \(!_rcAutoAdmin\(\(p \|\| \{\}\)\.actorId\) && !_founderView\(p\)\)/.test(src) && /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin\(body\.actorId\)\)/.test(src),
+     gate: /function getBankBalances\(p\)\{\s*if \(_isCeoReq\(p\)\) return CEO_BAL_DENY;[^\n]*\n\s*if \(!_bankBalView\(p\)\)/.test(src) && /function bankBalancesRefresh\(body\)\{\s*if \(_isCeoReq\(body\)\) return CEO_BAL_DENY;[^\n]*\n\s*if \(!_bankBalOk\(body\)\)/.test(src) && /function getOpexAutoStatus\(p\)\{\s*if \(!_rcAutoAdmin\(\(p \|\| \{\}\)\.actorId\) && !_founderView\(p\)\)/.test(src) && /function opexAutoSet\(body\)\{\s*body = body \|\| \{\};\s*if \(!_rcAutoAdmin\(body\.actorId\)\)/.test(src),
      fd: /j\.who === 'cfo' \|\| j\.who === 'founder'/.test(fd) && /j\.who !== 'cfo'\)\{ \['reb', 'balRef'\]/.test(fd),
      rc: /\(RCS\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /s\.on == null \|\| !_rcAutoSwitchEdit\(\)/.test(rc) && /function _rcAutoSwitchEdit\(\)\{[^\n]*!\(S\.user && S\.user\.founder\)/.test(rc),
      pages: pages.length >= 21 && pages.every((h) => h.indexOf("(!_roLegal() && (_ra === 'reconcilePreview' || _ra === 'salaryReconcilePreview'))") >= 0)},
@@ -4035,6 +4035,18 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('ГХЗД v7.772: завантаження на Диск', 'лише CFO, лише всередині папки ГХЗД, файл з такою назвою не перезаписується; дія в білому списку POST',
     {cfo: /au\.role !== 'cfo'/.test(up), root: /_ghzdUnderRoot\(fo\)/.test(up), noOverwrite: /getFilesByName\(name\)[\s\S]*skipped:true/.test(up), noTrash: !/setTrashed|removeFile|setContent/.test(up), route: /TestCleanup\|DriveUpload\)\$/.test(src)},
     {cfo: true, root: true, noOverwrite: true, noTrash: true, route: true});
+}
+
+// v7.782: CEO читає як CFO, крім залишків; записи — справжня роль
+{
+  const C = new Function([varLine('FOUNDER_POST_READ'), varLine('CEO_GET_WRITE_RE'), varLine('CEO_WRITE_DENY_RE'), 'var _CEO_READ = false;', fn('_ceoReadAction'), fn('_ceoAsCfo'),
+    'return {rd:_ceoReadAction, as:function(u, r){ _CEO_READ = r; return _ceoAsCfo(u); }, deny:CEO_WRITE_DENY_RE};'].join('\n'))();
+  check('CEO v7.782: читання як CFO', 'GET читання і POST get*/прев\'ю → CFO з ознакою ceo; записи (GET bankFetch/sync, POST save*) — роль CEO; CFO-дії заборонені; звичайні записи — ні',
+    {r: [C.rd('getClients', 'GET'), C.rd('bankStatus', 'GET'), C.rd('bankFetch', 'GET'), C.rd('syncX', 'GET'), C.rd('getX', 'POST'), C.rd('reconcilePreview', 'POST'), C.rd('saveClient', 'POST')],
+     m: [C.as({role:'CEO'}, true).role, !!C.as({role:'CEO'}, true).ceo, C.as({role:'CEO'}, false).role, C.as({role:'director'}, true).role],
+     d: [C.deny.test('bankBalancesRefresh'), C.deny.test('reconcileApply'), C.deny.test('invoicePatch'), C.deny.test('promoSave'), C.deny.test('saveClient'), C.deny.test('saveEmployee'), C.deny.test('addOpex'), C.deny.test('cfoNotify')],
+     bal: /function getBankBalances\(p\)\{\n  if \(_isCeoReq\(p\)\) return CEO_BAL_DENY;/.test(src)},
+    {r: [true, true, false, false, true, true, false], m: ['cfo', true, 'CEO', 'director'], d: [true, true, true, true, false, false, false, true], bal: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

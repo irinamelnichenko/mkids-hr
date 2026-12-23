@@ -2,8 +2,8 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.724"></script>
-<script src="fin_dash.js?v=7.754"></script>   <!-- v7.654 розділ «💰 Фінанси» (CFO / засновник) -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.782"></script>
+<script src="fin_dash.js?v=7.782"></script>   <!-- v7.654 розділ «💰 Фінанси» (CFO / засновник) -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System</title>
 <link rel="manifest" href="manifest.json">
@@ -641,7 +641,7 @@ tr.emp-inc-green>td:first-child{border-left:4px solid transparent}
         try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
         if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
         var r = u ? String(u.role || '').toLowerCase().trim() : '';
-        el.style.display = (u && (u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';
+        el.style.display = (u && (u.founder || u.ceo || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';   /* v7.782: + CEO (без залишків) */
       };
       window._revealFinMenu();
       document.addEventListener('DOMContentLoaded', function(){
@@ -1820,6 +1820,8 @@ async function doLoginMain(){
     _normUserLocs(S.user);   // v7.511: кілька локацій через кому → locs, основна — перша
     // v7.404: власник (founder) — бачить усе як CFO, але лише перегляд (бекенд відхиляє будь-який запис)
     if (S.user.role === 'founder'){ S.user.founder = true; S.user.readOnly = true; S.user.role = 'cfo'; }
+    // v7.782: CEO — бачить усе як CFO, крім залишків банку; записи — як були (locswitch.js + бекенд відхиляють дії лише для CFO)
+    if (S.user.role === 'ceo'){ S.user.ceo = true; S.user.role = 'cfo'; }
     // Мережеві ролі мають loc='Менеджмент' у листі — для фільтрації даних
     // очищаємо. Оригінал зберігаємо як origLoc.
     if (isNetworkRole(S.user.role)){

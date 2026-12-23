@@ -1,3 +1,32 @@
+// v7.782: CEO (Миронюк К.) — бачить усе, що CFO, по всій мережі, КРІМ залишків на банківських рахунках; права запису — як були.
+//   Сесію CEO переводимо на роль 'cfo' з ознакою ceo:true (сторінки показують усе, як CFO). Бекенд для записів бачить справжню роль
+//   CEO; дії лише для CFO (банк, звірка/автовнесення, рахунки, акції, готівка, службові) тут не відправляємо, бекенд теж відхиляє.
+(function(){
+  var SK = 'mkids_session';
+  var DENY = /^(bank|rc[A-Z]|reconcile(Apply|Undo|Auto)|salaryReconcile(Apply|Undo)|opx|opexAuto|catPay|catRule|invoice|inv[A-Z]|promo|cash|setUser|createUser|updateUser(?!Password)|deleteUser|resetPassword|finDash|trig|tg|setLocPayment|patchClient|mergeClient|migrate|purge|cleanup|dedup|normalize|remap|pay27|notesEntries|setToggle|setProp|cfoNotify|getBankBalances$)/;
+  function rd(){ try { return JSON.parse(localStorage.getItem(SK) || 'null'); } catch(e){ return null; } }
+  try { var s = rd(); if (s && s.user && String(s.user.role || '').toLowerCase().trim() === 'ceo'){ s.user.ceo = true; s.user.role = 'cfo'; localStorage.setItem(SK, JSON.stringify(s)); } } catch(e){}
+  function isCeo(){ var s = rd(); return !!(s && s.user && s.user.ceo); }
+  window.mkidsIsCeo = isCeo;
+  // підпис у шапці: сторінки показують роль 'cfo' → для CEO пишемо «CEO»
+  function lbl(){ if (!isCeo()) return; var n = document.getElementById('uName'); if (n && n.textContent.trim() === 'CFO') n.textContent = 'CEO'; }
+  function watchLbl(){ lbl(); var n = document.getElementById('uName'); if (n && window.MutationObserver) new MutationObserver(lbl).observe(n, {childList:true, characterData:true, subtree:true}); }
+  if (isCeo()){ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchLbl); else watchLbl(); }
+  var _f = window.fetch;
+  if (typeof _f !== 'function') return;
+  window.fetch = function(input, init){
+    try {
+      var url = (typeof input === 'string') ? input : (input && input.url) || '';
+      if (url.indexOf('script.google.com') >= 0 && isCeo()){
+        var m = ((init && init.method) || 'GET').toUpperCase(), a = '';
+        if (m === 'POST'){ var b = null; try { b = JSON.parse((init && init.body) || 'null'); } catch(_e){} a = String((b && b.action) || ''); if (/^get/i.test(a) && a !== 'getBankBalances') a = ''; }
+        else { var mm = /[?&]action=([^&]+)/.exec(url); a = mm ? decodeURIComponent(mm[1]) : ''; if (!/^(bank(Fetch|Ingest|Token|Balances)|getBankBalances$|run|sync|import|merge|purge|refresh|send|tg)/.test(a)) a = ''; }
+        if (a && DENY.test(a)) return Promise.resolve(new Response(JSON.stringify({ok:false, code:'PERM_DENIED', error:a === 'getBankBalances' ? 'Залишки на банківських рахунках — лише CFO' : 'Немає права для CEO (лише CFO)'}), {status:200, headers:{'Content-Type':'application/json'}}));
+      }
+    } catch(_e){}
+    return _f.apply(this, arguments);
+  };
+})();
 // v7.516: КІЛЬКА ЛОКАЦІЙ КОРИСТУВАЧА (директор / медсестра «Кар'єрна, Школа Кар'єрна») — активна локація + перемикач.
 //   «Користувачі» → «Локація» через кому. У сесії: user.locs — усі, user.loc — АКТИВНА (з нею працюють усі сторінки,
 //   як з однією локацією). Вибір пам'ятається в mkids_active_loc (за id користувача) і переживає перезахід.

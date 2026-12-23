@@ -25,7 +25,7 @@ var NOW = new Date(), CY = NOW.getFullYear(), CM = NOW.getMonth();
 function $(id){ return document.getElementById('fd-' + id); }
 function sess(){ try { return JSON.parse(localStorage.getItem(SK) || 'null') || null; } catch(e){ return null; } }
 function tok(){ var s = sess(); return (s && s.token) || ''; }
-function allowed(){ var s = sess(), u = s && s.user; if (!u) return false; var r = String(u.role || '').toLowerCase().trim(); return !!(u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1)); }
+function allowed(){ var s = sess(), u = s && s.user; if (!u) return false; var r = String(u.role || '').toLowerCase().trim(); return !!(u.founder || u.ceo || r === 'founder' || r === 'ceo' || (r === 'cfo' && Number(u.id) === 1)); }   // v7.782: + CEO (без залишків банку)
 function fmt(v, m){
   if (v == null || isNaN(v)) return '—';
   if (m && m.pct) return (Math.round(v * 10) / 10).toLocaleString('uk-UA') + '%';
@@ -39,7 +39,7 @@ function full(v){ return v == null ? '—' : Math.round(v).toLocaleString('uk-UA
 
 function msg(t){ var b = $('body'), e = $('empty'); if (b) b.classList.add('hidden'); if (e){ e.textContent = t; e.classList.remove('hidden'); } }
 async function load(){
-  var t = tok(); if (!t || !allowed()){ msg('Розділ доступний лише CFO і засновнику.'); return; }
+  var t = tok(); if (!t || !allowed()){ msg('Розділ доступний лише CFO, CEO і засновнику.'); return; }
   msg('Завантаження…');
   try {
     var r = await fetch(API + '?action=getFinDash&token=' + encodeURIComponent(t), {redirect:'follow'});

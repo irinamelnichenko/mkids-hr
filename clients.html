@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<script src="locswitch.js?v=7.724"></script>
+<script src="locswitch.js?v=7.782"></script>
 <script src="dev_report.js?v=7.603"></script><script src="growth.js?v=7.603"></script>   <!-- v7.602 «📏 Вага і зріст» -->   <!-- v7.599 «📄 Звіт для батьків (PDF)» у вкладці «Розвиток» -->   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>m.kids System — Клієнти</title>
@@ -559,7 +559,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
         try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
         if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
         var r = u ? String(u.role || '').toLowerCase().trim() : '';
-        el.style.display = (u && (u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';
+        el.style.display = (u && (u.founder || u.ceo || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';   /* v7.782: + CEO (без залишків) */
       };
       window._revealFinMenu();
       document.addEventListener('DOMContentLoaded', function(){

@@ -3,7 +3,7 @@
 <head>
 <script>/* v7.731: «Розклад дня» — прямий вхід для Legal заблоковано */(function(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'), r = String((s && s.user && s.user.role) || '').toLowerCase().trim(); if (r === 'legal') location.replace('clients.html'); } catch(_e){} })();</script>
 <meta charset="utf-8">
-<script src="locswitch.js?v=7.724"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
+<script src="locswitch.js?v=7.782"></script>   <!-- v7.516 кілька локацій користувача: активна + перемикач -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>m.kids System — Розклад дня</title>
 <meta name="theme-color" content="#FF6B35">
@@ -259,7 +259,7 @@ table.ds td.c.chg{box-shadow:inset 3px 0 0 var(--o)}
         try { u = (typeof S !== 'undefined' && S && S.user) ? S.user : null; } catch(e){}
         if (!u){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); u = (s && s.user) || null; } catch(e){} }
         var r = u ? String(u.role || '').toLowerCase().trim() : '';
-        el.style.display = (u && (u.founder || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';
+        el.style.display = (u && (u.founder || u.ceo || r === 'founder' || (r === 'cfo' && Number(u.id) === 1))) ? '' : 'none';   /* v7.782: + CEO (без залишків) */
       };
       window._revealFinMenu();
       document.addEventListener('DOMContentLoaded', function(){
@@ -1036,18 +1036,16 @@ function markKey(child,date,itemId){ return child+'||'+date+'||'+itemId; }
 
 // ═══ v7.693 «🕘 РОЗКЛАД ДНЯ» ═══════════════════════════════════════════════════
 // Сітка групи пн–пт × 8:00–19:00 по 30 хв. Права перевіряє сервер (getDaySchedule віддає read/edit для кожної групи):
-// CFO — усі, директор — групи своєї локації, вихователь — лише своя група (картка HR або код групи від директора).
+// CFO — усі, директор — групи своєї локації, вихователь — обирає свою групу (v7.782: без кодів, поки немає індивідуального входу).
 var DS = { data:null, loc:'', group:'', grid:null, orig:null, age:'', dirty:false, saving:false };
-var DS_CODES_KEY = 'mk_ds_codes', DS_LOC_KEY = 'mk_ds_loc';
+var DS_LOC_KEY = 'mk_ds_loc';
+try { localStorage.removeItem('mk_ds_codes'); } catch(e){}   // v7.782: старі коди груп більше не потрібні
 // Підсвітка — як у шаблоні CFO (умовне форматування «Приклад»): перше правило, що спрацювало
 var DS_KW = [['k-food', ['сніданок','обід','полуден','вечер','харч'], 'Харчування'], ['k-less', ['занятт'], 'Заняття'], ['k-club', ['гурт'], 'Гурток'],
              ['k-walk', ['прогул'], 'Прогулянка'], ['k-sleep', ['сон'], 'Сон'], ['k-door', ['прийом','вихід','ранков','зустріч'], 'Прийом / вихід дітей']];
 function dsKwClass(t){ t = String(t || '').toLowerCase(); for (var i = 0; i < DS_KW.length; i++) if (DS_KW[i][1].some(function(w){ return t.indexOf(w) >= 0; })) return DS_KW[i][0]; return ''; }
 function dsIsCont(t){ return /^\s*[—–-]{1,3}\s*$/.test(String(t || '')); }
 function dsSlot(i){ function t(m){ return Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); } var a = 480 + i * 30; return t(a) + '–' + t(a + 30); }
-function dsCodes(){ try { return JSON.parse(localStorage.getItem(DS_CODES_KEY) || '{}') || {}; } catch(e){ return {}; } }
-function dsSetCode(loc, g, c){ var m = dsCodes(); if (c) m[loc + '|' + g] = c; else delete m[loc + '|' + g]; try { localStorage.setItem(DS_CODES_KEY, JSON.stringify(m)); } catch(e){} }
-function dsCodesFor(loc){ var m = dsCodes(), o = {}; Object.keys(m).forEach(function(k){ var i = k.indexOf('|'); if (k.slice(0, i) === loc) o[k.slice(i + 1)] = m[k]; }); return o; }
 function dsCur(){ return DS.data && (DS.data.groups || []).filter(function(g){ return g.group === DS.group; })[0] || null; }
 function myLoc(){ return String((S.user && (S.user.loc || S.user.origLoc)) || '').trim(); }
 
@@ -1055,7 +1053,7 @@ async function dsLoad(keepGroup){
   if (DS.dirty && !confirm('Є незбережені зміни. Відкинути їх?')) return;
   setCloudStatus('sync');
   var want = DS.loc || (function(){ try { return localStorage.getItem(DS_LOC_KEY) || ''; } catch(e){ return ''; } })() || myLoc();
-  var qs = 'actorId=' + enc(S.user.id) + '&loc=' + enc(want) + '&codes=' + enc(JSON.stringify(dsCodesFor(want)));
+  var qs = 'actorId=' + enc(S.user.id) + '&loc=' + enc(want);
   var r; try { r = await apiGet('getDaySchedule', qs); } catch(e){ setCloudStatus('err', e && e.message); return; }
   if (!r || !r.ok){ setCloudStatus('err', r && r.error); document.getElementById('body').innerHTML = '<div class="empty">' + esc((r && r.error) || 'Помилка') + '</div>'; return; }
   setCloudStatus('ok');
@@ -1095,17 +1093,7 @@ function dsRender(){
   var c = dsCur(), body = document.getElementById('body');
   if (!c){ body.innerHTML = '<div class="empty">Оберіть групу.</div>'; return; }
   if (!c.read){
-    var isV = DS.data.me.role === 'vyhovatel';
-    body.innerHTML = '<div class="card"><div class="lockbox">🔒 <b>' + esc(c.group) + '</b><br>' +
-      (isV ? 'Вихователь бачить і редагує лише свою групу.<br>Введіть код групи (його дає директор локації):<br>' +
-             '<input id="codeIn" inputmode="numeric" maxlength="6" placeholder="••••••"><br><button class="btn" id="codeBtn">Відкрити</button>'
-           : 'Немає доступу до цієї групи.') + '</div></div>';
-    var cb = document.getElementById('codeBtn');
-    if (cb) cb.onclick = async function(){
-      var v = String(document.getElementById('codeIn').value || '').replace(/\D/g, ''); if (v.length < 4){ toast('Введіть код'); return; }
-      dsSetCode(DS.loc, c.group, v); await dsLoad(true);
-      var n = dsCur(); if (!n || !n.read){ dsSetCode(DS.loc, c.group, ''); toast('Код не підійшов'); } else toast('Групу відкрито');
-    };
+    body.innerHTML = '<div class="card"><div class="lockbox">🔒 <b>' + esc(c.group) + '</b><br>Немає доступу до цієї групи.</div></div>';
     return;
   }
   var ed = !!c.edit, days = ['Понеділок','Вівторок','Середа','Четвер','Пʼятниця'], h = [];
@@ -1119,7 +1107,6 @@ function dsRender(){
   if (ed){
     h.push('<div class="dsacts"><button class="btn g" id="saveBtn" disabled>💾 Зберегти</button>' +
       '<button class="btn sec" id="copyBtn">📋 Скопіювати з іншої групи</button>' +
-      (DS.data.me.canCode ? '<button class="btn sec" id="codeGenBtn" title="Код для спільного акаунта вихователя локації">🔑 Код для вихователя</button>' : '') +
       '<button class="btn sec" onclick="window.print()">🖨 Друк</button><span class="muted" id="dirtyLbl"></span></div>');
   }
   h.push('<div class="tblwrap"><table class="ds"><thead><tr><th class="tm">Час</th>' + days.map(function(d){ return '<th>' + d + '</th>'; }).join('') + '</tr></thead><tbody>');
@@ -1144,7 +1131,6 @@ function dsRender(){
     var ai = document.getElementById('ageIn'); if (ai) ai.addEventListener('input', function(){ DS.age = ai.value; dsMarkDirty(); });
     document.getElementById('saveBtn').onclick = dsSave;
     document.getElementById('copyBtn').onclick = dsCopyDlg;
-    var cg = document.getElementById('codeGenBtn'); if (cg) cg.onclick = dsCodeGen;
   }
 }
 function dsPaintAll(){ for (var d = 0; d < 5; d++) dsPaintCol(d); }
@@ -1171,7 +1157,7 @@ function dsMarkDirty(){
 }
 async function dsSave(){
   if (DS.saving) return; DS.saving = true; dsMarkDirty(); setCloudStatus('sync', 'збереження');
-  var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, grid:DS.grid, age:DS.age, codes:dsCodesFor(DS.loc)}); }
+  var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, grid:DS.grid, age:DS.age}); }
   catch(e){ r = {ok:false, error:e && e.message}; }
   DS.saving = false;
   if (!r || !r.ok || r._assumed){ setCloudStatus('err', (r && r.error) || 'не збережено'); toast('⚠️ ' + ((r && r.error) || 'Не збережено — спробуйте ще раз')); dsMarkDirty(); return; }
@@ -1188,20 +1174,11 @@ function dsCopyDlg(){
     '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sec" onclick="dsModalClose()">Скасувати</button><button class="btn" id="cpGo">Скопіювати</button></div>');
   document.getElementById('cpGo').onclick = async function(){
     var from = document.getElementById('cpSel').value; this.disabled = true;
-    var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, copyFrom:{loc:DS.loc, group:from}, codes:dsCodesFor(DS.loc)}); } catch(e){ r = {ok:false, error:e && e.message}; }
+    var r; try { r = await apiPost({action:'daySchedSave', actorId:S.user.id, loc:DS.loc, group:DS.group, copyFrom:{loc:DS.loc, group:from}}); } catch(e){ r = {ok:false, error:e && e.message}; }
     dsModalClose();
     if (!r || !r.ok || r._assumed){ toast('⚠️ ' + ((r && r.error) || 'Не скопійовано')); return; }
     toast(r.changed ? '✅ Скопійовано з «' + from + '»' : 'Розклади вже однакові'); DS.dirty = false; await dsLoad(true);
   };
-}
-async function dsCodeGen(){
-  if (!confirm('Створити новий код для групи «' + DS.group + '»? Попередній код перестане діяти.')) return;
-  var r; try { r = await apiPost({action:'daySchedCode', actorId:S.user.id, loc:DS.loc, group:DS.group}); } catch(e){ r = {ok:false, error:e && e.message}; }
-  if (!r || !r.ok || !r.code){ toast('⚠️ ' + ((r && r.error) || 'Код не створено')); return; }
-  dsModal('<h3 style="margin-top:0">🔑 Код групи ' + esc(DS.group) + '</h3><div class="codebig">' + esc(r.code) + '</div>' +
-    '<p class="muted">Передайте код вихователю групи. Вихователь входить спільним акаунтом локації («Вихователь»), відкриває «🕘 Розклад дня», натискає на свою групу і вводить код. ' +
-    'Код відкриває лише цю групу. Новий код скасовує попередній. Код показується один раз.</p>' +
-    '<div style="text-align:right"><button class="btn" onclick="dsModalClose()">Готово</button></div>');
 }
 function markActiveNav(){
   document.querySelectorAll('.nav-item').forEach(function(el){ el.classList.remove('active'); });

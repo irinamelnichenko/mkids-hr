@@ -1,5 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.781
+// m.kids CRM — Google Apps Script v7.782
+// v7.782: (1) ГХЗД повернуто з v7.764–v7.772 (вкладка, блок у картці, меню, шаблони, Диск, аркуші ГХЗД_*) — без кешу/SWR/прогріву/звіту здоров'я;
+//   (2) «Розклад дня» без кодів груп: вихователь обирає групу своєї локації і редагує її (daySchedCode вимкнено);
+//   (3) CEO читає все як CFO (мережа), крім залишків банку (getBankBalances/bankBalancesRefresh — відмова); записи — роль CEO, дії лише CFO — відмова;
+//   (4) cfoNotify — службове «готово: …» в особистий чат CFO ботом рахунків (лише CFO, ≤ 20/год).
 // v7.781: звірка «З банку» швидше (повернуто з відкоченої серії v7.773–v7.780 лише прискорення): виписка по всіх юрособах паралельно,
 //   покриття банку — читання лише A:B і запис блоками, bankStatus — лише A:B; прев'ю — похідні журналу «Звірки_Платежів» і 7 полів карток
 //   у кеші між запусками, файл Payment читається раз за прев'ю, дата журналу — лише для збіглих референсів. Без змін логіки й записів.
@@ -11369,6 +11373,20 @@ function leadMerge(body){
   try { _leadsWaitingRecount(); } catch(_w){}
   return {ok:true, dryRun:false, plan:plan};
 }
+// v7.782: POST {action:'cfoNotify', actorId, text} — короткий текст (≤ 1500 симв.) у ОСОБИСТИЙ чат CFO ботом рахунків.
+//   Лише CFO (не засновник, не CEO); не частіше 20 разів на годину; без HTML-розмітки від відправника.
+function cfoNotify(body){
+  body = body || {};
+  var a = null; try { a = _getActor((_CURRENT_AUTH && _CURRENT_AUTH.id) || body.actorId); } catch(_a){}
+  if (!(a && _roleKey(a.role) === 'cfo' && !a.founder && !a.ceo)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
+  var t = String(body.text || '').trim().slice(0, 1500); if (!t) return {ok:false, error:'Порожній текст'};
+  var c = CacheService.getScriptCache(), hk = 'cfonotify_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyyMMddHH'), n = Number(c.get(hk) || 0);
+  if (n >= 20) return {ok:false, error:'Ліміт 20 повідомлень на годину'};
+  c.put(hk, String(n + 1), 3700);
+  var chat = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (!chat) return {ok:false, error:'Не задано чат CFO'};
+  var r = _invSend(chat, _htmlEsc(t));
+  return {ok:!!(r && r.ok), error:r && !r.ok ? String(r.description || '') : ''};
+}
 function tgEscalationTest(body){
   var a = _promoActor(body || {}); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var list = []; try { list = _tgEscRecipients(true); } catch(e){ list = []; }
@@ -11671,12 +11689,37 @@ function _founderAsCfo(u){
   return u;
 }
 var FOUNDER_READONLY = {ok:false, code:'READONLY', error:'Режим перегляду: власник не вносить змін'};
+// ═══ v7.782: CEO — бачить усе, що CFO, по всій мережі, КРІМ залишків на банківських рахунках; права запису — як були ═══
+// На запитах ЧИТАННЯ (GET без службових/записних префіксів, POST get* і прев'ю звірок) роль CEO = 'cfo' з ознакою ceo:true.
+// На записах роль лишається 'ceo' (усі перевірки — як до v7.782), а дії лише для CFO (CEO_WRITE_DENY_RE) відхиляються одразу.
+// Залишки банку (getBankBalances / bankBalancesRefresh) — відмова для CEO за справжньою роллю.
+var CEO_GET_WRITE_RE = /^(run|sync|import|merge|purge|refresh|send|tg|bank(Fetch|Ingest|Token|Balances)|set|save|update|delete|del|add|apply|undo|create|cleanup|migrate|fix|patch|remap|normalize|dedup|rebuild|recalc|close|reopen|toggle|enable|disable|mark|write|push|post|seed|reset|clear|move|restore|register|install|trig)/i;
+var CEO_WRITE_DENY_RE = /^(bank|rc[A-Z]|reconcile(Apply|Undo|Auto)|salaryReconcile(Apply|Undo)|opx|opexAuto|catPay|catRule|invoice|inv[A-Z]|promo|cash|setUser|createUser|updateUser(?!Password)|deleteUser|resetPassword|finDash|trig|tg|setLocPayment|patchClient|mergeClient|migrate|purge|cleanup|dedup|normalize|remap|pay27|notesEntries|setToggle|setProp|cfoNotify)/;
+var CEO_DENY = {ok:false, code:'PERM_DENIED', error:'Немає права для CEO (лише CFO)'};
+var CEO_BAL_DENY = {ok:false, code:'PERM_DENIED', error:'Залишки на банківських рахунках — лише CFO'};
+var _CEO_READ = false;
+function _ceoReadAction(action, method){
+  var a = String(action || '');
+  if (String(method) === 'GET') return !!a && !CEO_GET_WRITE_RE.test(a);
+  return /^get/i.test(a) || FOUNDER_POST_READ.indexOf(a) !== -1;
+}
+function _ceoAsCfo(u){
+  if (u && _CEO_READ && String(u.role || '').toLowerCase().trim() === 'ceo'){ u.ceo = true; u.role = 'cfo'; }
+  return u;
+}
+// Справжня роль CEO (незалежно від того, чи підмінено її на 'cfo' для читання)
+function _isCeoReq(p){
+  var a = _CURRENT_AUTH;
+  if (a && !a.cli) return !!a.ceo || _roleKey(a.role) === 'ceo';
+  var id = p && (p.actorId || p.userId); if (!id) return false;
+  try { var u = _getActor(id); return !!u.ceo || _roleKey(u.role) === 'ceo'; } catch(_e){ return false; }
+}
 function _founderPostAllowed(body){
   var a = String((body && body.action) || '');
   return /^get/i.test(a) || a === 'authenticate' || FOUNDER_POST_READ.indexOf(a) !== -1 || (body && body.dryRun === true) || a === 'ghzdPdf';   // v7.764 ГХЗД: власнику — лише друк (PDF)
 }
 // v7.752: засновник (лише перегляд) — для читання того, що відкрито тільки CFO з id 1 (стан перемикачів, залишки банку)
-function _founderView(p){ return _isFounderReq(p || {}); }
+function _founderView(p){ return _isFounderReq(p || {}) || _isCeoReq(p || {}); }   // v7.782: + CEO (залишки банку — окрема відмова в getBankBalances)
 // v7.752: прев'ю звірок — POST без запису (лише читання файлів), засновнику відкрито
 var FOUNDER_POST_READ = ['reconcilePreview', 'salaryReconcilePreview'];
 function _isFounderReq(body){
@@ -11728,13 +11771,14 @@ function getLoginUsers(){
 }
 function _authGate(action, token, method){
   _CURRENT_AUTH = null; _AUTH_STALE = ''; _ENTRY_AUTHOR_CACHE = null; _ERR_CTX = null;   // v7.372: автор — на кожен запит заново
+  _CEO_READ = _ceoReadAction(action, method);   // v7.782: CEO читає як CFO
   if (action === 'ping' || action === 'authenticate' || action === 'getLoginUsers') return null;   // завжди без токена (v7.491 + список для входу)
   // v7.491: службовий токен терміналу (властивість CLI_TOKEN, ≥ 32 символи) — права CFO (id 1). Без властивості не діє.
   var _cli = _cliToken();
   if (_cli && token && String(token) === _cli){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }
   var payload = _verifyToken(token);
   if (payload && _roleRetired(payload.role)) payload = null;              // v7.440: токен скасованої ролі (COO) — як без токена
-  if (payload){ _CURRENT_AUTH = _founderAsCfo(payload); return null; }    // валідний токен
+  if (payload){ _CURRENT_AUTH = _founderAsCfo(_ceoAsCfo(payload)); return null; }    // валідний токен (v7.782: + CEO читає як CFO)
   // v7.333: причина — «немає» чи токен є, але не прийнятий (чужий підпис / прострочено). В останньому
   // разі відповідь несе authStale — сторінка один раз просить увійти знову (у режимі «лише записувати»
   // відмови немає, тож без цього людина тижнями працювала з недійсним токеном і писала рядок на кожен запит).
@@ -11861,6 +11905,7 @@ function doGet(e) {
     // v7.402: службові запуски через GET (агрегати, імпорт, злиття) — скидаємо всі групи кешу
     if (/^(run|sync|import|merge|purge|refresh|send|tgGet)/.test(action)){
       if (_CURRENT_AUTH && _CURRENT_AUTH.founder) return jsonOut(FOUNDER_READONLY);   // v7.404 власник — лише перегляд
+      if (CEO_WRITE_DENY_RE.test(action) && _isCeoReq(e.parameter || {})) return jsonOut(CEO_DENY);   // v7.782
       ['att','leads','money','payyear'].forEach(_cacheBump);
     }
     // v7.402: кеш повільних GET
@@ -11869,7 +11914,7 @@ function doGet(e) {
       _gck = _gcKey(action, e.parameter || {}, _gcs);
       if (_gck){ var _gch = _cacheGzGetBig(_gck); if (_gch) return jsonOut(_dir ? _dirFilter(action, _gch, _dir) : _gch); }
     }
-    if      (action === 'ping')               result = {ok:true, msg:'pong v7.781', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    if      (action === 'ping')               result = {ok:true, msg:'pong v7.782', ts: new Date().toISOString(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
     else if (action === 'getCacheVer')        result = {ok:true, group:String(e.parameter.group||''), ver:_cacheVer(String(e.parameter.group||''))};   // v7.401 дешева перевірка «чи змінились дані»
@@ -12132,6 +12177,7 @@ function doPost(e) {
     _ERR_CTX = {req:1, loc:body.loc || (body.data && (body.data['Локація'] || body.data.loc)) || '', actorId:body.actorId || ''};   // v7.724 для журналу помилок
     if (_g) return jsonOut(_g);
     if (!_founderPostAllowed(body) && _isFounderReq(body)) return jsonOut(FOUNDER_READONLY);   // v7.404
+    if (CEO_WRITE_DENY_RE.test(String(body.action || '')) && !_ceoReadAction(body.action, 'POST') && _isCeoReq(body)) return jsonOut(CEO_DENY);   // v7.782
     if (!_legalPostAllowed(body) && _isLegalReq(body)) return jsonOut(LEGAL_READONLY);   // v7.731
     var _dirP = _dirAuth();                                                                   // v7.516: директор пише лише у свої локації
     if (_dirP && body.action !== 'authenticate'){ var _dpb = _dirPostBad(body, _dirP);
@@ -12265,6 +12311,7 @@ function doPost(e) {
     else if (body.action === 'createCardsFromPayment')    result = createCardsFromPayment(body);   // v7.610 картки для рядків Payment без картки (CFO, dryRun за замовч.)
     else if (body.action === 'ownerReportDraft')          result = ownerReportDraft(body);   // v7.623 чернетка тижневого звіту особисто (CFO)
     else if (body.action === 'leadMerge')                 result = leadMerge(body);   // v7.622 злиття дубль-ліда (CFO, dryRun за замовч.)
+    else if (body.action === 'cfoNotify')                 result = cfoNotify(body);   // v7.782 службове «готово: …» в особистий чат CFO (бот рахунків)
     else if (body.action === 'tgEscalationTest')          result = tgEscalationTest(body);   // v7.620 тестова ескалація особисто (CFO, без запису)
     else if (body.action === 'installOwnerReportTrigger') result = installOwnerReportTriggerAction(body);   // v7.616 тригер тижневого звіту власнику (CFO)
     else if (body.action === 'auditExportsSetup')         result = auditExportsSetup(body);     // v7.610 тригери 05:00 / 09:00 (CFO)
@@ -24100,11 +24147,12 @@ function _bankCreditView(tree){
 function _bankBalView(p){ return _bankBalOk(p) || _founderView(p); }
 // Лише CFO (не засновник): дійсний токен сесії, або actorId CFO, коли сесії немає (як інші дії банку)
 function _bankBalOk(p){
-  var a = _CURRENT_AUTH; if (a) return !a.founder && _bankCfo(a.id);
+  var a = _CURRENT_AUTH; if (a) return !a.founder && !a.ceo && _roleKey(a.role) !== 'ceo' && _bankCfo(a.id);
   return _bankCfo((p || {}).actorId);
 }
 // GET ?action=getBankBalances — залишки для дашборду (з аркуша, без запиту до банку)
 function getBankBalances(p){
+  if (_isCeoReq(p)) return CEO_BAL_DENY;   // v7.782: CEO бачить усе, крім залишків
   if (!_bankBalView(p)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var sh = _opexEnsureCfgSheet(BANK_BAL_SHEET, BANK_BAL_HEADER, false);
   var rows = (sh && sh.getLastRow() > 1) ? sh.getRange(2, 1, sh.getLastRow() - 1, BANK_BAL_HEADER.length).getValues() : [];
@@ -24115,6 +24163,7 @@ function getBankBalances(p){
 }
 // POST {action:'bankBalancesRefresh'} — запитати банк зараз (CFO) і віддати свіже дерево
 function bankBalancesRefresh(body){
+  if (_isCeoReq(body)) return CEO_BAL_DENY;   // v7.782
   if (!_bankBalOk(body)) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'Система зайнята — спробуйте ще раз'};
   var r; try { r = _bankBalRefresh(); } finally { try { lock.releaseLock(); } catch(_r){} }
@@ -28911,13 +28960,14 @@ function _dsEducators(items, loc, group, locGroups){
   });
   return out;
 }
-// Чиста (тест): права. actor {role, loc, name}, ownGroups — групи вихователя (картка HR або код) → {read, edit}
+// Чиста (тест): права. actor {role, loc, name} → {read, edit}. v7.782: кодів груп немає — вихователь (спільний акаунт локації)
+//   обирає свою групу і бачить/редагує будь-яку групу своєї локації, поки немає індивідуального входу. ownGroups — лише для підсвітки ⭐.
 function _dsAccess(actor, loc, group, ownGroups){
   var r = _roleKey(actor && actor.role);
   if (!actor || !loc) return {read:false, edit:false};
-  if (r === 'cfo') return {read:true, edit:!actor.founder};
+  if (r === 'cfo') return {read:true, edit:!actor.founder && !actor.ceo};   // v7.782: CEO — перегляд (як було)
   if (r === 'director'){ var my = _actorHasLoc(actor, loc); return {read:my, edit:my}; }
-  if (r === 'vyhovatel'){ var own = _actorHasLoc(actor, loc) && (ownGroups || []).indexOf(group) >= 0; return {read:own, edit:own}; }
+  if (r === 'vyhovatel'){ var my2 = _actorHasLoc(actor, loc); return {read:my2, edit:my2}; }   // v7.782: без кодів груп
   if (r === 'nurse') return {read:_actorHasLoc(actor, loc), edit:false};
   if (_empHasMgmtRole(r)) return {read:true, edit:false};
   return {read:false, edit:false};
@@ -28942,14 +28992,7 @@ function _dsOwnGroups(actor, loc, groups, hrItems, codes){
     var a = _nameFold(String(x.last || '') + ' ' + String(x.first || '')), b = _nameFold(String(x.first || '') + ' ' + String(x.last || ''));
     if (nm && (nm === a || nm === b)) groups.forEach(function(g){ if (_dsEducators([x], loc, g, groups).length && own.indexOf(g) < 0) own.push(g); });
   });
-  codes = codes || {};
-  var want = Object.keys(codes).filter(function(g){ return groups.indexOf(g) >= 0 && String(codes[g] || '').replace(/\D/g, '').length >= 4; });
-  if (want.length){
-    var sh = _dsSheet(DS_CODES, null), map = {};
-    if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function(r){ map[String(r[0]).trim() + '|' + _predGroupKey(r[1])] = String(r[2]); });
-    want.forEach(function(g){ var h = map[loc + '|' + _predGroupKey(g)]; if (h && h === _dsCodeHash(loc, g, codes[g]) && own.indexOf(g) < 0) own.push(g); });
-  }
-  return own;
+  return own;   // v7.782: коди груп прибрано (codes ігнорується)
 }
 function _dsHrItems(){
   var sh = _getHrSheet(), n = sh.getLastRow() - 1; if (n < 1) return [];
@@ -28996,7 +29039,7 @@ function getDaySchedule(p){
   var real = _loadRealGroups('') || {}, allLocs = sortByLocationOrder(Object.keys(real), function(x){ return x; });
   var locs = _dsLocsFor(actor, allLocs), loc = String(p.loc || '').trim();
   if (!loc || locs.indexOf(loc) < 0) loc = locs[0] || '';
-  var me = {id:actor.id, role:role, name:actor.name, loc:actor.loc, canCode:(role === 'cfo' && !actor.founder) || role === 'director'};
+  var me = {id:actor.id, role:role, name:actor.name, loc:actor.loc, canCode:false};   // v7.782: кодів груп немає
   if (!loc) return {ok:true, me:me, locs:locs, loc:'', groups:[], days:DS_DAYS, slots:DS_SLOTS};
   var groups = (real[loc] || []).slice(), codes = {}; try { codes = JSON.parse(String(p.codes || '{}')) || {}; } catch(_c){}
   var hr = []; try { hr = _dsHrItems(); } catch(_h){}
@@ -29020,7 +29063,7 @@ function daySchedSave(body){
   var codes = body.codes || {}; if (typeof codes === 'string'){ try { codes = JSON.parse(codes); } catch(_c){ codes = {}; } }
   var hr = []; try { hr = _dsHrItems(); } catch(_h){}
   var own = _dsOwnGroups(actor, loc, groups, hr, codes), acc = _dsAccess(actor, loc, group, own);
-  if (!acc.edit) return {ok:false, code:'PERM_DENIED', error:_roleKey(actor.role) === 'vyhovatel' ? 'Вихователь редагує лише свою групу (потрібен код групи від директора)' : 'Немає права редагувати цю групу'};
+  if (!acc.edit) return {ok:false, code:'PERM_DENIED', error:'Немає права редагувати цю групу'};
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     var saved = _dsReadAll(), cur = saved[loc + '|' + group] || null, grid, op = 'save', srcLbl = '';
@@ -29048,7 +29091,8 @@ function daySchedSave(body){
 // POST daySchedCode {actorId, loc, group} — новий код групи для спільного акаунта вихователя (директор своєї локації / CFO); старий перестає діяти
 function daySchedCode(body){
   body = body || {};
-  var actor = _dsActor(body.actorId), r = _roleKey(actor && actor.role), loc = String(body.loc || '').trim(), group = String(body.group || '').trim();
+  return {ok:false, code:'DISABLED', error:'Коди груп скасовано (v7.782): вихователь обирає свою групу без коду'};
+  var actor = _dsActor(body.actorId), r = _roleKey(actor && actor.role), loc = String(body.loc || '').trim(), group = String(body.group || '').trim();   // eslint-disable-line no-unreachable
   if (!actor || !((r === 'cfo' && !actor.founder) || (r === 'director' && _actorHasLoc(actor, loc)))) return {ok:false, code:'PERM_DENIED', error:'Код видає директор локації або CFO'};
   if (((_loadRealGroups(loc) || {})[loc] || []).indexOf(group) < 0) return {ok:false, error:'Групи «' + group + '» немає в локації ' + loc};
   var code = String(100000 + Math.floor(Math.random() * 900000)), who = actor.name || String(actor.id), now = new Date();
@@ -34588,6 +34632,7 @@ function _finAuthOk(){
   var a = _CURRENT_AUTH;
   if (!a) return false;                                    // лише дійсний токен (без «пропуску» ЕТАПУ 1)
   if (a.founder) return true;                              // власник
+  if (a.ceo) return true;                                  // v7.782: CEO — перегляд (без залишків банку)
   if (Number(a.id) === 1) return true;                     // CFO
   var extra = String(PropertiesService.getScriptProperties().getProperty('FIN_DASH_IDS') || '');   // за потреби — ще id через кому
   return extra.split(',').map(function(x){ return Number(x); }).indexOf(Number(a.id)) !== -1;
@@ -34831,7 +34876,7 @@ function getFinDash(params){
   var snap = raw ? JSON.parse(raw) : _finSnapRead();
   if (!raw){ try { var s = JSON.stringify(snap); if (s.length < 95000) c.put('fin_snap', s, 3600); } catch(_p){} }
   var me = _CURRENT_AUTH || {};
-  return {ok:true, years:snap.years || {}, builtAt:snap.builtAt || '', who:me.founder ? 'founder' : 'cfo'};
+  return {ok:true, years:snap.years || {}, builtAt:snap.builtAt || '', who:me.founder ? 'founder' : (me.ceo ? 'ceo' : 'cfo')};   // v7.782: CEO — без блоку залишків
 }
 // GET finDashAudit — що не зчиталось (по роках і локаціях)
 function finDashAudit(params){
@@ -34846,7 +34891,7 @@ function finDashAudit(params){
 }
 // POST finDashRebuild {years:[2021,…]} — перебудувати знімок (CFO; файли лише читаються)
 function finDashRebuild(body){
-  if (!_finAuthOk() || (_CURRENT_AUTH && _CURRENT_AUTH.founder)) return FIN_DENY;
+  if (!_finAuthOk() || (_CURRENT_AUTH && (_CURRENT_AUTH.founder || _CURRENT_AUTH.ceo || _roleKey(_CURRENT_AUTH.role) === 'ceo'))) return FIN_DENY;
   var ys = (body && body.years || []).map(Number).filter(function(y){ return FIN_YEARS.indexOf(y) !== -1; });
   if (!ys.length) ys = FIN_YEARS.slice();
   return _finSnapBuild(ys);
@@ -46674,7 +46719,7 @@ function _getActor(actorId){
     if (Number(data[i][0]) === Number(actorId)){
       var u = _parseUserRow(data[i]);
       if (!u.active || _roleRetired(u.role)) throw new Error('Actor user is inactive');
-      return _founderAsCfo(u);   // v7.404: власник читає як CFO
+      return _founderAsCfo(_ceoAsCfo(u));   // v7.404: власник читає як CFO; v7.782: CEO — теж, лише на читанні
     }
   }
   throw new Error('Actor not found (id=' + actorId + ')');
