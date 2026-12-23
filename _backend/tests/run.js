@@ -3599,6 +3599,112 @@ if (src.indexOf('\nfunction _xProtCellText(') >= 0){
     {f:T('=500*8 (4000)'), p:T('+5'), n:T(4000), m:T('-300'), e:T(''), hdr:/setValues\(\[XPROT_HEADER\]\)/.test(fn('_xProtWrite'))}, {f:"'=500*8 (4000)", p:"'+5", n:'4000', m:'-300', e:'', hdr:true});
 }
 
+// ── v7.758: ранковий звіт здоров'я ──
+if (src.indexOf('\nfunction _healthText(') >= 0){
+  const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const H = new Function('_htmlEsc', '_bankInt', 'Utilities', '_nextMonth', [varLine('QUOTA_WARN_MIN'), 'var HEALTH_BANK_DAYS = 3, HEALTH_LIST = 8;', varLine('HEALTH_CONTRACTS_SHEET'), 'function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }', ...['_xProtNum', '_xProtWasText', '_healthSkipIso', '_healthText', '_healthContractsDisk', '_healthMgmtNoContract', '_healthDropEnded', '_healthBankOld', '_healthCardYm'].map(fn),
+    'return {_healthText, _healthContractsDisk, _healthMgmtNoContract, _healthDropEnded, _healthBankOld, _healthCardYm};'].join('\n'))(esc, (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '),
+    {formatDate:(d, tz, f) => f === 'yyyy' ? String(d.getUTCFullYear()) : String(d.getUTCMonth() + 1)}, (m, y) => m === 12 ? {month:1, year:y + 1} : {month:m + 1, year:y});
+  const okD = {worker:[{path:'/health', code:200}], hooks:[{bot:'рахунки', pending:0, lastErr:''}], errs:{n:0, top:[]}, quota:{min:40}, cards:{sum:[], groups:[], missing:[], term:[], noCard:[]}, xprot:[], bank:[], contracts:{}};
+  const bad = JSON.parse(JSON.stringify(okD));
+  bad.worker.push({path:'/hr', code:502}); bad.errs = {n:3, top:[['inv', 2], ['rc', 1]]};
+  bad.cards.sum = [{loc:'Осокорки', name:'Ацеховський Ерік', payment:0, card:25500}]; bad.cards.groups = [{loc:'Бігова', name:'Волошина Вікторія', from:'Findi-Ki', to:'Preschool'}]; bad.cards.ym = '01.2027';
+  bad.xprot = [['ID1', 'Payment, допи', 'Школа 228', '228_27', 'S', 'Payment', 'F81', 'Сторожук Макар', '=1560+750 (2310)', 5040]];
+  bad.bank = [{date:'15.12.2026', iso:'2026-12-15', amount:25500, loc:'Позняки', purpose:'Оплата за навчання Іваненко'}]; bad.contracts = {'Позняки':2, 'Пуща':1}; bad.contractsMgmt = {'Хіміків (Благо)':3}; bad.contractsSrc = '«Договори_Диск»';
+  const r1 = H._healthText(okD, '22.12'), r2 = H._healthText(bad, '22.12');
+  check('Здоров\'я v7.758: текст звіту', 'усе гаразд — один рядок «✅ все ок»; інакше розділи з проблемами, кнопка на кожну клітинку CFO',
+    {ok:[r1.ok, r1.text, r1.keyboard.length], bad:[r2.ok, ['Система', 'воркер /hr: 502', 'помилок: 3', 'Ацеховський Ерік', 'Волошина Вікторія', 'F81 Сторожук Макар', '2 310 (формула =1560+750)', 'Не рознесено понад 3 дні', '25 500 ₴', 'Позняки 2, Пуща 1', 'управління: Хіміків (Благо) 3', 'Payment правильний, виправити картку'].every((x) => r2.text.indexOf(x) >= 0), r2.keyboard.map((k) => k[0].callback_data)]},
+    {ok:[true, '✅ все ок · 22.12', 0], bad:[false, true, ['xp|ID1']]});
+  check('Здоров\'я v7.758: договори, банк, місяць', 'без договору — active/adaptation без дати чи номера; нерознесені старші 3 днів, без червня–вересня 2026; місяць карток — наступний, не 06–09.2026',
+    {ct:H._healthContractsDisk([['Локація','Дитина','Дата','Сторона','Статус'], ['А','x','','','договір є'], ['А','y','','','папки немає'], ['Б','z','','','папка є, договору немає'], ['Борщагівка','q','','','папки немає'], [], ['ПАПКА В «ДІЮЧІ»…'], ['В','w','','','розірвано']], (l) => l === 'Борщагівка'),
+     mg:H._healthMgmtNoContract([{loc:'Хіміків (Благо)', status:'active', contract:'', raw:{}}, {loc:'Хіміків (Благо)', status:'active', contract:'2026-01-01', raw:{'Номер договору':'5'}}, {loc:'Позняки', status:'active', contract:'', raw:{}}]),
+     end:H._healthDropEnded([{loc:'А', name:'Х'}, {loc:'А', name:'У'}, {loc:'А', name:'Н'}], [{loc:'А', name:'Х', status:'terminated', end:'2027-01-01'}, {loc:'А', name:'У', status:'terminated', end:'2027-01-15'}], '2027-01-01').map((x) => x.name),
+     bank:H._healthBankOld([{iso:'2026-12-18'}, {iso:'2026-12-19'}, {iso:'2026-12-10'}, {iso:'2026-07-01'}], '2026-12-22', 3).map((x) => x.iso),
+     ym:[H._healthCardYm(new Date(Date.UTC(2026, 11, 22))), H._healthCardYm(new Date(Date.UTC(2026, 6, 10))), H._healthCardYm(new Date(Date.UTC(2026, 8, 10)))]},
+    {ct:{'А':1, 'Б':1}, mg:{'Хіміків (Благо)':1}, end:['У', 'Н'], bank:['2026-12-18', '2026-12-10'], ym:[{y:2027, m:1}, null, {y:2026, m:10}]});
+  const hc = fn('_healthCollect');
+  check('Здоров\'я v7.758: лише читання, 09:00 пн–пт, особисто CFO', 'групи — dryRun:true; жодних setValue у файли; вихідні — пропуск; надсилання — INVOICE_CFO_CHAT_ID; пн–пт клітинки CFO — у цьому звіті',
+    {dry:/syncCardGroupsFromPayment\(\{dryRun:true, actorId:1\}\)/.test(hc) && !/setValue|appendRow|deleteRow/.test(hc), wk:/_invBankDayKyiv/.test(fn('_healthPiggy')) && /_healthPiggy\(_t\)/.test(src), to:/INVOICE_CFO_CHAT_ID/.test(fn('_healthReport__impl')),
+     xp:/HEALTH_ON/.test(fn('_xProtPiggy')), hour:/var HEALTH_HOUR = 9/.test(src), marked:/\n\s+rows\.forEach\(function\(x\)\{ if \(sent\[x\[0\]\]\) x\[15\]/.test(fn('_healthReport__impl')), sid:/scriptId:\(function\(\)\{ try \{ return ScriptApp\.getScriptId\(\)/.test(src)},
+    {dry:true, wk:true, to:true, xp:true, hour:true, marked:true, sid:true});
+  const due = new Function('var HEALTH_HOUR = 9;\n' + fn('_healthDue') + '\nreturn _healthDue;')();
+  check('Здоров\'я v7.759: коли звіт', 'пн–пт з 09:05 до 13:00, раз на добу, лише коли увімкнено і тік не зайнятий > 2 хв',
+    [due(0, 9, 4, true, true, '', 'D', 0), due(0, 9, 5, true, true, '', 'D', 0), due(0, 12, 59, true, true, '', 'D', 0), due(0, 13, 0, true, true, '', 'D', 0), due(0, 10, 0, false, true, '', 'D', 0), due(0, 10, 0, true, false, '', 'D', 0), due(0, 10, 0, true, true, 'D', 'D', 0), due(0, 10, 0, true, true, '', 'D', 130000)],
+    [false, true, true, false, false, false, false, false]);
+}
+
+// ── v7.761: різниці січня _27 — передоплата / онлайн / пізній старт; квота; вузький кеш ──
+if (src.indexOf('\nfunction _healthExcl(') >= 0){
+  const X = new Function('_coverFor', '_prepayDetMap', '_onlineFor', ['function _nameFold(x){ return String(x || "").toLowerCase().replace(/\\s+/g, " ").trim(); }',
+    'function _normNameVac(x){ return _nameFold(x); }', fn('_ymLast'), fn('_healthPrepayLeft'), fn('_healthLateStart'), fn('_healthExcl'),
+    'return {left:_healthPrepayLeft, late:_healthLateStart, excl:_healthExcl};'].join('\n'))(() => null, () => ({}), () => null);
+  const B = [15000, 15000, 15000, 15000, 15000, 15000, 140760, 0, 0, 0, 0, 0], sc = {credit:140760, lumps:[7], from:7, B:B};
+  const cards = [{loc:'Школа 228', name:'Зарецька Мар\'яна', fee:17000, contract:'2023-04-17'}, {loc:'Бровари', name:'Шевчук Демян', fee:19500, contract:'2026-12-14', adapt:'2027-03-01'},
+    {loc:'Осокорки', name:'Кармазін Лев', fee:27500, contract:'2023-02-22'}, {loc:'Школа Осокорки', name:'Матущенко Сара', fee:31000}, {loc:'Школа Осокорки', name:'Онлайн Дитя', fee:31000}];
+  const g = {cover:(ym, id, n) => n === 'Матущенко Сара' ? {from:'2026-09', to:'2027-06', promoId:'A3'} : null,
+    prepay:(l, y) => (l === 'Школа 228' && y === 2026 ? {'зарецька мар\'яна':sc} : {}), online:(l, n) => n === 'Онлайн Дитя' ? {sum:1} : null};
+  const why = (n, l) => X.excl({loc:l, name:n}, cards, 2027, 1, g);
+  check('Здоров\'я v7.761: що не різниця в січні _27', 'передоплата з реєстру чи з Payment минулого року із залишком, онлайн, старт пізніше січня — не різниця; решта — різниця',
+    {left:[X.left(sc, 17000), X.left(Object.assign({}, sc, {credit:80000}), 17000), X.left(null, 1)], late:[X.late(cards[1], '2027-01-31'), X.late(cards[0], '2027-01-31')],
+     why:[why('Зарецька Мар\'яна', 'Школа 228').indexOf('2026 (140760 грн, залишок ≈55760)') > 0, why('Шевчук Демян', 'Бровари'), why('Кармазін Лев', 'Осокорки'), why('Матущенко Сара', 'Школа Осокорки').slice(0, 2), why('Онлайн Дитя', 'Школа Осокорки')]},
+    {left:[55760, -5000, 0], late:['старт 01.03.2027', ''], why:[true, 'старт 01.03.2027', '', '💳', 'онлайн-навчання']});
+  const hb = fn('_healthCollect');
+  check('Здоров\'я v7.761: банк і списки', 'рахунки «Лише фінанси» та закриті локації не йдуть у «Не рознесено»; виключені різниці — окремим списком із причиною',
+    {fin:/_reqFinOnly\(r\)/.test(hb) && /finIb\[/.test(hb), closed:/_locClosed\(x\.loc\)/.test(hb), excl:/_healthExcl\(x, cardsAll, ym\.y, ym\.m\)/.test(hb), lists:/excl:d\.cards\.excl, bank:/.test(fn('_healthReport__impl'))},
+    {fin:true, closed:true, excl:true, lists:true});
+}
+if (src.indexOf('\nfunction _gcIsRead(') >= 0){
+  const bumped = [];
+  const G = new Function('_cacheBump', [ 'var GC_BUMP_RULES = ' + /\nvar GC_BUMP_RULES = (\[[\s\S]*?\n\]);/.exec(src)[1] + ';', fn('_gcIsRead'), fn('_gcBumpFor'), 'return _gcBumpFor;'].join('\n'))((g) => bumped.push(g));
+  const run = (a, b) => { bumped.length = 0; G(a, b); return bumped.slice().sort().join(','); };
+  const spec = /\nvar GET_CACHE_SPEC = \{([\s\S]*?)\n\};/.exec(src)[1], ver = (a) => (new RegExp('\\n\\s*' + a + ':\\s*\\{[^}]*ver:\\s*\\[([^\\]]*)\\]').exec('\n' + spec) || [])[1];
+  check('Кеш v7.761: скидання лише від потрібних записів', 'борги / звірка / огляд — свої групи, без «будь-який запис»; читання через POST нічого не скидає',
+    {ver:[ver('getDebtsLive'), ver('getCatPending'), ver('getOverviewAnalytics')],
+     reads:[run('getDebtsLive'), run('logClientError'), run('reconcilePreview'), run('payTermination', {dryRun:true})],
+     att:run('saveAttendanceMarks').split(',').indexOf('debts') < 0 && run('saveAttendanceMarks').split(',').indexOf('catpend') < 0,
+     lead:run('saveLead').indexOf('debts') < 0 && run('saveLead').indexOf('opexsal') < 0,
+     pay:run('saveClient').indexOf('debts') >= 0, cat:run('rcPendSkip').indexOf('catpend') >= 0, opx:run('opexAddExpenses').indexOf('opexsal') >= 0,
+     bump:/c\.put\('ver_opexsal'/.test(fn('_cacheBump')) && /c\.put\('ver_catpend'/.test(fn('_cacheBump'))},
+    {ver:["'pay', 'clients', 'debts'", "'catpend'", "'opexsal', 'payyear'"], reads:['', '', '', ''], att:true, lead:true, pay:true, cat:true, opx:true, bump:true});
+}
+if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
+  const Q = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', fn('_guardCanSkip'), fn('_guardClean'), fn('_guardMarkGroups'), 'return {skip:_guardCanSkip, clean:_guardClean, groups:_guardMarkGroups};'].join('\n'))();
+  const now = 10 * 86400000, last = {sig:'a', clean:true, at:now - 3600000};
+  check('Квота v7.761: гарантії пропускають незмінене', 'пропуск лише коли підпис той самий, минулий прогін чистий і свіжий (< 7 днів), не понеділок; запис/помилка — завжди наступний прогін',
+    {skip:[Q.skip(last, 'a', now, false), Q.skip(last, 'b', now, false), Q.skip(last, 'a', now, true), Q.skip({sig:'a', clean:false, at:now}, 'a', now, false), Q.skip({sig:'a', clean:true, at:0}, 'a', now, false), Q.skip(null, 'a', now, false)],
+     clean:[Q.clean({ok:true, cellsWritten:0}), Q.clean({ok:true, cellsWritten:3}), Q.clean({ok:false}), Q.clean({ok:true, notFound:['x']}), Q.clean({ok:true, delegated:true})],
+     groups:Object.keys(Q.groups([['Дата', 'Локація', 'x'], ['2027-01-05', 'Бігова', 1], ['2027-01-09', 'Бігова', 2], ['2026-12-30', 'Бігова', 3], ['2027-01-05', 'Кругла', 4]])).sort(),
+     audit:/_guardCanSkip\(_gl\[_ak\], _as, Date\.now\(\), st\.full\)/.test(fn('_auditExpRun')) && /full:_guardFullDay\(now\), sigs:_auditExpSigs/.test(fn('_auditExpPiggy')) && /return \{\};   \/\/ відмітки не прочитано/.test(fn('_auditExpSigs')),
+     notes:/var NOTES_TICK_EVERY_MS = 8 \* 3600 \* 1000/.test(src) || /NOTES_TICK_EVERY_MS = 8 \*/.test(src), warm:!/DSNAP_WARM_HOUR|_dsWarm/.test(src)},
+    {skip:[true, false, false, false, false, false], clean:[true, false, false, false, true], groups:['Бігова|2026|12', 'Бігова|2027|1', 'Кругла|2027|1'], audit:true, notes:true, warm:true});
+}
+
+// ── v7.759: усі вбудовані скрипти сторінок компілюються (захист від «проковтнутого» коментарем коду) ──
+{
+  const root = path.join(__dirname, '..', '..'), bad = [];
+  fs.readdirSync(root).filter((f) => f.endsWith('.html')).forEach((f) => {
+    const t = fs.readFileSync(path.join(root, f), 'utf8'), re = /<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g; let m, i = 0;
+    while ((m = re.exec(t))){ i++; try { new Function(m[1]); } catch(e){ bad.push(f + ' #' + i + ': ' + e.message); } }
+  });
+  ['locswitch.js', 'fin_dash.js', 'growth.js', 'pl_reconcile.js', 'dev_report.js', 'sw.js'].forEach((f) => { try { new Function(fs.readFileSync(path.join(root, f), 'utf8')); } catch(e){ if (!/import|export/.test(e.message)) bad.push(f + ': ' + e.message); } });
+  check('Фронт v7.759: синтаксис усіх сторінок', 'кожен вбудований <script> і спільні .js компілюються', bad, []);
+}
+
+// ── v7.758: «Помилки» з браузерів, dry-run сум для деплою ──
+if (src.indexOf('\nfunction _clientErrRow(') >= 0){
+  const E = new Function([varLine('DEPLOY_SUM_KEYS'), ...['_clientErrRow', '_deploySumDigest', '_deploySigHash'].map(fn), 'return {_clientErrRow, _deploySumDigest};'].join('\n'))();
+  const row = E._clientErrRow({page:'index.html', msg:'=HYPERLINK("x")', src:'fin_dash.js', line:12, col:5, stack:'a\u0001b', actorId:'69', role:'founder', ver:'7.758', ua:'UA'}, 'T');
+  const d1 = E._deploySumDigest({ok:true, ms:120, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d2 = E._deploySumDigest({ok:true, ms:999, items:[{name:'А', sum:100, was:50}, {name:'Б', sum:25.5}]}), d3 = E._deploySumDigest({ok:true, items:[{name:'А', sum:101, was:50}, {name:'Б', sum:25.5}]});
+  const lsw = fs.readFileSync(path.join(__dirname, '..', '..', 'locswitch.js'), 'utf8');
+  check('Помилки v7.758: рядок аркуша і перехоплення в браузері', 'текст як значення (не формула), керівні символи прибрано, порожня помилка — нічого; locswitch.js ловить error і unhandledrejection',
+    {row:[row[1], row[2], row[3], row[4], row[5], row[6]], empty:E._clientErrRow({msg:'  '}, 'T'), front:[/addEventListener\('error'/.test(lsw), /unhandledrejection/.test(lsw), /action=logClientError/.test(lsw)],
+     route:/action === 'logClientError'\) return jsonOut\(logClientError\(e\)\)/.test(src) && src.indexOf("action === 'logClientError'") < src.indexOf("_authGate(body.action")},
+    {row:['index.html', "'=HYPERLINK(\"x\")", 'fin_dash.js:12:5', 'a b', 69, 'founder'], empty:null, front:[true, true, true], route:true});
+  check('Деплой v7.758: відбиток dry-run сум', 'час (ms) не впливає; зміна суми — інший підпис і сума',
+    {same:d1.sig === d2.sig && d1.sum === d2.sum, n:d1.n, sum:d1.sum, diff:d1.sig !== d3.sig && d3.sum === 176.5},
+    {same:true, n:3, sum:175.5, diff:true});
+}
+
 // ── v7.736: нова дитина в Payment 2027+ — перший порожній рядок групи ──
 if (src.indexOf('\nfunction _payFirstEmptyRow(') >= 0){
   const P = new Function('trim', [varLine('PAY_BASE_YEAR'), fn('_payInsertPlan'), fn('_payFirstEmptyRow'), fn('_payPlaceFor'), fn('_payPlanText'), 'return {_payInsertPlan, _payFirstEmptyRow, _payPlaceFor, _payPlanText};'].join('\n'))((x) => String(x).trim());
@@ -4047,6 +4153,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      d: [C.deny.test('bankBalancesRefresh'), C.deny.test('reconcileApply'), C.deny.test('invoicePatch'), C.deny.test('promoSave'), C.deny.test('saveClient'), C.deny.test('saveEmployee'), C.deny.test('addOpex'), C.deny.test('cfoNotify')],
      bal: /function getBankBalances\(p\)\{\n  if \(_isCeoReq\(p\)\) return CEO_BAL_DENY;/.test(src)},
     {r: [true, true, false, false, true, true, false], m: ['cfo', true, 'CEO', 'director'], d: [true, true, true, true, false, false, false, true], bal: true});
+}
+
+// v7.783: звіт здоров'я — «Нерознесені» без «Лише фінанси», Борщагівки; ГХЗД від УО окремо
+{
+  const H = new Function([fn('_healthGhzdUo'), fn('_healthBankSplit'), 'return _healthBankSplit;'].join('\n'))();
+  const r = H([{iban:'UA813052990000026006016208600', loc:'Осокорки', purpose:'Оплата за освітні послуги ЗДО за листопад 2026', amount:12000.5},
+               {iban:'UA293052990000026006000110737', loc:'Позняки', purpose:'освітні послуги ЗДО за грудень', amount:9000},
+               {iban:'UA263052990000026002026232251', loc:'Тичини', purpose:'Оплата за 11.2026 акт №Ч/2-26/13-11 зг. дог. № Ч/2-26/13', amount:3000},
+               {iban:'UA263052990000026002026232251', loc:'Тичини', purpose:'Оплата за навчання Іванов', amount:5000},
+               {iban:'UA111', loc:'Борщагівка', purpose:'x', amount:1}, {iban:'UA FIN 1', loc:'Пуща', purpose:'x', amount:2},
+               {iban:'UA813052990000026006016208600', loc:'Осокорки', purpose:'Оплата за харчування', amount:700}], {'UAFIN1':1});
+  check('Здоров\'я v7.783: нерознесені', 'ГХЗД від УО (Осокорки 8600 / Позняки 0737 «освітні послуги ЗДО», Тичини 2251 «дог. №Ч/2-26/…») — одним рядком; «Лише фінанси» і Борщагівка — ні',
+    {n:r.ghzd.n, sum:r.ghzd.sum, rest:r.rest.map((x) => x.amount)}, {n:3, sum:24000.5, rest:[5000, 700]});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

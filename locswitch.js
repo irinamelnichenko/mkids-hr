@@ -163,3 +163,23 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
   window.addEventListener('load', function(){ setTimeout(run, 700); });
 })();
+
+// v7.758: JS-помилки браузера → аркуш CRM «Помилки» (бекенд logClientError, без входу). Раз на текст за сесію сторінки, ≤ 10 на завантаження.
+(function(){
+  var U = 'https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec?action=logClientError';
+  var sent = {}, left = 10, VER = '7.783';
+  function user(){ try { var s = JSON.parse(localStorage.getItem('mkids_session') || 'null'); return (s && s.user) || {}; } catch(e){ return {}; } }
+  function send(msg, src, line, col, stack){
+    try {
+      msg = String(msg || ''); if (!msg || left <= 0) return;
+      if (/^Script error\.?$/.test(msg) && !src) return;   // чужі скрипти без деталей
+      var k = msg + '|' + src + '|' + line; if (sent[k]) return; sent[k] = 1; left--;
+      var u = user(), b = JSON.stringify({page:location.pathname.split('/').pop() + location.search.slice(0, 60), msg:msg.slice(0, 500), src:String(src || '').split('/').pop().slice(0, 200),
+        line:line || 0, col:col || 0, stack:String(stack || '').slice(0, 1500), actorId:u.id || '', role:u.role || '', ver:VER, ua:navigator.userAgent.slice(0, 200)});
+      fetch(U, {method:'POST', mode:'no-cors', keepalive:true, headers:{'Content-Type':'text/plain;charset=utf-8'}, body:b}).catch(function(){});
+    } catch(e){}
+  }
+  window.addEventListener('error', function(ev){ if (ev && ev.message) send(ev.message, ev.filename, ev.lineno, ev.colno, ev.error && ev.error.stack); });
+  window.addEventListener('unhandledrejection', function(ev){ var r = ev && ev.reason; send('Promise: ' + (r && r.message || String(r)), '', 0, 0, r && r.stack); });
+  window.mkidsReportError = send;
+})();
