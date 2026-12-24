@@ -2,10 +2,10 @@
 // mkids HR bot — окремий Apps Script проєкт бота «m.kids Кадри» (@mkids_hr_bot). Версія — HRB_VER.
 // Винесено з crm_script.js v7.748: бекенд CRM — 4,2 МБ коду і 7–10 с на запуск кожного виклику; тут ~100 КБ.
 // Дані ті самі: CONFIG («Кадри_Користувачі», «Кадри_Заявки», «Кадри_Залишки_Відпусток», «Користувачі», «Реквізити_Локацій»),
-// HR «2025-2026» (колонка AC «Юрособа»), Drive «Кадри». Логін/пароль при /start перевіряє бекенд CRM (action=authenticate,
+// HR «2025-2026» (колонка AC «Юрособа»). Папки Диска — ID лише в CONFIG «Кадри_Налаштування» (не в коді й не у властивостях). Логін/пароль при /start перевіряє бекенд CRM (action=authenticate,
 // CRM_EXEC_URL) — раз на людину; усі інші кроки CRM не викликають.
 // Script Properties: HR_BOT_TOKEN, HR_WEBHOOK_SECRET, HR_GROUP_CHAT_ID, HR_TOPIC_*, HR_HOOK_URL, CRM_EXEC_URL, HR_ADMIN_KEY,
-//   HR_DRIVE_ROOT_ID, стан діалогів HRST_<tgId>, запити причини HRREJ*_.
+//   стан діалогів HRST_<tgId>, запити причини HRREJ*_.
 // Маршрути: POST ?action=tgHrWebhook&s=<секрет> (Cloudflare-релей /hr → HR_EXEC_URL) · GET ?action=ping ·
 //   POST {action, key:<HR_ADMIN_KEY>} — hrBotSetup / hrBotStatus / hrPurgeRequest / hrBotBench / hrSetConfig ·
 //   POST {action:'hrBootstrap', token} — лише поки HR_BOT_TOKEN і HR_ADMIN_KEY порожні (одноразово).
@@ -15,14 +15,14 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.1';   // v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.2';   // v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
 var HR_RATE_HIST_COL = 28;   // AB — історія ставок (AA = UID); «Юрособа» — після неї (AC)
 var USERS_SHEET_NAME = 'Користувачі';
 var RETIRED_ROLES = ['coo'];
-var HR_CONFIG_KEYS = ['HR_GROUP_CHAT_ID', 'HR_TOPIC_HIRE', 'HR_TOPIC_FIRE', 'HR_TOPIC_VAC', 'HR_TOPIC_SICK', 'HR_TOPICS_CHAT', 'HR_HOOK_URL', 'CRM_EXEC_URL', 'HR_DRIVE_ROOT_ID'];
+var HR_CONFIG_KEYS = ['HR_GROUP_CHAT_ID', 'HR_TOPIC_HIRE', 'HR_TOPIC_FIRE', 'HR_TOPIC_VAC', 'HR_TOPIC_SICK', 'HR_TOPICS_CHAT', 'HR_HOOK_URL', 'CRM_EXEC_URL', 'HR_DRIVE_ROOT_ID'];   // HR_DRIVE_ROOT_ID — застаріла (v1.2: не читається), лишилась, щоб її прибрати
 
 // ── вхід ──────────────────────────────────────────────────────────────────
 function doGet(e){
@@ -43,7 +43,9 @@ function doPost(e){
     else if (b.action === 'hrBotBench')     r = hrBotBench(b);
     else if (b.action === 'hrSetConfig')    r = hrSetConfig(b);
     else if (b.action === 'hrSelfTest')     r = hrSelfTest(b);
-    else if (b.action === 'hrDriveRoot')    r = (function(){ var id = _hrDriveRoot(); return {ok:true, id:id, url:_hrFolderUrl(id)}; })();
+    else if (b.action === 'hrDriveRoot')    r = {ok:true, folders:_hrFolders()};
+    else if (b.action === 'hrDriveCheck')   r = hrDriveCheck();
+    else if (b.action === 'hrTrashEmptyFolder') r = hrTrashEmptyFolder(b);
     else if (b.action === 'hrCrmCheck')     r = (function(){ var t = Date.now(), x = _hrCrmAuth('__hrbot_probe__', 'x'); return {ok:true, crmReachable:!!(x && x.error && !/недоступна|не задано/.test(x.error)), answer:x.error, ms:Date.now() - t}; })();   // зв'язок із CRM (неіснуючий логін)
     else r = {ok:false, error:'Unknown action'};
     return _hrJson(r);
@@ -141,7 +143,7 @@ function _parseUserRow(row){   // без пароля
 //   → exec?action=tgHrWebhook&s=<HR_WEBHOOK_SECRET> (повз _authGate, перевірка — секрет). Свій токен HR_BOT_TOKEN.
 // Прив'язка: /start у приваті → логін → пароль (повідомлення видаляється) → authenticate → «Кадри_Користувачі».
 // Група «m.kids Кадри» з темами: /bind (CFO) → HR_GROUP_CHAT_ID + 4 гілки HR_TOPIC_HIRE/FIRE/VAC/SICK; /topics — перевірка.
-// Заявки → «Кадри_Заявки» (CONFIG), документи → Drive «Кадри»/<Юрособа>/<ПІБ> (без шарингу).
+// Заявки → «Кадри_Заявки» (CONFIG), документи → Drive «Особові справи»/<Юрособа>/<ПІБ> (без шарингу).
 // Накази не генеруються (етап 2): поле «Наказ» = «очікує шаблон».
 // НЕ чіпає Payment / Salary / OPEX / Оплати-Рік / Табель (окремого роуту відсутності персоналу немає).
 // ═══════════════════════════════════════════════════════════════════════════
@@ -151,6 +153,8 @@ var HR_REQ_SHEET = 'Кадри_Заявки';
 var HR_REQ_HEADER = ['ID','Коли','Директор','Локація','Юрособа','Тип','Працівник','Дата з','Дата по','Днів','Оклад','Посада',
   'Статус','Ким опрацьовано','Коли опрацьовано','Попередження','Папка документів','Наказ','TgChatId','TgThreadId','TgMessageId',
   'DirTgId','Причина відхилення','Документи'];
+var HR_SET_SHEET = 'Кадри_Налаштування';
+var HR_SET_HEADER = ['Ключ','Значення','Опис'];
 var HR_VAC_SHEET = 'Кадри_Залишки_Відпусток';
 var HR_VAC_HEADER = ['ПІБ','Юрособа','Залишок днів','Станом на'];
 var HR_LEGAL_HEADER = 'Юрособа';          // колонка HR «2025-2026» (AC), заповнюється вручну
@@ -463,17 +467,43 @@ function _hrFindOrMakeFolder(parentId, name){
   if (l.files && l.files.length) return l.files[0].id;
   return _hrDrive('post', 'https://www.googleapis.com/drive/v3/files?fields=id', JSON.stringify({name:name, mimeType:HR_FOLDER_MIME, parents:[parentId]})).id;
 }
-function _hrDriveRoot(){
-  var id = _hrProp('HR_DRIVE_ROOT_ID');
-  if (id){ try { var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id,trashed'); if (f.id && !f.trashed) return id; } catch(_e){} }
-  id = _hrFindOrMakeFolder('root', 'Кадри');   // папка «Кадри» в корені Диска
-  _hrSetProp('HR_DRIVE_ROOT_ID', id); return id;
+// v1.2: ID папок — лише з «Кадри_Налаштування» (кеш 10 хв). Немає ID або доступу → помилка; запасної папки в корені Диска НЕ створюємо
+var HR_FOLDER_KEYS = {root:'HR_DRIVE_ROOT_ID', templates:'HR_DRIVE_TEMPLATES_ID', files:'HR_DRIVE_FILES_ID', buh:'BUH_DRIVE_ROOT_ID'};
+function _hrFoldersFrom(rows){
+  var m = {}, out = {}; (rows || []).forEach(function(r){ var k = String(r[0] == null ? '' : r[0]).trim(); if (k) m[k] = String(r[1] == null ? '' : r[1]).trim(); });
+  Object.keys(HR_FOLDER_KEYS).forEach(function(n){ var id = m[HR_FOLDER_KEYS[n]] || ''; out[n] = /^[A-Za-z0-9_-]{20,}$/.test(id) ? id : ''; });
+  return out;
+}
+function _hrFolders(){ return _hrCached('folders', function(){ return _hrFoldersFrom(_hrSheet(HR_SET_SHEET, HR_SET_HEADER).getDataRange().getValues().slice(1)); }); }
+function _hrFolderId(n){ var id = _hrFolders()[n]; if (!id) throw new Error('немає ' + HR_FOLDER_KEYS[n] + ' у «' + HR_SET_SHEET + '»'); return id; }
+// справжній шлях документів: «Особові справи»/<Юрособа>/<ПІБ> двічі — та сама папка без дубля; тестова гілка — одразу в кошик.
+// Скоуп drive.file: папок CFO бот не «бачить» (404 на читання), але створювати в них і знаходити власні підпапки може.
+function hrDriveCheck(){
+  var out = {ok:false}, top = '', api = 'https://www.googleapis.com/drive/v3/files/', nm = 'ТЕСТ hrDriveCheck ' + Utilities.getUuid().slice(0, 8);
+  try {
+    var a = _hrEmpFolder(nm, 'ТЕСТ'); top = (_hrDrive('get', api + a + '?fields=parents').parents || [])[0] || '';
+    out.inFiles = (_hrDrive('get', api + top + '?fields=parents').parents || []).indexOf(_hrFolderId('files')) >= 0;
+    out.noDup = _hrEmpFolder(nm, 'ТЕСТ') === a; out.ok = out.inFiles && out.noDup;
+  } catch(e){ out.error = String(e && e.message || e).slice(0, 200); }
+  if (top) try { if (_hrDrive('get', api + top + '?fields=name').name === nm){ _hrDrive('patch', api + top + '?fields=id', JSON.stringify({trashed:true})); out.cleaned = true; } } catch(_c){}
+  return out;
+}
+// {id} — порожню папку, створену ботом, у кошик; папки з «Кадри_Налаштування» — ніколи
+function hrTrashEmptyFolder(p){
+  var id = String(p.id || ''), F = _hrFolders(); if (!/^[A-Za-z0-9_-]{20,}$/.test(id)) return {ok:false, error:'id?'};
+  if (Object.keys(F).some(function(n){ return F[n] === id; })) return {ok:false, error:'папка з налаштувань'};
+  var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id,name,mimeType,trashed');
+  if (f.mimeType !== HR_FOLDER_MIME) return {ok:false, error:'не папка'};
+  if (f.trashed) return {ok:true, already:true, name:f.name};
+  var l = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)&q=' + encodeURIComponent("'" + id + "' in parents and trashed = false"));
+  if (l.files && l.files.length) return {ok:false, error:'папка не порожня'};
+  _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id', JSON.stringify({trashed:true})); return {ok:true, trashed:true, name:f.name};
 }
 function _hrChildFolder(parentId, name){
   name = String(name || '').replace(/[\/\\]/g, '-').trim() || 'без назви';
   return _hrFindOrMakeFolder(parentId, name);
 }
-function _hrEmpFolder(legal, pib){ return _hrChildFolder(_hrChildFolder(_hrDriveRoot(), legal || 'Юрособа не внесено'), pib); }
+function _hrEmpFolder(legal, pib){ return _hrChildFolder(_hrChildFolder(_hrFolderId('files'), legal || 'Юрособа не внесено'), pib); }
 function _hrFolderUrl(id){ return 'https://drive.google.com/drive/folders/' + id; }
 // файл з Telegram → папка працівника; {id, url, name} або {error}
 function _hrSaveTgFile(fileId, ext, docName, legal, pib){
@@ -1007,7 +1037,7 @@ function hrBotSetup(){
   var info = _hrApi('getWebhookInfo', {});
   var out = {ok:!!(sw && sw.ok), bot:'@' + me.result.username, webhook:hook.replace(secret, '***'), telegram:sw && sw.description,
     pending:info && info.result && info.result.pending_update_count, lastError:info && info.result && info.result.last_error_message || '',
-    hrLegalCol:legalCol, group:_hrProp('HR_GROUP_CHAT_ID') || '(не прив\'язано — /bind у групі)', driveRoot:_hrProp('HR_DRIVE_ROOT_ID') || '(створиться з першим документом)'};
+    hrLegalCol:legalCol, group:_hrProp('HR_GROUP_CHAT_ID') || '(не прив\'язано — /bind у групі)', folders:_hrFolders()};
   Logger.log(JSON.stringify(out));
   return out;
 }
@@ -1089,13 +1119,13 @@ function hrBotStatus(){
   var me = _hrApi('getMe', {}), g = _hrProp('HR_GROUP_CHAT_ID'), adm = null;   // v7.747: чи бачить бот звичайні повідомлення групи
   if (g && me && me.ok){ var cm = _hrApi('getChatMember', {chat_id:g, user_id:me.result.id}); if (cm && cm.ok) adm = {status:cm.result.status, canDelete:!!cm.result.can_delete_messages}; }
   var t = {}; HR_TOPIC_ORDER.forEach(function(k){ t[HR_KINDS[k].topic] = _hrProp(HR_KINDS[k].topic) || ''; });
-  return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, readAllGroup:!!(me && me.ok && me.result.can_read_all_group_messages), botInGroup:adm, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, driveRoot:_hrProp('HR_DRIVE_ROOT_ID'),
+  return {ok:true, token:!!_hrProp('HR_BOT_TOKEN'), secret:!!s, readAllGroup:!!(me && me.ok && me.result.can_read_all_group_messages), botInGroup:adm, group:_hrProp('HR_GROUP_CHAT_ID'), topics:t, folders:_hrFolders(),
     webhook:info && info.result ? {url:String(info.result.url || '').replace(s || '@@', '***'), pending:info.result.pending_update_count, lastError:info.result.last_error_message || ''} : info};
 }
 
 // v1.1 hrSelfTest {key, loc?, keep?} — 4 заявки повним сценарієм від імені CFO (відпустка → прийнято, лікарняний → закрито → відхилено,
 //   прийом з 9 документами, звільнення із заявою). Приват CFO — без надсилання (текст у відповіді), група — справжні картки й правки.
-//   Документи — тестові .txt у «Кадри»/<Юрособа>/<ПІБ>. Наприкінці (без keep): hrPurgeRequest кожної заявки, решта повідомлень групи, файли й порожні тестові папки — в кошик.
+//   Документи — тестові .txt у «Особові справи»/<Юрособа>/<ПІБ>. Наприкінці (без keep): hrPurgeRequest кожної заявки, решта повідомлень групи, файли й порожні тестові папки — в кошик.
 function hrSelfTest(p){
   var tg = _hrCfoTgIds()[0]; if (!tg) return {ok:false, error:'немає прив\'язаного CFO'};
   var P = PropertiesService.getScriptProperties(), saved = P.getProperty('HRST_' + tg), out = {ok:true, steps:[], ids:[], files:[]};
@@ -1127,7 +1157,7 @@ function hrSelfTest(p){
     out.decide = [_hrDecide(idV, u, HR_ST.OK, '', ''), _hrDecide(idS, u, HR_ST.NO, 'ТЕСТ: перевірка відхилення', '')];
     out.rows = out.ids.map(function(id){ var r = _hrReqGet(id); if (!r) return {id:id, missing:true}; var o = _hrReqObj(r);
       return {id:id, type:o['Тип'], emp:o['Працівник'], from:o['Дата з'], to:o['Дата по'], days:o['Днів'], status:o['Статус'], legal:o['Юрособа'], docs:String(o['Документи'] || '').split(',').length, folder:!!o['Папка документів'], card:!!o['TgMessageId'], warn:o['Попередження']}; });
-    out.root = _hrFolderUrl(_hrDriveRoot());
+    out.root = _hrFolderUrl(_hrFolderId('files'));
   } catch(err){ out.ok = false; out.error = String(err && err.message || err).slice(0, 300); }
   finally {
     out.priv = _HR_PRIV_LOG.slice(-6); _HR_PRIV_STUB = ''; _HR_FAKE_FILE = false; _HR_PRIV_LOG = null;
@@ -1135,11 +1165,11 @@ function hrSelfTest(p){
     if (!p.keep){
       out.purge = out.ids.filter(Boolean).map(function(id){ var r = hrPurgeRequest({id:id}); return id + ':' + (r.ok ? 'ok' : r.error); });
       out.extraDeleted = 0; sent.forEach(function(m){ var dd = _hrApi('deleteMessage', {chat_id:m.chat, message_id:m.mid}); if (dd && dd.ok) out.extraDeleted++; });
-      var root = _hrProp('HR_DRIVE_ROOT_ID'), parents = {};
+      var keepF = _hrFolders(), parents = {};
       out.files.forEach(function(fid){ try { var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + fid + '?fields=parents'); (f.parents || []).forEach(function(x){ parents[x] = 1; });
         _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + fid + '?fields=id', JSON.stringify({trashed:true})); } catch(_t){} });
       out.foldersTrashed = 0;
-      var tryTrash = function(id){ if (!id || id === root) return; var l = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)&q=' + encodeURIComponent("'" + id + "' in parents and trashed = false"));
+      var tryTrash = function(id){ if (!id || Object.keys(keepF).some(function(n){ return keepF[n] === id; })) return; var l = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)&q=' + encodeURIComponent("'" + id + "' in parents and trashed = false"));
         if (l.files && l.files.length) return; var f = _hrDrive('get', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=parents');
         _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + id + '?fields=id', JSON.stringify({trashed:true})); out.foldersTrashed++; (f.parents || []).forEach(tryTrash); };
       Object.keys(parents).forEach(function(id){ try { tryTrash(id); } catch(_f){} });

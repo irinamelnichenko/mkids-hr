@@ -3965,6 +3965,20 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {crmHr: [], stub: {ok: true, moved: true, note: 'hrbot'}, noCrmInSteps: true, login: true, bootOnce: true, noTokenOut: true, noGetLoc: true, size: true, canon: 'Позняки'});
 }
 
+// hrbot v1.2: папки Диска — лише з «Кадри_Налаштування»
+{
+  const H = fnFrom(HSRC), A = 'A'.repeat(33), B = 'B'.repeat(33);
+  const mk = (F) => new Function('_hrFolders', 'HR_SET_SHEET', '_hrDrive', [varLineFrom(HSRC)('HR_FOLDER_KEYS'), varLineFrom(HSRC)('HR_FOLDER_MIME'), H('_hrFoldersFrom'), H('_hrFolderId'), H('hrTrashEmptyFolder'), 'return {from:_hrFoldersFrom, id:_hrFolderId, trash:hrTrashEmptyFolder};'].join('\n'))(() => F, 'S',
+    (m, u) => (m === 'patch' ? {} : /[?]pageSize/.test(u) ? {files: u.indexOf('C'.repeat(33)) > 0 ? [{id: 'x'}] : []} : {id: 'x', name: 'n', mimeType: 'application/vnd.google-apps.folder'}));
+  const M = mk({root: A, files: ''}); let err = ''; try { M.id('files'); } catch (e){ err = e.message; }
+  check('кадри hrbot v1.2: папки', 'ID лише з аркуша; немає ID → помилка, а не нова папка в корені; прибирання не чіпає папок із налаштувань і непорожніх; у коді ID папок немає',
+    {from: M.from([['HR_DRIVE_ROOT_ID', ' ' + A + ' '], ['HR_DRIVE_FILES_ID', B], ['HR_DRIVE_TEMPLATES_ID', 'сміття'], ['', 'x']]), err: /HR_DRIVE_FILES_ID/.test(err),
+     keep: M.trash({id: A}).ok, full: M.trash({id: 'C'.repeat(33)}).ok, empty: M.trash({id: B}).ok,
+     noRoot: !/_hrFindOrMakeFolder\('root'|_hrDriveRoot|_hrProp\('HR_DRIVE/.test(HSRC), files: /_hrFolderId\('files'\)/.test(H('_hrEmpFolder')), selfTest: /keepF\[n\] === id/.test(H('hrSelfTest')),
+     noIds: !/['"]1[A-Za-z0-9_-]{32}['"]/.test(HSRC)},
+    {from: {root: A, templates: '', files: B, buh: ''}, err: true, keep: false, full: false, empty: true, noRoot: true, files: true, selfTest: true, noIds: true});
+}
+
 // v7.750: прибирання старих ключів бота «Кадри» в CRM
 {
   const L = new Function(varLine('HR_LEGACY_KEYS') + '\n' + fn('_hrLegacyKey') + '\nreturn _hrLegacyKey;')();
