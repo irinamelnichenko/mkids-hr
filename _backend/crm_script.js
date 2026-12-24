@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.811
+// m.kids CRM — Google Apps Script v7.812
+// v7.812: «Боржники» — повідомлення о 13:00 (рішення CFO), не раніше; тексти рахуються заздалегідь з 12:40; збій — повтор після 13:00 раз на годину.
 // v7.811: квота ≤50 хв — нічні гарантії: поточний місяць щоночі, сусідній — раз на тиждень на локацію (на межі місяців щоночі), ≤5 хв за ніч, недороблене — першим наступної ночі;
 //   дашборд вдень — раз на 4 год; «Боржники» — один розрахунок з 12:30, збій локації — повтор раз на годину. EXPORT_OWNER=new: журнал вибуття не пишеться, кнопка «Захист CFO» відмовляє.
 // v7.810: syncExport не віддає «Кадри_Налаштування» (ID папок Диска) — його читає лише бот кадрів.
@@ -5204,7 +5205,7 @@ function _invCfoLinkFromMessage(msg){
 var BANK_GROUPS_PROP = 'BANK_GROUPS';
 var BANK_SEND_HOUR   = 16;
 var BANK_DEBT_DAYS   = [6, 9, 12, 15, 18, 21, 24, 27, 30];   // v7.663: лише для ручних дій (1–5 числа — без боржників); розсилка — щодня, див. BANK_DEBT_HOUR
-var BANK_DEBT_HOUR = 12.5, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 170000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
+var BANK_DEBT_HOUR = 13, BANK_DEBT_PREP_MIN = 20, BANK_DEBT_UNTIL = 20, BANK_DEBT_FROM_DAY = 6, BANK_DEBT_TICK_MS = 170000, BANK_DEBT_TRIG_NAME = 'боржники «Банк» (на invoiceQueueTick)';
 var BANK_QUEUE_DAYS  = 45;
 var BANK_DEBT_MIN    = 10;            // < 10 ₴ — залишки округлення (як на дашборді, v7.500); лише «можливо вигаданий борг»
 var BANK_DEBT_LIST_MIN = 1;           // v7.546: у списку боржників — усі, навіть дрібні суми (≥ 1 ₴ після округлення до гривні)
@@ -6166,26 +6167,40 @@ function bankSalaryPreview(p){
 
 // v7.663: «Боржники» щодня з 6-го о 08:00 — на invoiceQueueTick (новий тригер не потрібен): локації, яким сьогодні ще не пішло, по черзі, до 100 с за тік
 function _bankDebtDue(hour, day, autoBusy, bankDay){ return bankDay !== false && hour >= BANK_DEBT_HOUR && hour < BANK_DEBT_UNTIL && day >= BANK_DEBT_FROM_DAY && !autoBusy; }   // v7.715: bankDay=false (сб/нд) — ні
+function _bankDebtPrepDrop(loc){ try { CacheService.getScriptCache().remove(_bankDebtKey(loc, Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'))); } catch(_e){} }   // CFO змінила список — о 13:00 перерахувати
+function _bankDebtKey(loc, today){ return 'bdebt_' + _guardHash(loc) + '_' + today; }
+// v7.812: за 20 хв до 13:00 рахуємо тексти в кеш (нічого не надсилаємо), о 13:00 перший тік лише надсилає; тексту в кеші немає — рахує тоді ж.
 function _bankDebtPiggy(){
   var now = new Date(), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')) + Number(Utilities.formatDate(now, 'Europe/Kiev', 'm')) / 60, day = Number(Utilities.formatDate(now, 'Europe/Kiev', 'd'));
-  if (hour < BANK_DEBT_HOUR || hour >= BANK_DEBT_UNTIL) return;   // v7.811: поза вікном нічого не читаємо
+  var prep = hour < BANK_DEBT_HOUR;
+  if (hour < BANK_DEBT_HOUR - BANK_DEBT_PREP_MIN / 60 || hour >= BANK_DEBT_UNTIL) return;   // v7.811: поза вікном нічого не читаємо
   var P = PropertiesService.getScriptProperties(), today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   if (P.getProperty('BANK_DEBT_DONE') === today) return;   // v7.811: сьогодні вже всім — до завтра
   var ast = _rcAutoOn() ? _rcAutoLoad() : null, autoBusy = !!(ast && ast.pos < (ast.queue || []).length && (Date.now() - (ast.at || 0)) < 36 * 3600000);
-  if (!_bankDebtDue(hour, day, autoBusy, _invBankDayKyiv(now)) || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
+  if (!_bankDebtDue(prep ? BANK_DEBT_HOUR : hour, day, autoBusy, _invBankDayKyiv(now)) || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
   var g = _bankGroups();
   var left = Object.keys(g).filter(function(l){ return _bankLive(l) && String(_bankState(l).debtSent || '') < today; });
-  if (!left.length){ P.setProperty('BANK_DEBT_DONE', today); return; }
-  var tr = {}; try { tr = JSON.parse(P.getProperty('BANK_DEBT_TRY') || '{}') || {}; } catch(_t){} if (tr.day !== today) tr = {day:today, at:{}};
-  left = left.filter(function(l){ return _hourlyOk(tr.at[l], Date.now()); });   // v7.811: локація зі збоєм — повтор не частіше разу на годину
+  if (!left.length){ if (!prep) P.setProperty('BANK_DEBT_DONE', today); return; }
+  var tr = {}; try { tr = JSON.parse(P.getProperty('BANK_DEBT_TRY') || '{}') || {}; } catch(_t){} if (tr.day !== today) tr = {day:today, at:{}, prep:{}};
+  if (!tr.prep) tr.prep = {};
+  left = left.filter(function(l){ return prep ? !tr.prep[l] : _hourlyOk(tr.at[l], Date.now()); });   // v7.811: локація зі збоєм — повтор не частіше разу на годину
   if (!left.length) return;
   var lk = LockService.getUserLock(); if (!lk.tryLock(0)) return;
-  _XM = {};   // v7.697: картки, «Оплати-Рік», табель допів — один раз на всі групи (було: на кожну з 13)
+  var C = CacheService.getScriptCache(); _XM = {};   // v7.697: картки, «Оплати-Рік», табель допів — один раз на всі групи (було: на кожну з 13)
   try { var t0 = Date.now();
     for (var i = 0; i < left.length && Date.now() - t0 < BANK_DEBT_TICK_MS; i++){
-      if (String(_bankState(left[i]).debtSent || '') >= today) continue;   // інший тік встиг
-      tr.at[left[i]] = Date.now(); P.setProperty('BANK_DEBT_TRY', JSON.stringify(tr));
-      _bankDaily__impl({debtDaily:true, loc:left[i], kinds:['debt']});
+      var loc = left[i], st = _bankState(loc), k = _bankDebtKey(loc, today); if (String(st.debtSent || '') >= today) continue;   // інший тік встиг
+      if (prep){
+        var pv = _cacheVer('pay'); tr.prep[loc] = 1; P.setProperty('BANK_DEBT_TRY', JSON.stringify(tr));
+        var x = ((_bankDaily__impl({debtDaily:true, loc:loc, kinds:['debt'], dryRun:true}) || {}).locs || {})[loc];
+        if (x && !x.error && x.texts && x.texts.debt) try { C.put(k, JSON.stringify({t:x.texts.debt, n:x.debtNames || [], v:pv}), 7200); } catch(_c){}   // не вмістилось — порахує о 13:00
+        continue;
+      }
+      tr.at[loc] = Date.now(); P.setProperty('BANK_DEBT_TRY', JSON.stringify(tr));
+      var h = null; try { h = JSON.parse(C.get(k) || 'null'); } catch(_j){}
+      if (!h || h.v !== _cacheVer('pay')){ _bankDaily__impl({debtDaily:true, loc:loc, kinds:['debt']}); continue; }
+      var sent = 0; h.t.forEach(function(t){ if (_bankSend(loc, t, 'debt', h.n).ok) sent++; });
+      if (sent || !h.t.length){ st = _bankState(loc); st.debtSent = today; _bankStateSave(loc, st); }   // жодне не пішло — повтор за годину
     } }
   finally { _XM = null; lk.releaseLock(); }
 }
@@ -6365,6 +6380,7 @@ function bankDebtHold(body){
   var h = _bankHold(loc).filter(function(n){ return _dopAnKid(n) !== _dopAnKid(name); });
   if (body.on !== false) h.push(name);
   PropertiesService.getScriptProperties().setProperty('BANK_DEBT_HOLD_' + loc, JSON.stringify(h));
+  _bankDebtPrepDrop(loc);   // v7.812
   return {ok:true, loc:loc, hold:h};
 }
 // POST {action:'bankEntryAdjust', actorId, loc, name, amount, note} — v7.560: поправка до сплаченого вступного дитини (amount 0 / порожньо — зняти). Payment не змінюється.
@@ -6376,6 +6392,7 @@ function bankEntryAdjust(body){
   Object.keys(r).forEach(function(n){ if (_dopAnKid(n) === _dopAnKid(name)) delete r[n]; });
   if (amt) r[name] = {amount:amt, note:String(body.note || ''), at:formatDate(new Date())};
   PropertiesService.getScriptProperties().setProperty('BANK_ENTRY_ADJ_' + loc, JSON.stringify(r));
+  _bankDebtPrepDrop(loc);   // v7.812
   return {ok:true, loc:loc, adj:r};
 }
 // POST {action:'bankDebtCheckSend', actorId, loc, header} — v7.561: актуальний список боржників зараз у тему Боржники з рядком-проханням зверху;
@@ -12256,7 +12273,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.811', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.812', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв

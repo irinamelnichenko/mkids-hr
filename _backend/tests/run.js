@@ -2931,7 +2931,7 @@ if (src.indexOf('RC_PEND_FLOOR') >= 0){
 if (src.indexOf('function _bankDebtDue(') >= 0){
   const F = new Function(varLine('BANK_DEBT_HOUR') + '\n' + fn('_bankDebtDue') + '\nreturn _bankDebtDue;')();
   check('«Боржники» щодня v7.664', '13:00–19:59 з 6-го; не 1–5 числа, не зранку, не поки йде автовнесення',
-    [F(13, 6, false), F(19, 31, false), F(12, 10, false), F(20, 10, false), F(14, 5, false), F(14, 7, true)], [true, true, false, false, false, false]);
+    [F(13, 6, false), F(19, 31, false), F(12.99, 10, false), F(20, 10, false), F(14, 5, false), F(14, 7, true)], [true, true, false, false, false, false]);
 }
 if (src.indexOf('function _bankWeekendBlocked(') >= 0){
   const F = new Function(varLine('BANK_WEEKEND_QUIET') + '\n' + fn('_bankWeekendBlocked') + '\n' + varLine('BANK_DEBT_HOUR') + '\n' + fn('_bankDebtDue') + '\nreturn {W:_bankWeekendBlocked, D:_bankDebtDue};')();
@@ -4110,16 +4110,20 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      ord: [G.ord(['А', 'Б', 'В'], JSON.stringify({locs: ['А', 'Б', 'В'], pos: 2})), G.ord(['А', 'Б'], JSON.stringify({locs: ['А', 'Б'], pos: 2})), G.ord(['А', 'Б'], null), G.ord(['А'], '{')]},
     {cur: 7, next: [1, 1, 1], edge: [7, 7, 1, 1, 7, 7], soft: [true, true, false, false], s: [true, false, false, false], ord: [['В', 'А', 'Б'], ['А', 'Б'], ['А', 'Б'], ['А']]});
 
-  const B = (st, hm, fail) => { const calls = [], bs = {}; let t = 0;
-    const F = new Function('PropertiesService', 'Utilities', 'LockService', '_rcAutoOn', '_rcAutoLoad', '_invBankDayKyiv', '_rcAutoCanStart', '_bankGroups', '_bankLive', '_bankState', '_bankDaily__impl', '_tgErr',
-      'var _EXEC_T0 = 0, _XM = null, BANK_DEBT_TICK_MS = 170000;\n' + varLine('BANK_DEBT_HOUR') + '\n' + fn('_hourlyOk') + fn('_bankDebtDue') + '\n' + fn('_bankDebtPiggy') + '\nreturn _bankDebtPiggy;')(
+  const B = (st, hm, o) => { o = o || {}; const sent = [], calc = [], bs = {}, cache = {}; let ver = 1, t = 0;
+    const F = new Function('PropertiesService', 'Utilities', 'LockService', 'CacheService', '_rcAutoOn', '_rcAutoLoad', '_invBankDayKyiv', '_rcAutoCanStart', '_bankGroups', '_bankLive', '_bankState', '_bankStateSave', '_bankDaily__impl', '_bankSend', '_cacheVer', '_guardHash',
+      'var _EXEC_T0 = 0, _XM = null, BANK_DEBT_TICK_MS = 170000;\n' + varLine('BANK_DEBT_HOUR') + '\n' + fn('_hourlyOk') + fn('_bankDebtDue') + '\n' + fn('_bankDebtKey') + '\n' + fn('_bankDebtPiggy') + '\nreturn _bankDebtPiggy;')(
       {getScriptProperties: () => ({getProperty: (k) => st[k] || null, setProperty: (k, v) => { st[k] = v; }})}, {formatDate: (d, z, f) => f === 'H' ? String(hm[0]) : f === 'm' ? String(hm[1]) : f === 'd' ? '24' : '2026-12-24'},
-      {getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})}, () => false, () => null, () => true, () => true, () => { t++; return {А: 1, Б: 1}; }, () => true, (l) => bs[l] || {}, (o) => { calls.push(o.loc); if (o.loc !== fail) bs[o.loc] = {debtSent: '2026-12-24'}; }, () => {});
-    return {run: (h) => { if (h) hm = h; F(); }, calls, st, reads: () => t}; };
-  const a = B({}, [12, 25]); a.run(); const early = a.calls.length; a.run([12, 30]); a.run([12, 35]); const rd = a.reads(); a.run([12, 40]); a.run([14, 0]);
-  const b = B({}, [12, 30], 'Б'); b.run(); b.run([12, 35]); b.run([12, 40]); const n1 = b.calls.length; const tr = JSON.parse(b.st.BANK_DEBT_TRY); tr.at['Б'] -= 2 * H; b.st.BANK_DEBT_TRY = JSON.stringify(tr); b.run([13, 45]);
-  check('«Боржники» v7.811', 'один розрахунок з 12:30, далі нічого не читаємо; збій локації — повтор за годину, інші не повторюються',
-    {early, calls: a.calls, reads: a.reads() - rd, done: a.st.BANK_DEBT_DONE, n1, retry: b.calls, notDone: !b.st.BANK_DEBT_DONE}, {early: 0, calls: ['А', 'Б'], reads: 0, done: '2026-12-24', n1: 2, retry: ['А', 'Б', 'Б'], notDone: true});
+      {getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})}, {getScriptCache: () => ({get: (k) => cache[k] || null, put: (k, v) => { cache[k] = v; }})}, () => false, () => null, () => o.workday !== false, () => true, () => { t++; return {А: 1, Б: 1}; }, () => true,
+      (l) => bs[l] || {}, (l, x) => { bs[l] = x; }, (q) => { calc.push(q.loc); if (q.dryRun) return {locs: {[q.loc]: q.loc === o.calcFail ? {error: 'x'} : {texts: {debt: ['T']}, debtNames: ['д']}}}; sent.push(q.loc + hm.join(':')); if (q.loc !== o.calcFail) bs[q.loc] = {debtSent: '2026-12-24'}; return {}; },
+      (l) => { sent.push(l + hm.join(':')); return {ok: l !== o.sendFail}; }, () => ver, (x) => x);
+    return {at: (h, m) => { hm = [h, m]; F(); }, sent, calc, st, reads: () => t, bump: () => { ver++; }, later: () => { const y = JSON.parse(st.BANK_DEBT_TRY); Object.keys(y.at).forEach((k) => { y.at[k] -= 2 * H; }); st.BANK_DEBT_TRY = JSON.stringify(y); }}; };
+  const a = B({}, [0, 0]); [[12, 35], [12, 40], [12, 45], [12, 59]].forEach((x) => a.at(...x)); const early = a.sent.length, c1 = a.calc.length; [[13, 0], [13, 5]].forEach((x) => a.at(...x)); const rd = a.reads(); a.at(13, 10); a.at(19, 0);
+  const b = B({}, [0, 0], {sendFail: 'Б'}); b.at(12, 40); b.at(13, 0); b.at(13, 5); const n1 = b.sent.length; b.later(); b.at(14, 5);
+  const c = B({}, [0, 0], {calcFail: 'Б'}); c.at(12, 40); c.at(12, 45); c.at(13, 0); const d = B({}, [0, 0]); d.at(12, 40); d.bump(); d.at(13, 0); const e = B({}, [0, 0]); e.at(13, 2); const w = B({}, [0, 0], {workday: false}); w.at(12, 45); w.at(13, 0);
+  check('«Боржники» v7.812: рівно о 13:00', 'до 13:00 лише розрахунок, надсилання з кешу о 13:00 без перерахунку; збій — повтор за годину; нова оплата після розрахунку — перерахунок; вихідний — ні',
+    {early, c1, sent: a.sent, calc: a.calc.length, idle: a.reads() - rd, done: a.st.BANK_DEBT_DONE, n1, retry: b.sent, cf: [c.calc, c.sent], fresh: [d.calc.length, d.sent], noPrep: e.sent, wk: w.sent.length + w.calc.length},
+    {early: 0, c1: 2, sent: ['А13:0', 'Б13:0'], calc: 2, idle: 0, done: '2026-12-24', n1: 2, retry: ['А13:0', 'Б13:0', 'Б14:5'], cf: [['А', 'Б', 'Б'], ['А13:0', 'Б13:0']], fresh: [4, ['А13:0', 'Б13:0']], noPrep: ['А13:2', 'Б13:2'], wk: 0});
 
   const own = (f, args, v) => { let touched = 0; const T = () => { touched++; throw new Error('TOUCH'); };
     const X = new Function('_ownerNew', '_ownerOff', 'LockService', 'getCRMSpreadsheet', 'Logger', '_tgErr', fn('snapshotPaymentRosterAndLogDepartures') + '\n' + (/function _nightlyDepartureSnapshot__impl\(.*/.exec(src)[0]) + '\n' + fn('_xProtApply') + '\nreturn ' + f + ';')(
