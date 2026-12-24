@@ -1,5 +1,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.799
+// m.kids CRM — Google Apps Script v7.800
+// v7.800: «Оплати-Рік» — нічний перезбір пише в сам аркуш по локаціях (було: тимчасовий аркуш і підміна — з 18.12 запис обривався, помилка губилась у лозі); збій — у TG_Err.
+//   Перемикачі переходу RC_OWNER (банк: рознесення, групи карток) і EXPORT_OWNER (експорти в Payment і Salary): немає / old — стара працює як завжди, new — не робить нічого. setOwnerSwitch — лише CFO.
+//   Дзеркало: BANK_STATE_*, NOTES_DIRTY, INV_AUTO_LAST, expguard_state, OPX_SUG_GREEN, OPX_AUTO_LAST; LEADS_MIRROR_ID — лише якщо власник таблиці = власник скрипта.
 // v7.799: дзеркало — OPX_PEND_(FROM|FILE), LOC_GEO; shareSa — головному акаунту нової системи редактор на три JSON-черги, черга OPEX і «Комплектація» — перегляд трьом акаунтам (лише файли, власник яких — власник скрипта).
 // v7.798: issueUserToken (id, лише токен синхронізації) — вхід старої для людини, що працює через проксі нової: журнали знають автора, директор — лише своя локація; syncExport mode=props + SICK_SPLIT_KEEP, SICK_ONE_ROW і назви локацій із пробілом (BANK_DEBT_HOLD_Школа …).
 // v7.797: перехід на нову систему — перемикач «лише читання» для старого фронту (SYSTEM_READONLY; setSystemReadonly — лише CFO id 1; getSystemMode); записи → MOVED «Система переїхала: …»; тригери, вебхуки, проксі нової (n2.) працюють; для n2. без authStale.
@@ -11776,9 +11779,14 @@ var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 // v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
-var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|OPX_PEND_(FROM|FILE)|LOC_GEO|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
+var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|OPX_PEND_(FROM|FILE)|LOC_GEO|BANK_STATE_[^\r\n\t]{1,60}|NOTES_DIRTY|INV_AUTO_LAST|expguard_state|OPX_SUG_GREEN|OPX_AUTO_LAST|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
 var SYNC_SA_EMAIL = 'mkids-system@mkids-system.iam.gserviceaccount.com';
 var SYNC_SA_MORE = ['mkids-system-2@mkids-system.iam.gserviceaccount.com', 'mkids-system-3@mkids-system.iam.gserviceaccount.com'];
+// v7.800: чи власник файлу той самий, що у файлу, який створив сам скрипт. Не визначено — ні.
+function _sameOwner(id, ownId){
+  try { var a = DriveApp.getFileById(id).getOwner(), b = DriveApp.getFileById(ownId).getOwner();
+    var x = a ? String(a.getEmail() || '').toLowerCase() : '', y = b ? String(b.getEmail() || '').toLowerCase() : ''; return !!x && x === y; } catch(_e){ return false; }
+}
 // v7.799: план доступів (чиста, тест). Лише ці чотири файли й три акаунти; нічого не забирає.
 function _shareSaPlan(ids, komplId){
   return [{key:'FIN_SNAP_FILE', id:ids.FIN_SNAP_FILE, edit:[SYNC_SA_EMAIL], view:[]}, {key:'RC_PEND_FILE', id:ids.RC_PEND_FILE, edit:[SYNC_SA_EMAIL], view:[]},
@@ -11817,6 +11825,7 @@ function syncExport(p){
   if (mode === 'props'){   // v7.795: лише відкладений борг і поправки вступного (потік 2) — інших властивостей (там секрети) не віддаємо ніколи
     var all = PropertiesService.getScriptProperties().getProperties(), pr = {};
     Object.keys(all).forEach(function(k){ if (SYNC_PROPS_RE.test(k) && !(SYNC_PROPS_DENY_RE.test(k) && !/^(BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)/.test(k))) pr[k] = all[k]; });
+    if (all.LEADS_MIRROR_ID && _sameOwner(all.LEADS_MIRROR_ID, all.FIN_SNAP_FILE)) pr.LEADS_MIRROR_ID = all.LEADS_MIRROR_ID;   // v7.800: чужу таблицю (маркетолог) не віддаємо
     return {ok:true, props:pr, ms:Date.now() - t0};
   }
   var fid = SYNC_FILES[String(p.file || '')]; if (!fid) return {ok:false, error:'file: crm | config | hr'};
@@ -11992,7 +12001,7 @@ function _sysMoved(){ return {ok:false, code:'MOVED', error:'Система пе
 function _sysIsWrite(action, method, p){
   var a = String(action || '');
   if (String(method) === 'GET') return CEO_GET_WRITE_RE.test(a) || /^(opexNormsExtract|repair|backup|generateInvoicePDF)/.test(a) || String((p && p.dryRun) || '') === 'false';
-  return !(/^get/i.test(a) || a === 'authenticate' || a === 'setSystemReadonly' || FOUNDER_POST_READ.indexOf(a) !== -1);
+  return !(/^get/i.test(a) || a === 'authenticate' || a === 'setSystemReadonly' || a === 'setOwnerSwitch' || FOUNDER_POST_READ.indexOf(a) !== -1);
 }
 function _sysService(token){
   var a = _CURRENT_AUTH;
@@ -12001,6 +12010,27 @@ function _sysService(token){
 function _sysReadonlyGate(action, token, method, p){
   if (!_sysIsWrite(action, method, p) || !_sysReadonlyOn() || _sysService(token)) return null;
   return _sysMoved();
+}
+// v7.800: ПЕРЕМИКАЧІ ПЕРЕХОДУ. Властивості RC_OWNER / EXPORT_OWNER: 'new' — роботу веде нова система, стара її НЕ робить; немає або інше — стара (як завжди).
+//   RC_OWNER — «Залишилось рознести» (надходження й витрати), автовнесення, групи карток з Payment. EXPORT_OWNER — усі ЗАПИСИ експортів допів, знижок,
+//   харчування, предметників у Payment і Salary (тригери, черга, веб) і зведення «Оплати» (06:00, syncPayments, по одній локації). dryRun працює. Тригери, RC_AUTO_APPLY, черга DOPQ| не змінюються — повернення на old продовжує з того ж місця.
+//   У дзеркало НЕ віддавати: нова виконує цей самий код в емуляторі, і 'new' зупинив би її власні експорти.
+var OWNER_KEYS = ['RC_OWNER', 'EXPORT_OWNER'];
+function _ownerNew(key){ try { return PropertiesService.getScriptProperties().getProperty(key) === 'new'; } catch(_e){ return false; } }
+function _ownerOff(key){ return {ok:false, code:'OWNER_NEW', off:true, key:key, error:(key === 'RC_OWNER' ? 'Рознесення банку' : 'Експорти в Payment і Salary та зведення «Оплати»') + ' веде нова система: ' + NEW_SYSTEM_URL}; }
+var RC_OWNER_ACT_RE = /^(rcPend[A-Z]\w*|opexPend[A-Z]\w*|rcAutoSet|opexAutoSet)$/;
+function _ownerGate(action){ return RC_OWNER_ACT_RE.test(String(action || '')) && _ownerNew('RC_OWNER') ? _ownerOff('RC_OWNER') : null; }
+// POST {action:'setOwnerSwitch', key, to:'old'|'new'} — лише справжній вхід CFO (id 1); без key — лише стан.
+function setOwnerSwitch(body){
+  var a = _CURRENT_AUTH; body = body || {};
+  if (!a || Number(a.id) !== 1 || a.t === 1 || _roleKey(a.role) !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Перемикає лише CFO'};
+  var P = PropertiesService.getScriptProperties();
+  if (body.key !== undefined){
+    if (OWNER_KEYS.indexOf(body.key) < 0 || (body.to !== 'old' && body.to !== 'new')) return {ok:false, error:'key: ' + OWNER_KEYS.join(' | ') + ', to: old | new'};
+    var was = _ownerNew(body.key) ? 'new' : 'old'; P.setProperty(body.key, body.to);
+    P.setProperty('OWNER_SWITCH_LAST', JSON.stringify({at:new Date().toISOString(), key:body.key, from:was, to:body.to}));
+  }
+  var o = {ok:true}; OWNER_KEYS.forEach(function(k){ o[k] = _ownerNew(k) ? 'new' : 'old'; }); return o;
 }
 function getSystemMode(){ var on = _sysReadonlyOn(); return {ok:true, readOnly:on, url:on ? NEW_SYSTEM_URL : ''}; }
 // POST {action:'setSystemReadonly', on:true|false} — лише справжній вхід CFO (id 1) або термінал; actorId без токена не приймаємо.
@@ -12164,7 +12194,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.799', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.800', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12432,6 +12462,8 @@ function doPost(e) {
     if (_g) return jsonOut(_g);
     var _ro = _sysReadonlyGate(body.action, body.token || '', 'POST', body); if (_ro) return jsonOut(_ro);   // v7.797
     if (body.action === 'setSystemReadonly') return jsonOut(setSystemReadonly(body));   // v7.797
+    if (body.action === 'setOwnerSwitch') return jsonOut(setOwnerSwitch(body));   // v7.800
+    var _ow = _ownerGate(body.action); if (_ow) return jsonOut(_ow);   // v7.800 RC_OWNER=new
     if (!_founderPostAllowed(body) && _isFounderReq(body)) return jsonOut(FOUNDER_READONLY);   // v7.404
     if (CEO_WRITE_DENY_RE.test(String(body.action || '')) && !_ceoReadAction(body.action, 'POST') && _isCeoReq(body)) return jsonOut(CEO_DENY);   // v7.782
     if (!_legalPostAllowed(body) && _isLegalReq(body)) return jsonOut(LEGAL_READONLY);   // v7.731
@@ -13196,6 +13228,7 @@ function _nameFoldTight(s){ return _nameFold(s).replace(/\s+/g, ''); }
 // v7.220: делегує у _nameFold — тепер лапки теж зводяться.
 function _syncNormPib(s){ return _nameFold(s); }
 function syncCardGroupsFromPayment(body){
+  if (_ownerNew('RC_OWNER')) return (body && body.dryRun === false) ? _ownerOff('RC_OWNER') : {ok:true, dryRun:true, off:true, changes:[]};   // v7.800
   body = body || {};
   var loc    = String(body.loc || '').trim();
   var dryRun = (body.dryRun !== false);            // TRUE за замовчуванням
@@ -18063,6 +18096,7 @@ function _auditExpRun(){
 //   о 09:00 — один звіт за день. Вмикає auditExportsSetup (властивість AUDIT_EXP_ON=1).
 function _auditExpPhase(hour){ hour = Number(hour); return (hour >= AUDIT_EXP_START_HOUR && hour < AUDIT_EXP_END_HOUR) ? 'run' : (hour >= AUDIT_EXP_REPORT_HOUR ? 'report' : 'idle'); }
 function _auditExpPiggy(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   var P = PropertiesService.getScriptProperties(); if (P.getProperty('AUDIT_EXP_ON') !== '1') return;
   var now = new Date(), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), day = _auditExpDay();
   var phase = _auditExpPhase(hour);   // v7.614: 'run' лише вночі; 'report' — один раз о 9:00; решта доби — нічого
@@ -19192,6 +19226,7 @@ function _paymentLayout(cpm){
 }
 
 function _aggregatePayments__impl() {
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800: «Оплати» пише нова
   var configSS = SpreadsheetApp.openById(CONFIG_SHEET_ID);
   var configSheet = configSS.getSheets()[0];
   var configData = configSheet.getDataRange().getValues();
@@ -19229,6 +19264,7 @@ function _aggregatePayments__impl() {
     pub = _publishAggregate(crmSS, SHEET_PAYMENTS, writePaymentsHeader, allRows, 18, {});   // v7.223: 17→18 («Група як у файлі»)
   } catch(pubErr) {
     Logger.log('❌ Публікацію «%s» скасовано: %s', SHEET_PAYMENTS, pubErr && pubErr.message);
+    try { _tgErr('aggregatePayments', pubErr); } catch(_te){}   // v7.800: збій не губиться
     return {ok:false, error:String(pubErr && pubErr.message || pubErr),
             rows:allRows.length, errors:errors, aborted:true, month:monthName};
   }
@@ -20313,6 +20349,7 @@ var _VAC_GUARD_BATCH = 4;   // локацій за один запуск (× 2 �
 var _VAC_GUARD_KEY   = 'vacguard_state';
 
 function _nightlyVacExportGuarantee__impl(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   _vacGuardDeleteContinuations();   // прибрати відпрацьовані continuation-тригери з минулого разу
   var props = PropertiesService.getScriptProperties();
   var locs = [];
@@ -20390,6 +20427,7 @@ function _guardDue(next, now){ var n = Number(next) || 0; return n > 0 && now >=
 var GUARD_NIGHT_END_HOUR = 7;   // v7.794: продовження пачок гарантій — лише вночі (00:00–07:00), раз на ніч
 function _guardNight(d){ return Number(Utilities.formatDate(d || new Date(), 'Europe/Kiev', 'H')) < GUARD_NIGHT_END_HOUR; }
 function _guardPiggy(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   var P = PropertiesService.getScriptProperties(), now = Date.now();
   if (!_guardNight(new Date(now))) return;
   if (!_rcAutoCanStart(_EXEC_T0, now)) return;
@@ -20401,6 +20439,7 @@ function _guardPiggy(){
 }
 
 function _vacGuardRunBatch(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   var props = PropertiesService.getScriptProperties();
   var raw = props.getProperty(_VAC_GUARD_KEY);
   if (!raw){ Logger.log('[vacGuard] нема стану — пропуск'); return; }
@@ -20460,6 +20499,7 @@ var _EXP_GUARD_KEY   = 'expguard_state';
 var _EXP_GUARD_LAST_KEY = 'expguard_last';   // v7.266: підсумок останнього прогону
 
 function _nightlyExportGuarantee__impl(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   _expGuardDeleteContinuations();          // прибрати спент-тригери з минулого разу
   var props = PropertiesService.getScriptProperties();
   // v7.263: БЕЗ фільтра типу — беремо ВСІ локації реєстру.
@@ -20500,6 +20540,7 @@ function _nightlyExportGuarantee__impl(){
 function _exportGuardBatch(){ _expGuardRunBatch(); }
 
 function _expGuardRunBatch(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.800
   var props = PropertiesService.getScriptProperties();
   var raw = props.getProperty(_EXP_GUARD_KEY);
   if (!raw){ Logger.log('[expGuard] нема стану — пропуск'); return; }
@@ -20869,41 +20910,61 @@ function _aggYearLocRows(cfgRow, now, updateStr){
 function _aggregatePaymentsYearly__impl() {
   try { return _aggregatePaymentsYearlyImpl(); } finally { _cacheBump('payyear'); }
 }
+// v7.800: «Оплати-Рік» — нічний перезбір пише в САМ аркуш одним setValues (як refreshYearlyLoc), без тимчасового аркуша й підміни.
+//   Раніше: _publishAggregate створював _stage_Оплати-Рік, запис обривався на розширенні аркуша, помилка лишалась у Logger —
+//   з 18.12.2026 зведення оновлювалось лише там, де після внесення оплати спрацював refreshYearlyLoc.
+// Чисті (тест). Мітка «dd.MM.yyyy HH:mm» → «yyyyMMddHHmm» для порівняння.
+function _yrStampKey(v){ var m = /^(\d{2})\.(\d{2})\.(\d{4}) (\d{1,2}):(\d{2})/.exec(String(v == null ? '' : v)); return m ? m[3] + m[2] + m[1] + ('0' + m[4]).slice(-2) + m[5] : ''; }
+// old — рядки аркуша без заголовка; fresh — [{loc, rows, error}] у порядку реєстру; startKey — початок перезбору; iS — колонка «Оновлено».
+//   Старі рядки локації лишаються, якщо: файл не прочитався; прийшло 0 або менше половини (при > 10) за той самий рік; локацію оновили вже після старту.
+function _yearlyMergeAll(old, fresh, startKey, iS, width){
+  var by = {}, out = [], warn = [], kept = [];
+  var pad = function(r){ r = r.slice(0, width); while (r.length < width) r.push(''); return r; };
+  (old || []).forEach(function(r){ var l = String(r[0] == null ? '' : r[0]).trim(); if (l) (by[l] = by[l] || []).push(r); });
+  (fresh || []).forEach(function(f){
+    var o = by[f.loc] || [], n = f.rows || [], k = '', why = '';
+    o.forEach(function(r){ var x = _yrStampKey(r[iS]); if (x > k) k = x; });
+    if (f.error) why = f.error;
+    else if (o.length && !n.length) why = '0 рядків (було ' + o.length + ')';
+    else if (o.length > 10 && n.length < o.length * 0.5 && k.slice(0, 4) === startKey.slice(0, 4)) why = n.length + ' рядків замість ' + o.length;
+    if (why) warn.push(f.loc + ': ' + why + (o.length ? ' — лишено попередні дані' : ''));
+    var keep = !!why || (o.length > 0 && k > startKey); if (keep && o.length) kept.push(f.loc);
+    Array.prototype.push.apply(out, (keep ? o : n).map(pad));
+  });
+  return {rows:out, warn:warn, kept:kept};
+}
 function _aggregatePaymentsYearlyImpl() {
-  var configSS    = SpreadsheetApp.openById(CONFIG_SHEET_ID);
-  var configSheet = configSS.getSheets()[0];
-  var configData  = configSheet.getDataRange().getValues();
-  var crmSS    = getCRMSpreadsheet();
-  var yearSheet = crmSS.getSheetByName(SHEET_YEARLY);
-  if (!yearSheet) yearSheet = crmSS.insertSheet(SHEET_YEARLY);
-  var now         = new Date();
-  var curJSMonth  = now.getMonth();
-  var updateStr   = formatDate(now);
-  var allRows     = [];
-  var errors      = [];
-  var _aggY       = _kyivYear(now);   // v7.690: нічний перезбір читає файл поточного року (з 01.01.2027 — 2027)
-  for (var r = 1; r < configData.length; r++) {
-    var cfgRow = configData[r];
-    if (!trim(cfgRow[2]) || !trim(cfgRow[3])) continue;
-    cfgRow = _payCfgRowYear(cfgRow, _aggY); if (!cfgRow) continue;   // закрита локація — файлу року немає
-    try {
-      Array.prototype.push.apply(allRows, _aggYearLocRows(cfgRow, now, updateStr));
-    } catch(e) {
-      errors.push(trim(cfgRow[2]) + ': ' + e.message);
-    }
+  var cfg = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheets()[0].getDataRange().getValues();
+  var crmSS = getCRMSpreadsheet(), now = new Date(), updateStr = formatDate(now), fresh = [], _aggY = _kyivYear(now);   // v7.690: файл поточного року
+  for (var r = 1; r < cfg.length; r++) {
+    var cfgRow = cfg[r], loc = trim(cfgRow[2]); if (!loc || !trim(cfgRow[3])) continue;
+    try { cfgRow = _payCfgRowYear(cfgRow, _aggY); if (!cfgRow) continue;   // закрита локація — файлу року немає
+      fresh.push({loc:loc, rows:_aggYearLocRows(cfgRow, now, updateStr)}); }
+    catch(e){ fresh.push({loc:loc, rows:[], error:String(e && e.message || e)}); }
   }
-  // v7.149: staging + підміна лише при успіху (див. aggregatePayments).
-  var NUM_COLS = 6 + 12 * 6 + 5 + 1;   // v7.101: блок місяця 5→6 (додано Факт-вступ); v7.299: +«Вибув»
-  var pubY;
+  var lock = LockService.getScriptLock(), prevRows = 0, m = null;
   try {
-    pubY = _publishAggregate(crmSS, SHEET_YEARLY, writeYearlyHeader, allRows, NUM_COLS, {});
-  } catch(pubErr) {
-    Logger.log('❌ Публікацію «%s» скасовано: %s', SHEET_YEARLY, pubErr && pubErr.message);
-    return {ok:false, error:String(pubErr && pubErr.message || pubErr),
-            rows:allRows.length, errors:errors, aborted:true};
-  }
-  return {ok:true, rows:allRows.length, errors:errors, updated:updateStr,
-          prevRows:pubY.prevRows, backupSheet:pubY.backupSheet};
+    lock.waitLock(60000);
+    var sh = crmSS.getSheetByName(SHEET_YEARLY); if (!sh){ sh = crmSS.insertSheet(SHEET_YEARLY); }
+    if (!sh.getLastRow()){ writeYearlyHeader(sh); SpreadsheetApp.flush(); }
+    var vals = sh.getDataRange().getValues(), H = vals[0].map(String), iS = H.indexOf('Оновлено'), width = H.length;
+    if (H[0] !== 'Локація' || iS < 0 || width < 6 + 12 * 6 + 6) throw new Error('заголовок «' + SHEET_YEARLY + '» не розпізнано (' + width + ' кол.)');
+    prevRows = vals.length - 1;
+    var old = vals.slice(1).map(function(x){ if (x[iS] instanceof Date) x[iS] = formatDate(x[iS]); return x; });
+    m = _yearlyMergeAll(old, fresh, _yrStampKey(updateStr), iS, width);
+    if (!m.rows.length && prevRows) throw new Error('0 рядків — зведення не змінено');
+    if (sh.getMaxRows() < m.rows.length + 1) sh.insertRowsAfter(sh.getMaxRows(), m.rows.length + 1 - sh.getMaxRows());
+    if (m.rows.length) sh.getRange(2, 1, m.rows.length, width).setValues(m.rows);
+    if (prevRows > m.rows.length) sh.getRange(m.rows.length + 2, 1, prevRows - m.rows.length, width).clearContent();
+    SpreadsheetApp.flush();
+  } catch(e2) {
+    Logger.log('❌ «%s» не перезібрано: %s', SHEET_YEARLY, e2 && e2.message);
+    try { _tgErr('aggregatePaymentsYearly', e2); } catch(_t){}
+    return {ok:false, error:String(e2 && e2.message || e2), rows:0, errors:m ? m.warn : [], aborted:true};
+  } finally { try { lock.releaseLock(); } catch(_r){} }
+  if (m.warn.length) try { _tgErr('aggregatePaymentsYearly', new Error(m.warn.join('; '))); } catch(_w){}
+  try { var st = crmSS.getSheetByName('_stage_' + SHEET_YEARLY); if (st && !st.getLastRow()) crmSS.deleteSheet(st); } catch(_s){}   // порожній залишок старого способу
+  return {ok:true, rows:m.rows.length, errors:m.warn, kept:m.kept, updated:updateStr, prevRows:prevRows, backupSheet:''};
 }
 
 // Перезапуск агрегації Оплати-Рік після дедупу/перерахунку додаткових — обгортка з логом.
@@ -24909,6 +24970,7 @@ function _rcAppliedRefSet(){
 // Чиста (тест)
 function _rcAutoFresh(ps, done, minIso){ return (ps || []).filter(function(p){ var ref = String(p.ref || '').trim(); return !(ref && done[ref]) && _rcPendIso(p.date) >= minIso; }); }
 function _rcAutoQueue(r){
+  if (_ownerNew('RC_OWNER')) return {off:true};   // v7.800
   if (!_rcAutoOn()) return {off:true};
   var day = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'), accs = _rcLocAccounts(), q = [], pay = {}, from = _rcPendFrom();
   var done = _rcAppliedRefSet(), minIso = Utilities.formatDate(new Date(Date.now() - RC_AUTO_RETRY_DAYS * 86400000), 'Europe/Kiev', 'yyyy-MM-dd'), dropped = 0;   // v7.697
@@ -24941,6 +25003,7 @@ function _rcAutoPayloadRead(){
 var RC_AUTO_START_MAX_MS = 120000, RC_AUTO_APPLY_MAX_MS = 270000, RC_AUTO_TRIES = 2;
 function _rcAutoCanStart(execT0, now){ return (now - execT0) < RC_AUTO_START_MAX_MS; }
 function _rcAutoPiggy(){
+  if (_ownerNew('RC_OWNER')) return;   // v7.800
   var P = PropertiesService.getScriptProperties(), now = new Date(), day = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   var hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H')), on = _rcAutoOn(), st = on ? _rcAutoLoad() : null;   // v7.655: вимкнено — черга не обробляється
   // v7.655: черга не обривається опівночі — недороблена (до 36 год) продовжується
@@ -25141,6 +25204,7 @@ function _rcNetEdr(vals){
 }
 // Додати надходження з груп bankFetch (лише рахунки локацій, дата ≥ RC_PEND_FROM). Повертає кількість нових.
 function _rcPendIngest(groups){
+  if (_ownerNew('RC_OWNER')) return 0;   // v7.800
   var accs = _rcLocAccounts(), from = _rcPendFrom(), lock = LockService.getScriptLock(), add = 0;
   if (!lock.tryLock(5000)) return -1;   // v7.657: «З банку» не чекає на чужі записи — пропущене підбере нічне завантаження
   try {
@@ -25224,6 +25288,7 @@ function _rcPendUsedMs(P){
   try { var o = JSON.parse(P.getProperty('trigstat_' + Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd')) || '{}') || {}; return Number((o[RC_PEND_TRIG_NAME] || {}).ms) || 0; } catch(_e){ return 0; }
 }
 function _rcPendPiggy(){
+  if (_ownerNew('RC_OWNER')) return;   // v7.800
   var P = PropertiesService.getScriptProperties(), ast = _rcAutoOn() ? _rcAutoLoad() : null;
   var autoBusy = !!(ast && ast.pos < (ast.queue || []).length && (Date.now() - (ast.at || 0)) < 36 * 3600000);
   if (!_rcPendMayRun(P.getProperty('RC_PEND_DIRTY') === '1', _rcAutoCanStart(_EXEC_T0, Date.now()), _rcPendUsedMs(P), autoBusy)) return;
@@ -25733,6 +25798,7 @@ function _opxPendWrite(st){
 }
 // Списання рахунків локацій з груп bankFetch (дата ≥ OPX_PEND_FROM) → сховище. Повертає кількість нових (−1 — зайнято).
 function _opxPendIngest(groups){
+  if (_ownerNew('RC_OWNER')) return 0;   // v7.800
   var accs = _rcLocAccounts(), from = _opxPendFrom(), lock = LockService.getScriptLock(), add = 0;
   if (!lock.tryLock(5000)) return -1;
   try {
@@ -25934,6 +26000,7 @@ function opexPendApply(body){
 }
 // Нічне автовнесення: тік invoiceQueueTick після 03:00 — лише коли OPX_AUTO_APPLY=on, лише 🟢 і лише списання від дня ввімкнення
 function _opxAutoPiggy(){
+  if (_ownerNew('RC_OWNER')) return;   // v7.800
   var P = PropertiesService.getScriptProperties();
   if (!_opxAutoOn() || P.getProperty('OPX_AUTO_DIRTY') !== '1' || !_rcAutoCanStart(_EXEC_T0, Date.now())) return;
   if (Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'H')) < RC_NIGHT_HOUR) return;
@@ -32394,6 +32461,7 @@ function _dopQueueEnsureTrigger(){
 }
 // Тригер (щохвилини): розбирає чергу під м'ютексом. Ключ, оновлений під час прогону (нові відмітки), лишається на наступний раз.
 function dopExportQueueRun(){
+  if (_ownerNew('EXPORT_OWNER')) return {ok:true, off:true};   // v7.800
   if (!_dopMutexTry()) return {ok:true, busy:true};
   var t0 = Date.now(), done = [], errs = [], left = 0, p = PropertiesService.getScriptProperties();
   _DOP_EXP_LOCKED = true;
@@ -32449,6 +32517,7 @@ function _attRejectLog(items, reason, kind){
   } catch(e){ Logger.log('[attRejectLog] %s', e); }
 }
 function _dopExpLocked(params, core){
+  if (!(params && params.dryRun === true) && _ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800
   params = params || {};
   if (params.dryRun === true || _DOP_EXP_LOCKED) return core(params);
   var waitMs = (params._waitMs != null) ? Number(params._waitMs) : 25000, t0 = Date.now(), got = false;
@@ -32868,6 +32937,7 @@ function _journalMonthsForKind(loc, year, kind){
   return out;
 }
 function exportMealToPayments(params){
+  if (params && params.dryRun === false && _ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800
   try {
     params = params || {};
     var loc = String(params.loc||'').trim();
@@ -35731,6 +35801,7 @@ function _absMovedParse(rows, loc){
   return out;
 }
 function exportVacationDiscountToPayments(params){
+  if (!(params && params.dryRun === true) && _ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800
   var _vacLock = null;   // v7.81
   try {
     var loc   = String(params.loc || '').trim();
@@ -37126,6 +37197,7 @@ function _bustPayCache(){ try { var c = CacheService.getScriptCache(); if (c) c.
 // Payment-файл, тож перезбираються РАЗОМ. Нові рядки стають на місце старих (порядок
 // локацій не змінюється), усі 18 колонок пишуться цілим блоком — R більше не зсувається.
 function _aggregateOneLoc(loc){
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800: «Оплати» пише нова
   loc = String(loc || '').trim();
   if (!loc) return {ok:false, error:'loc обовʼязковий'};
   var AGG_COLS = 18;
@@ -45843,6 +45915,7 @@ function _predRenameForRate(raw, subject, rate, priority){
 }
 
 function exportPredmetnyToSalary(params){
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800
   _salaryBump(params && params.loc);   // v7.331
   try {
     var loc = String(params.loc || '').trim();
@@ -50588,6 +50661,7 @@ function _clearAllPredmetnykyLessons(location, confirm){
 // Target month — наступний (зарплата за лекції місяця N виплачується N+1).
 // ═══════════════════════════════════════════════════════════════════
 function exportPredmetnykyToSalary(params){
+  if (!(params && params.dryRun === true) && _ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.800
   if (params && params.dryRun !== true && !Array.isArray(params.locations)) _salaryBump(params.loc);   /* v7.331: пакет — кожна локація скине свою у під-виклику */   // v7.293 кеш getSalaryOverview
   params = params || {};
 
@@ -53635,6 +53709,7 @@ function _promoRecalcRange(from, to, loc, who){
   return {runs:out, sync:sy && {ok:sy.ok, cells:sy.cells, warnings:(sy.warnings || []).length}};
 }
 function _promoNightly__impl(){
+  if (_ownerNew('EXPORT_OWNER')) return {ok:true, off:true};   // v7.800
   var now = _ymNow(), dec = now.slice(0, 4) + '-12', to = _ymAdd(now, 1) > dec ? _ymAdd(now, 1) : dec;
   var r = _promoRecalcRange(now, to, '', 'нічний прогін');
   try { r.classes = applyClassPromotions({_internal:true}); } catch(_cl){ r.classes = {ok:false, error:String(_cl && _cl.message || _cl)}; }   // v7.420 з 1 вересня

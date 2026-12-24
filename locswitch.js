@@ -205,10 +205,29 @@
   }
   function menu(){
     var ref = document.getElementById('navGhzd') || document.getElementById('navPromos'), el = document.getElementById('navReadonly');
-    if (!isCfo()){ if (el) el.remove(); return; }
+    if (!isCfo()){ if (el) el.remove(); ['nav_RC_OWNER', 'nav_EXPORT_OWNER'].forEach(function(i){ var x = document.getElementById(i); if (x) x.remove(); }); return; }
     if (!ref || !ref.parentNode) return;
     if (!el){ el = document.createElement('div'); el.className = 'nav-item'; el.id = 'navReadonly'; el.onclick = toggle; ref.parentNode.insertBefore(el, ref.nextSibling); }
     el.textContent = (mode.on ? '🔒 Лише читання: УВІМК' : '🔓 Лише читання: вимк');
+    owners(el);
+  }
+  // v7.800: хто веде роботу після переходу (setOwnerSwitch) — лише вхід CFO; стан питаємо раз на сторінку
+  var OW = [['RC_OWNER', 'Рознесення банку', 'Рознесення надходжень і витрат, автовнесення та групи карток'], ['EXPORT_OWNER', 'Експорти', 'Усі експорти в Payment і Salary: допи, знижки, харчування, предметники; зведення «Оплати»']], own = null, asked = false;
+  function ownCall(b){ b.action = 'setOwnerSwitch'; b.token = ses().token || '';
+    return _of(X, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(b)}).then(function(r){ return r.json(); }); }
+  function owners(ref){
+    if (!own){ if (!asked){ asked = true; ownCall({}).then(function(j){ if (j && j.ok){ own = j; menu(); } }).catch(function(){}); } return; }
+    OW.forEach(function(o){
+      var id = 'nav_' + o[0], el = document.getElementById(id);
+      if (!el){ el = document.createElement('div'); el.className = 'nav-item'; el.id = id; el.onclick = function(){ ownToggle(o); }; ref.parentNode.insertBefore(el, ref.nextSibling); }
+      el.textContent = '🔀 ' + o[1] + ': ' + (own[o[0]] === 'new' ? 'НОВА система' : 'стара система');
+    });
+  }
+  function ownToggle(o){
+    var to = own[o[0]] === 'new' ? 'old' : 'new';
+    if (!window.confirm(to === 'new' ? o[1] + ': передати новій системі?\n\n' + o[2] + ' — стара система більше цього не робитиме.' : o[1] + ': повернути старій системі?\n\n' + o[2] + ' — знову робитиме стара система. Переконайтесь, що нова їх не робить.')) return;
+    ownCall({key:o[0], to:to}).then(function(j){ if (j && j.ok){ own = j; menu(); } else window.alert('Не перемкнуто: ' + ((j && j.error) || 'невідома відповідь')); })
+      .catch(function(){ window.alert('Немає відповіді. Оновіть сторінку й перевірте стан перемикача.'); });
   }
   function apply(on, url){
     mode = {on:!!on, url:/^https:\/\//.test(url || '') ? url : DEF}; last = Date.now();

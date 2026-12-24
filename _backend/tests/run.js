@@ -710,7 +710,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
   const PS = {getScriptProperties: () => ({getProperty: (k) => (k in PR ? PR[k] : null), setProperty: (k, v) => { PR[k] = String(v); }, deleteProperty: (k) => { delete PR[k]; }})};
   const SA = {flush(){ st.flushed++; }};
   const W = new Function('LockService', 'SpreadsheetApp', 'PropertiesService', 'Utilities', 'ScriptApp', 'Logger',
-    ['var _DOP_EXP_LOCKED = false;', src.match(/\nvar DOP_EXP_MUTEX_KEY[^\n]*\n/)[0], fn('_dopMutexTry'), fn('_dopMutexRelease'), fn('_dopQueueAdd'), fn('_dopQueueEnsureTrigger'), fn('_dopExpLocked'), fn('_dopRecalcTargets')].join('\n') +
+    ['var _DOP_EXP_LOCKED = false; function _ownerNew(){ return false; }', src.match(/\nvar DOP_EXP_MUTEX_KEY[^\n]*\n/)[0], fn('_dopMutexTry'), fn('_dopMutexRelease'), fn('_dopQueueAdd'), fn('_dopQueueEnsureTrigger'), fn('_dopExpLocked'), fn('_dopRecalcTargets')].join('\n') +
     '\nreturn {_dopExpLocked, _dopRecalcTargets};')(LS, SA, PS, {sleep(){}}, {getProjectTriggers: () => [{getHandlerFunction: () => 'dopExportQueueRun'}]}, {log(){}});
   const busy = () => !!PR.DOP_EXP_BUSY;
   // модель експорту: клітинка = (клітинка − журнал) + сума відміток; журнал = сума. Читання й запис — усередині core.
@@ -1577,7 +1577,7 @@ if (src.indexOf('\nfunction _invPrecheckBlock(') >= 0){
     };
     const code = varLine('_DOP_EXP_LOCKED') + '\n' + src.match(/\nvar DOP_EXP_MUTEX_KEY[^\n]*\n/)[0] + varLine('DOP_REJECT_SHEET') + '\n' +
       ['_dopMutexTry', '_dopMutexTouch', '_dopMutexRelease', '_dopQueueAdd', '_dopQueueTargets', '_dopQueueEnsureTrigger', 'dopExportQueueRun', '_dopExpLocked', '_attRejectLog', 'bulkAttendanceMarks'].map(fn).join('\n') +
-      ';return {dopExportQueueRun, _dopExpLocked, bulkAttendanceMarks, _dopQueueAdd};';
+      ';function _ownerNew(){ return false; } return {dopExportQueueRun, _dopExpLocked, bulkAttendanceMarks, _dopQueueAdd};';
     const X = new Function(...Object.keys(env), code)(...Object.values(env));
     const realNow = Date.now; let NOW = 1e12; Date.now = () => NOW;
     try {
@@ -3544,7 +3544,7 @@ if (src.indexOf('\nfunction _bankBalTree(') >= 0){
     {tiles:true, od:[true, true, true, true, true], cred:[true, true, true, true, true, true], toggle:true, loc:[true, true, true], bt:'loc'});
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'sw.js'), 'utf8');
   check('Фінанси v7.754: клік і кеш', 'обробник кліку — плитки / рядки / кнопки; плитки з клавіатури; кеш сервіс-воркера оновлено (інакше лишається стара сторінка)',
-    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.(75[4-9]|7[6-9]\d)/.test(sw)}, {click:true, key:true, cache:true});
+    {click:/\$\('balBody'\)\.onclick = balClick/.test(fd), key:/onkeydown/.test(fd), cache:/mkids-cache-v7\.(75[4-9]|7[6-9]\d|[89]\d\d)/.test(sw)}, {click:true, key:true, cache:true});
 }
 
 // ── v7.755: «🔴 Боржники» — ПІБ до 18 символів; «🛡 Захист CFO» — черга, звіт 09:00 особисто CFO, кнопка «Записати суму експорту» ──
@@ -4303,6 +4303,58 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {k: pl.map((x) => [x.key, x.id]), fin: run(0, 'me@x'), rc: run(1, 'me@x'), opx: run(2, 'me@x'), km: run(3, 'Me@x'), alien: run(3, 'other@x'), none: run(3, ''), ed: run(3, 'me@x', ['mkids-system@mkids-system.iam.gserviceaccount.com'])[1], noId: Sh('me@x').A.one({id: null, edit: [], view: []}, 'me@x')},
     {k: [['FIN_SNAP_FILE', 'a'], ['RC_PEND_FILE', 'b'], ['OPX_PEND_FILE', 'c'], ['KOMPLEKTACIYA', 'k']], fin: ['ok', ['E mkids-system']], rc: ['ok', ['E mkids-system']], opx: ['ok', ['E mkids-system', 'V mkids-system-2', 'V mkids-system-3']],
      km: ['ok', ['V mkids-system', 'V mkids-system-2', 'V mkids-system-3']], alien: ['пропущено: власник інший', []], none: ['пропущено: власник інший', []], ed: ['V mkids-system-2', 'V mkids-system-3'], noId: 'немає'});
+}
+
+// v7.800: «Оплати-Рік» без тимчасового аркуша; перемикачі RC_OWNER / EXPORT_OWNER; дзеркало
+{
+  const Y = new Function([fn('_yrStampKey'), fn('_yearlyMergeAll'), 'return {k:_yrStampKey, m:_yearlyMergeAll};'].join('\n'))();
+  const row = (l, n, st) => [l, n, st], many = (l, n, st) => Array.from({length: n}, (_, i) => row(l, i, st)), O = '17.12.2026 07:12', N = '24.12.2026 09:00', st = Y.k(N);
+  const cnt = (r) => r.rows.reduce((a, x) => { const k = x[0] + ' ' + x[2]; a[k] = (a[k] || 0) + 1; return a; }, {});
+  const r = Y.m([].concat(many('А', 3, O), many('Б', 2, O), many('В', 2, '24.12.2026 09:01'), many('Г', 20, O), many('Д', 4, O), many('Стара', 5, O)),
+    [{loc: 'А', rows: many('А', 4, N)}, {loc: 'Б', rows: [], error: 'немає доступу'}, {loc: 'В', rows: many('В', 2, N)}, {loc: 'Г', rows: many('Г', 5, N)}, {loc: 'Д', rows: []}, {loc: 'Нова', rows: many('Нова', 1, N)}], st, 2, 4);
+  check('Оплати-Рік v7.800: перезбір по локаціях', 'свіжі рядки замінюють; файл не прочитався / 0 / менше половини — лишаються попередні з попередженням; оновлене під час перезбору не затирається; локації поза реєстром зникають',
+    {c: cnt(r), kept: r.kept, w: r.warn.length, pad: r.rows.every((x) => x.length === 4)}, {c: {['А ' + N]: 4, ['Б ' + O]: 2, 'В 24.12.2026 09:01': 2, ['Г ' + O]: 20, ['Д ' + O]: 4, ['Нова ' + N]: 1}, kept: ['Б', 'В', 'Г', 'Д'], w: 3, pad: true});
+  check('Оплати-Рік v7.800: новий рік', 'у січні файл нового року менший — приймаємо; мітка часу порівнюється правильно',
+    {n: Y.m(many('Г', 20, '31.12.2026 09:00'), [{loc: 'Г', rows: many('Г', 5, '01.01.2027 09:00')}], Y.k('01.01.2027 09:00'), 2, 3).rows.length, k: [Y.k('5'), Y.k('01.02.2026 7:05')]}, {n: 5, k: ['', '202602010705']});
+  const im = fn('_aggregatePaymentsYearlyImpl');
+  check('Оплати-Рік v7.800: збій видно', 'без _publishAggregate; помилка й попередження — у TG_Err; запис під локом', [/_publishAggregate\(/.test(im), (im.match(/_tgErr\(/g) || []).length, im.indexOf('waitLock') < im.indexOf('setValues'), /_tgErr\('aggregatePayments'/.test(fn('_aggregatePayments__impl'))], [false, 2, true, true]);
+
+  const names = ['_ownerNew', '_ownerOff', '_ownerGate', 'setOwnerSwitch', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue', '_rcPendIngest', '_opxPendIngest', 'syncCardGroupsFromPayment', '_dopExpLocked', 'dopExportQueueRun', 'exportMealToPayments', 'exportVacationDiscountToPayments', 'exportPredmetnykyToSalary', 'exportPredmetnyToSalary', '_nightlyVacExportGuarantee__impl', '_nightlyExportGuarantee__impl', '_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_promoNightly__impl', '_aggregatePayments__impl', '_aggregateOneLoc'];
+  // будь-яке звернення далі перемикача → TOUCH (усі інші імена — пастки)
+  const mk = (st0, auth) => { const s0 = Object.assign({}, st0), P = {getProperty: (k) => (k in s0 ? s0[k] : null), setProperty: (k, v) => { s0[k] = v; }};
+    const own = new Set(names.concat(['env', 'OWNER_KEYS', 'RC_OWNER_ACT_RE', 'NEW_SYSTEM_URL', '_roleKey', 'PropertiesService', '_CURRENT_AUTH', 'String', 'Number', 'Object', 'JSON', 'Date', 'RegExp', 'Array', 'Math', 'undefined']));
+    const env = new Proxy({PropertiesService: {getScriptProperties: () => P}, _CURRENT_AUTH: auth || null, String, Number, Object, JSON, Date, RegExp, Array, Math, undefined},
+      {has: (t, k) => typeof k === 'string' && k !== 'arguments', get: (t, k) => { if (k === Symbol.unscopables) return undefined; if (k in t || own.has(k)) return t[k]; throw new Error('TOUCH ' + String(k)); }, set: (t, k, v) => { t[k] = v; return true; }});
+    env.env = env;
+    const F = new Function('env', 'with(env){ ' + [varLine('OWNER_KEYS'), varLine('RC_OWNER_ACT_RE'), varLine('NEW_SYSTEM_URL'), fn('_roleKey')].concat(names.map(fn)).map((x) => x.replace(/^\s*function (\w+)\(/, 'env.$1 = function $1(').replace(/^\s*var (\w+) =/, 'env.$1 =')).join(';\n') + '; return env; }')(env);
+    return {F, s0}; };
+  const go = (st0, f, a) => { const m = mk(st0); try { const r = m.F[f](...(a || [])); return r === undefined ? 'off' : (r && r.code) || (r && r.off ? 'off' : r); } catch (e) { return /TOUCH|is not|Cannot/.test(String(e.message)) ? 'працює' : 'помилка ' + e.message; } };
+  const RC = {RC_OWNER: 'new'}, EX = {EXPORT_OWNER: 'new'}, L = [{loc: 'А', month: 12, year: 2026}], rcF = [['_rcAutoPiggy'], ['_rcPendPiggy'], ['_opxAutoPiggy'], ['_rcAutoQueue', [{}]], ['_rcPendIngest', [[]]], ['_opxPendIngest', [[]]], ['syncCardGroupsFromPayment', [{dryRun: false}]], ['syncCardGroupsFromPayment', [{dryRun: true}]]];
+  const exF = [['_dopExpLocked', [L[0], () => { throw new Error('TOUCH'); }]], ['dopExportQueueRun'], ['exportMealToPayments', [{loc: 'А', dryRun: false}]], ['exportVacationDiscountToPayments', L], ['exportPredmetnykyToSalary', L], ['exportPredmetnyToSalary', L], ['_nightlyVacExportGuarantee__impl'], ['_nightlyExportGuarantee__impl'], ['_vacGuardRunBatch'], ['_expGuardRunBatch'], ['_guardPiggy'], ['_auditExpPiggy'], ['_promoNightly__impl'], ['_aggregatePayments__impl'], ['_aggregateOneLoc', ['А']]];
+  check('Перемикач RC_OWNER v7.800', '=new — рознесення, автовнесення й групи карток нічого не роблять; експорти працюють',
+    {rc: rcF.map((x) => go(RC, x[0], x[1])), other: go(RC, 'dopExportQueueRun')}, {rc: ['off', 'off', 'off', 'off', 0, 0, 'OWNER_NEW', 'off'], other: 'працює'});
+  check('Перемикач EXPORT_OWNER v7.800', '=new — жодного запису експортів (тригери, черга, гарантії, веб); рознесення працює',
+    {ex: exF.map((x) => go(EX, x[0], x[1])), other: go(EX, '_rcPendIngest', [[]])}, {ex: ['OWNER_NEW', 'off', 'OWNER_NEW', 'OWNER_NEW', 'OWNER_NEW', 'OWNER_NEW', 'off', 'off', 'off', 'off', 'off', 'off', 'off', 'OWNER_NEW', 'OWNER_NEW'], other: 'працює'});
+  const def = (st0) => rcF.concat(exF).map((x) => { const v = go(st0, x[0], x[1]); return v === 'off' || v === 'OWNER_NEW' ? x[0] : null; }).filter(Boolean);
+  const src0 = (f) => /_ownerNew\('(RC|EXPORT)_OWNER'\)/.test(fn(f));
+  const D = [{}, {RC_OWNER: 'old', EXPORT_OWNER: 'old'}, {RC_OWNER: 'NEW', EXPORT_OWNER: '1'}].map((x) => { const m = mk(x).F; return [m._ownerNew('RC_OWNER'), m._ownerNew('EXPORT_OWNER'), m._ownerGate('rcPendApply')]; });
+  check('Перемикачі v7.800: за замовчуванням old', 'немає властивості / old / будь-що, крім new — стара працює; кожна функція має перевірку; нічого не зупиняється саме',
+    {D, all: names.slice(4).every(src0), def: def({}).filter((f) => ['_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue'].indexOf(f) < 0)},
+    {D: [[false, false, null], [false, false, null], [false, false, null]], all: true, def: []});
+  const g = mk(RC).F._ownerGate, dry = mk(EX);
+  let dr = ''; try { dry.F._dopExpLocked({dryRun: true}, () => { dr = 'прев\'ю'; return {ok: true}; }); } catch (e) { dr = e.message; }
+  check('Перемикачі v7.800: дії', 'rcPend*/opexPend*/rcAutoSet/opexAutoSet — відмова; читання й інші дії — ні; dryRun експорту працює',
+    {no: ['rcPendApply', 'rcPendSkip', 'rcPendUnskip', 'rcPendRefresh', 'opexPendApply', 'opexPendSkip', 'opexPendUnskip', 'opexPendRefresh', 'rcAutoSet', 'opexAutoSet'].every((a) => (g(a) || {}).code === 'OWNER_NEW'), yes: ['getRcPending', 'reconcileApply', 'saveClient', '', 'setOwnerSwitch'].map((a) => g(a)), dr, route: fn('doPost').indexOf('_ownerGate(') < fn('doPost').indexOf('var result;')},
+    {no: true, yes: [null, null, null, null, null], dr: 'прев\'ю', route: true});
+  const c = mk({RC_AUTO_APPLY: 'on'}, {id: 1, role: 'cfo'}), a1 = c.F.setOwnerSwitch({key: 'RC_OWNER', to: 'new'}), a2 = c.F.setOwnerSwitch({key: 'RC_OWNER', to: 'old'}), a3 = c.F.setOwnerSwitch({});
+  check('Перемикачі v7.800: лише CFO', 'CFO за токеном — так; без токена, засновник, директор, службовий t:1 — ні; чужий ключ або значення — ні; RC_AUTO_APPLY не чіпаємо',
+    {a: [a1.RC_OWNER, a1.EXPORT_OWNER, a2.RC_OWNER, a3.ok], auto: c.s0.RC_AUTO_APPLY, bad: [c.F.setOwnerSwitch({key: 'CLI_TOKEN', to: 'new'}).ok, c.F.setOwnerSwitch({key: 'RC_OWNER', to: 'x'}).ok], no: [null, {id: 69, role: 'cfo'}, {id: 10, role: 'director'}, {id: 1, role: 'cfo', t: 1}].map((x) => mk({}, x).F.setOwnerSwitch({key: 'RC_OWNER', to: 'new', actorId: 1}).code)},
+    {a: ['new', 'old', 'old', true], auto: 'on', bad: [false, false], no: ['PERM_DENIED', 'PERM_DENIED', 'PERM_DENIED', 'PERM_DENIED']});
+  const PX = new Function([varLine('SYNC_PROPS_RE'), varLine('SYNC_PROPS_DENY_RE'), 'return function(k){ return SYNC_PROPS_RE.test(k) && !SYNC_PROPS_DENY_RE.test(k); };'].join('\n'))();
+  const so = (a, b) => new Function('DriveApp', fn('_sameOwner') + '\nreturn _sameOwner;')({getFileById: (i) => { const o = {l: a, own: b}[i]; if (o === undefined) throw new Error('x'); return {getOwner: () => (o ? {getEmail: () => o} : null)}; }})('l', 'own');
+  check('Дзеркало v7.800', 'нові налаштування — так; LEADS_MIRROR_ID — лише за власником (маркетолог / не визначено — ні); перемикачі переходу й секрети — ні',
+    {yes: ['BANK_STATE_Кар\'єрна', 'BANK_STATE_Нац.Гвардії (Благо)', 'NOTES_DIRTY', 'INV_AUTO_LAST', 'expguard_state', 'OPX_SUG_GREEN', 'OPX_AUTO_LAST'].map(PX), no: ['BANK_STATE_', 'BANK_STATE_А\nCLI_TOKEN', 'LEADS_MIRROR_ID', 'RC_OWNER', 'EXPORT_OWNER', 'CLI_TOKEN', 'NOTES_DIRTY2'].map(PX), own: [so('me@x', 'Me@x'), so('other@x', 'me@x'), so('', 'me@x'), so(null, null)]},
+    {yes: [true, true, true, true, true, true, true], no: [false, false, false, false, false, false, false], own: [true, false, false, false]});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
