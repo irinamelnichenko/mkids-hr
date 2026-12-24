@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.805
+// m.kids CRM — Google Apps Script v7.806
+// v7.806: EXPORT_OWNER=new зупиняє й тригери notesTick (примітки й формули-доданки) та opex27OnEdit — один записувач у Payment / OPEX / Salary.
 // v7.805: getSystemMode повертає й стан перемикачів RC_OWNER / EXPORT_OWNER (old | new).
 // v7.804: ГХЗД — сторінка одним запитом (ghzdList&cyc=1), аркуші одним читанням, джерела перегляду з кешу до 10 хв; документи й дії — завжди свіжі дані. Плашки «лише перегляд» юристу ГХЗД немає.
 // v7.803: службовий токен CFO приймає й setSystemReadonly (разом із setOwnerSwitch — і більше нічого).
@@ -12206,7 +12207,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.805', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.806', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -15847,6 +15848,7 @@ function _opex27EnsureTrigger(){
 }
 // Тригер: правка у «Драйвери_27» → перерахунок OPEX змінених локацій.
 function _opex27OnEdit__impl(e){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.806: бюджет OPEX 2027 пише нова
   try {
     var sh = e && e.range && e.range.getSheet(); if (!sh || sh.getName() !== OPEX27_DRV_TAB) return;
     if (!_opex27AutoOn()) return;   // v7.445: до «норми ок» CFO тригер нічого не пише
@@ -57318,6 +57320,7 @@ function _notesMarkDirty(keys){
 var NOTES_TICK_EVERY_MS = 8 * 60 * 60 * 1000;   // v7.761: раз на 8 год (квота 83/90 хв 21.12: notesTick 11,8 хв) — примітки не термінові   // v7.650; v7.689 — раз на 4 год (квота), лише коли є зміни
 var NOTES_DAILY_FULL = false;   // v7.645: був щоденний повний прохід (≈48 хв/добу) — тепер лише зміни (оплати, допи, бюджети, OPEX, ЗП)
 function _notesTickPiggy(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.806: Payment / OPEX / Salary пише нова; черга лишається для відкату
   var P = PropertiesService.getScriptProperties(), last = Number(P.getProperty('NOTES_LAST_TICK')) || 0;
   var dq = P.getProperty('NOTES_DIRTY'); if (!dq || dq === '{}') return;   // v7.645: лише за подією — черга порожня, нічого не читаємо
   if (Date.now() - last < NOTES_TICK_EVERY_MS) return;   // v7.616: квота; v7.650 — не частіше 1 разу на 2 год
@@ -57334,6 +57337,7 @@ function _notesGroup(keys){
   return out;
 }
 function notesTick(budgetMs){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.806
   var P = PropertiesService.getScriptProperties(), t0 = Date.now();
   budgetMs = (typeof budgetMs === 'number' && budgetMs > 0) ? budgetMs : 4.5 * 60 * 1000;
   var now = new Date(), today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), hour = Number(Utilities.formatDate(now, 'Europe/Kiev', 'H'));
@@ -57347,7 +57351,7 @@ function notesTick(budgetMs){
   // v7.697: місяці одного файлу (вид|локація|рік) — одним проходом (файл і журнали читаються раз, не на кожен місяць)
   var grp = _notesGroup(Object.keys(cur));
   for (var i = 0; i < grp.length; i++){
-    if (Date.now() - t0 > budgetMs) break;
+    if (Date.now() - t0 > budgetMs || _ownerNew('EXPORT_OWNER')) break;   // v7.806: перемкнули посеред проходу — решта лишається в черзі
     var g = grp[i];
     try { notesBuild({actorId:1, _internal:true, kind:g.kind, loc:g.loc, year:g.year, months:g.months, dryRun:false}); } catch(e){ Logger.log('[notesTick] %s %s', g.keys.join(','), e && e.message); }
     g.keys.forEach(function(k){ delete cur[k]; });

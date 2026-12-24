@@ -4426,6 +4426,20 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('getSystemMode v7.805', 'режим як був + RC_OWNER / EXPORT_OWNER', [m('', false), m('RC_OWNER', true), m('EXPORT_OWNER', false)], [[false, '', 'old', 'old'], [true, 'U', 'new', 'old'], [false, '', 'old', 'new']]);
 }
 
+// ── v7.806: EXPORT_OWNER=new — тригери старої не пишуть у Payment / OPEX / Salary ──
+{
+  const run = (own, flipAfter) => {
+    const st = {EXPORT_OWNER: own, NOTES_DIRTY: JSON.stringify({'payment|А|2026|12': 1, 'opex|Б|2026|12': 1})}, built = []; let recalc = 0;
+    const PS = {getScriptProperties: () => ({getProperty: (k) => (k in st ? st[k] : null), setProperty: (k, v) => { st[k] = v; }})};
+    const f = new Function('PropertiesService', 'Utilities', 'Logger', 'notesBuild', '_opex27AutoOn', '_opex27Recalc', 'trim',
+      ['NOTES_TICK_EVERY_MS', 'NOTES_DAILY_FULL', 'OPEX27_DRV_TAB'].map(varLine).join('\n') + '\n' + ['_ownerNew', '_notesTickPiggy', '_notesGroup', 'notesTick', '_opex27OnEdit__impl'].map(fn).join('\n') + '\nreturn {tick: _notesTickPiggy, edit: _opex27OnEdit__impl, tab: OPEX27_DRV_TAB};')(
+      PS, {formatDate: () => '12'}, {log: () => {}}, (b) => { built.push(b.kind); if (built.length === flipAfter) st.EXPORT_OWNER = 'new'; }, () => true, () => { recalc++; }, (x) => String(x).trim());
+    f.tick(); f.edit({range: {getSheet: () => ({getName: () => f.tab, getRange: () => ({getValues: () => [['А']]})}), getRow: () => 2, getLastRow: () => 2}});
+    return [built.length, Object.keys(JSON.parse(st.NOTES_DIRTY)).length, recalc, 'NOTES_LAST_TICK' in st]; };
+  check('Один записувач v7.806', '[записано файлів, лишилось у черзі, перерахунків OPEX, позначка проходу]: old — як було; new — нічого, черга ціла; перемкнули посеред проходу — решта в черзі',
+    [run('old'), run('new'), run('old', 1)], [[2, 0, 1, true], [0, 2, 0, false], [1, 1, 0, true]]);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
