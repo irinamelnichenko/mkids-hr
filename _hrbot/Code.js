@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.2';   // v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.3';   // v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -45,6 +45,7 @@ function doPost(e){
     else if (b.action === 'hrSelfTest')     r = hrSelfTest(b);
     else if (b.action === 'hrDriveRoot')    r = {ok:true, folders:_hrFolders()};
     else if (b.action === 'hrDriveCheck')   r = hrDriveCheck();
+    else if (b.action === 'hrFileTest')     r = hrFileTest(b);
     else if (b.action === 'hrTrashEmptyFolder') r = hrTrashEmptyFolder(b);
     else if (b.action === 'hrCrmCheck')     r = (function(){ var t = Date.now(), x = _hrCrmAuth('__hrbot_probe__', 'x'); return {ok:true, crmReachable:!!(x && x.error && !/недоступна|не задано/.test(x.error)), answer:x.error, ms:Date.now() - t}; })();   // зв'язок із CRM (неіснуючий логін)
     else r = {ok:false, error:'Unknown action'};
@@ -222,7 +223,9 @@ function _hrApiAll(calls){
       payload:JSON.stringify(c[1] || {}), muteHttpExceptions:true}; })).map(function(r){ try { return JSON.parse(r.getContentText()); } catch(_j){ return {ok:false}; } });
   } catch(e){ return calls.map(function(){ return {ok:false, description:String(e && e.message || e)}; }); }
 }
+var _HR_NO_GROUP = false, _HR_GROUP_BLOCKED = 0;   // v1.3 hrFileTest: будь-яке звернення до групи — відмова
 function _hrApi(method, payload){
+  if (_HR_NO_GROUP && payload && payload.chat_id != null && String(payload.chat_id) !== _HR_NO_GROUP){ _HR_GROUP_BLOCKED++; return {ok:false, description:'тест: лише приват CFO'}; }
   var tok = _hrProp('HR_BOT_TOKEN');
   if (!tok) return {ok:false, description:'no HR_BOT_TOKEN'};
   if (_HR_STUB && method !== 'getMe'){ _HR_STUB.push(method); return {ok:true, result:{message_id:0}}; }   // hrBotBench: без надсилання
@@ -486,6 +489,40 @@ function hrDriveCheck(){
     out.noDup = _hrEmpFolder(nm, 'ТЕСТ') === a; out.ok = out.inFiles && out.noDup;
   } catch(e){ out.error = String(e && e.message || e).slice(0, 200); }
   if (top) try { if (_hrDrive('get', api + top + '?fields=name').name === nm){ _hrDrive('patch', api + top + '?fields=id', JSON.stringify({trashed:true})); out.cleaned = true; } } catch(_c){}
+  return out;
+}
+// v1.3 hrFileTest {files:[{name, mime, b64, photo?}]} — справжній шлях документа: файл у приват CFO (без звуку, одразу видаляється) → file_id →
+//   getFile → завантаження → «Особові справи»/<Юрособа>/<ПІБ>. photo — крок «Прийом», інакше — заява про звільнення. Заявка не подається,
+//   у групу не пишемо (_HR_NO_GROUP), діалог CFO не чіпаємо (власний ключ стану). Тестова гілка папок — у кошик.
+function hrFileTest(p){
+  var tg = _hrCfoTgIds()[0], files = p.files || []; if (!tg || !files.length || files.length > 5) return {ok:false, error:'немає CFO або файлів'};
+  var api = 'https://www.googleapis.com/drive/v3/files/', key = 'FILETEST', mark = 'ТЕСТ hrFileTest ' + Utilities.getUuid().slice(0, 8), out = {ok:true, files:[]}, top = '', saved = [];
+  _HR_NO_GROUP = String(tg); _HR_GROUP_BLOCKED = 0;
+  try {
+    files.forEach(function(f){
+      var bytes = Utilities.base64Decode(f.b64), kind = f.photo ? 'photo' : 'document', body = {chat_id:tg, disable_notification:'true', caption:'ТЕСТ бота кадрів — видаляється'}, x = {name:f.name, sent:bytes.length};
+      out.files.push(x); body[kind] = Utilities.newBlob(bytes, f.mime, f.name);
+      var m = JSON.parse(UrlFetchApp.fetch('https://api.telegram.org/bot' + _hrProp('HR_BOT_TOKEN') + '/' + (f.photo ? 'sendPhoto' : 'sendDocument'), {method:'post', payload:body, muteHttpExceptions:true}).getContentText());
+      if (!m.ok){ x.error = m.description; out.ok = false; return; }
+      x.msgDeleted = !!_hrApi('deleteMessage', {chat_id:tg, message_id:m.result.message_id}).ok;
+      _hrStateSet(key, {tg:key, kind:f.photo ? 'hire' : 'fire', step:f.photo ? 'doc' : 'fdoc', loc:'ТЕСТ', emp:'Тестовий Працівник', legal:mark, legalHr:mark, from:'2027-06-01', docs:[]});
+      _HR_PRIV_STUB = String(tg); _HR_PRIV_LOG = [];
+      _hrOnPrivateFile(f.photo ? {photo:m.result.photo} : {document:m.result.document}, tg, key);
+      x.reply = _HR_PRIV_LOG.slice(-1)[0] || ''; _HR_PRIV_STUB = ''; _HR_PRIV_LOG = null;
+      var st = _hrState(key) || {}, d = (st.docs || [])[0]; if (!d || !d.fid){ x.error = 'не збережено'; out.ok = false; return; }
+      saved.push(d);
+      var g = _hrDrive('get', api + d.fid + '?fields=name,size,md5Checksum,mimeType,parents'), emp = _hrDrive('get', api + g.parents[0] + '?fields=id,name,parents'), leg = _hrDrive('get', api + emp.parents[0] + '?fields=id,name,parents');
+      if (leg.name === mark) top = leg.id;
+      x.saved = {name:g.name, size:Number(g.size), mime:g.mimeType, md5:g.md5Checksum}; x.nextStep = st.step; x.docs = (st.docs || []).length;
+      x.path = leg.name === mark && emp.name === 'Тестовий Працівник' && leg.parents[0] === _hrFolderId('files'); if (!x.path) out.ok = false;
+    });
+  } catch(e){ out.ok = false; out.error = String(e && e.message || e).slice(0, 200); }
+  finally {
+    _HR_PRIV_STUB = ''; _HR_PRIV_LOG = null; _hrStateSet(key, null); _hrTrashFiles({docs:saved});
+    if (top) try { _hrDrive('patch', api + top + '?fields=id', JSON.stringify({trashed:true})); } catch(_t){}
+    try { out.cleaned = !!top && _hrDrive('get', api + top + '?fields=trashed').trashed === true && saved.every(function(d){ return _hrDrive('get', api + d.fid + '?fields=trashed').trashed === true; }); } catch(_c){ out.cleaned = false; }
+    out.groupCalls = _HR_GROUP_BLOCKED; _HR_NO_GROUP = false;
+  }
   return out;
 }
 // {id} — порожню папку, створену ботом, у кошик; папки з «Кадри_Налаштування» — ніколи
