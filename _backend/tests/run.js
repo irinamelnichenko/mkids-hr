@@ -2154,7 +2154,7 @@ if (src.indexOf('\nfunction _exportAttendanceToPaymentsWithNext(') >= 0){
       _journalMonthsForPayment: () => [], _readJournalForTarget: (loc, k, y, m) => ({byNormName: {}, y: y, m: m}),
       _commitJournalUpdates: (j, ops) => ops.forEach((o) => journal.push([o.year, o.month, o.name, o.newSum])),
       _payPickRow: (rows) => rows[0], _paymentLayout: (n) => (Number(n) === 7 ? {cpm: 7, budDop: 4} : {cpm: 5, budDop: 3}),
-      _colLetter: (i) => 'C' + (i + 1), _xProtNotify: () => null,   // v7.745
+      _colLetter: (i) => 'C' + (i + 1), _xProtNotify: () => null, _journalAdopt: () => [], _journalAdoptWrite: () => null,   // v7.745; v7.801
     };
     Object.assign(env, new Function(varLine('DOP_CFO_CUTOFF_MS') + '\n' + fn('_dopMarkedMs') + '\n' + fn('_dopAfterCutoffOk') + '\nreturn {DOP_CFO_CUTOFF_MS, _dopMarkedMs, _dopAfterCutoffOk};')());   // v7.791
     env._fxParseArith = (f) => /[A-Za-z]/.test(String(f).slice(1)) ? 'ref' : [{}];
@@ -4355,6 +4355,31 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('Дзеркало v7.800', 'нові налаштування — так; LEADS_MIRROR_ID — лише за власником (маркетолог / не визначено — ні); перемикачі переходу й секрети — ні',
     {yes: ['BANK_STATE_Кар\'єрна', 'BANK_STATE_Нац.Гвардії (Благо)', 'NOTES_DIRTY', 'INV_AUTO_LAST', 'expguard_state', 'OPX_SUG_GREEN', 'OPX_AUTO_LAST'].map(PX), no: ['BANK_STATE_', 'BANK_STATE_А\nCLI_TOKEN', 'LEADS_MIRROR_ID', 'RC_OWNER', 'EXPORT_OWNER', 'CLI_TOKEN', 'NOTES_DIRTY2'].map(PX), own: [so('me@x', 'Me@x'), so('other@x', 'me@x'), so('', 'me@x'), so(null, null)]},
     {yes: [true, true, true, true, true, true, true], no: [false, false, false, false, false, false, false], own: [true, false, false, false]});
+}
+
+// ── v7.801: журнал експорту при злитті карток і перейменуванні рядка Payment (імена вигадані) ──
+{
+  const base = {_nameFoldTight: (x) => String(x == null ? '' : x).toLowerCase().replace(/\s+/g, ''), trim: (x) => String(x == null ? '' : x).trim()};
+  const kl = {_dopAnKid: (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim(), _INV_HOMOGLYPH: {}, _levSalary: (a, b) => { const d = Array.from({length: a.length + 1}, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return d[a.length][b.length]; }};
+  const env = Object.assign({}, base, kl);
+  const J = new Function(...Object.keys(env), varLine('_JOURNAL_KID_KINDS') + '\n' + ['_journalNormName', '_kidLoose', '_kidIdName', '_kidSurname', '_kidLinkMap', '_journalMergePlan', '_journalAdopt'].map(fn).join('\n') +
+    '\nreturn {plan:_journalMergePlan, adopt:_journalAdopt};')(...Object.values(env));
+  const S = 'Тестенко Марко', T = 'Тестенко Марко Іванович', nk = base._nameFoldTight, only = (...n) => () => Object.fromEntries(n.map((x) => [nk(x), x]));
+  const rows = [['h'], ['Сад', 'payment', S, 2027, 1, 100], ['Сад', 'vacation', S, 2027, 1, -50], ['Сад', 'salary', S, 2027, 1, 70], ['Інший', 'payment', S, 2027, 1, 5], ['Сад', 'payment', T, 2026, 12, 30], ['Сад', 'payment', S, 2026, 12, 30]];
+  const sh = (p) => ({r: p.rename.map((x) => x.row + '→' + x.to), w: p.warn.map((x) => x.row)});
+  check('злиття карток: журнал під ім\'я рядка Payment', 'у Payment нове ім\'я — рядки старого перейменовано; працівники й інша локація — ні; є запис за той самий місяць — лише попередження',
+    sh(J.plan(rows, 'Сад', S, T, only(T))), {r: ['2→' + T, '3→' + T], w: [7]});
+  check('злиття карток: у Payment ще старе ім\'я', 'рядки старого імені лишаються (експорт шукає саме їх); рядок файлу не прочитано / два рядки — не чіпаємо',
+    {old: sh(J.plan(rows.slice(0, 3), 'Сад', S, T, only(S))), back: sh(J.plan([['h'], ['Сад', 'payment', T, 2027, 1, 9]], 'Сад', S, T, only(S))), none: sh(J.plan(rows.slice(0, 3), 'Сад', S, T, () => null)), both: sh(J.plan(rows.slice(0, 3), 'Сад', S, T, only(S, T))), gone: sh(J.plan(rows.slice(0, 2), 'Сад', S, T, only()))},
+    {old: {r: [], w: []}, back: {r: ['2→' + S], w: []}, none: {r: [], w: [2, 3]}, both: {r: [], w: [2, 3]}, gone: {r: ['2→' + T], w: []}});
+  const ad = (jr, pay, cards) => { const j = {byNormName: {}}; jr.forEach(([n, sum], i) => { j.byNormName[nk(n)] = {sum, row: i + 2, nameInJournal: n}; }); const p = {}; pay.forEach(([n, cur, sum]) => { p[nk(n)] = {name: n, cur, sum}; });
+    const r = J.adopt(j, p, () => cards || []); return {r: r.map((x) => x.from + '→' + x.to + ':' + x.sum), last: pay.map(([n]) => (j.byNormName[nk(n)] || {sum: 0}).sum)}; };
+  check('рядок Payment перейменовано після експорту', 'клітинка 2550 = записаному під старим ім\'ям → запис підхоплено (без приросту); інша сума, інша дитина, дві підходящі — ні',
+    {ok: ad([[S, 2550]], [[T, 2550, 2550]]), num: ad([[S, 450]], [[S + ' 716', 450, 450]]), cfo: ad([[S, 2550]], [[T, 3000, 2550]]), other: ad([[S, 400]], [['Іншенко Олег', 400, 400]]), noMarks: ad([[S, 400]], [[T, 400, 0]]), has: ad([[S, 400], [T, 400]], [[T, 400, 400]])},
+    {ok: {r: [S + '→' + T + ':2550'], last: [2550]}, num: {r: [S + '→' + S + ' 716:450'], last: [450]}, cfo: {r: [], last: [0]}, other: {r: [], last: [0]}, noMarks: {r: [], last: [0]}, has: {r: [], last: [400]}});
+  check('журнал: підключено', 'злиття пише журнал і показує в dryRun; експорт допів і харчування підхоплюють старе ім\'я',
+    {m: /journalRename = jPlan\.rename[\s\S]*if \(dryRun\) return[\s\S]*jSh\.getRange\(x\.row, 3\)\.setValue\(x\.to\)/.test(fn('mergeClientDuplicate')), p: /_journalAdopt\(journal/.test(fn('_exportAttendanceToPaymentsCore')), h: /_journalAdopt\(journal/.test(src)}, {m: true, p: true, h: true});
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){

@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.800
+// m.kids CRM — Google Apps Script v7.801
+// v7.801: «Експорт_Журнал» і зміна ПІБ — злиття карток перейменовує рядки журналу під ім'я рядка Payment; експорт допів і харчування підхоплює запис зі старим ім'ям (клітинка = записаній сумі), щоб не додати відмітки вдруге.
 // v7.800: «Оплати-Рік» — нічний перезбір пише в сам аркуш по локаціях (було: тимчасовий аркуш і підміна — з 18.12 запис обривався, помилка губилась у лозі); збій — у TG_Err.
 //   Перемикачі переходу RC_OWNER (банк: рознесення, групи карток) і EXPORT_OWNER (експорти в Payment і Salary): немає / old — стара працює як завжди, new — не робить нічого. setOwnerSwitch — лише CFO.
 //   Дзеркало: BANK_STATE_*, NOTES_DIRTY, INV_AUTO_LAST, expguard_state, OPX_SUG_GREEN, OPX_AUTO_LAST; LEADS_MIRROR_ID — лише якщо власник таблиці = власник скрипта.
@@ -12194,7 +12195,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.800', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.801', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -18423,6 +18424,14 @@ function mergeClientDuplicate(body){
       filledFields: filled.map(function(f){ return f.col + '="' + String(f.val).slice(0,40) + '"'; }),
       tabelRemap: tabR.rows.length, healthRemap: hR.rows.length
     };
+    // v7.801: рядки «Експорт_Журнал» дитини — під ім'я, яке стоїть у Payment (інакше наступний експорт додасть відмітки вдруге)
+    var jSh = null, jPlan = {rename:[], warn:[]};
+    if (sameLoc && !sameName){
+      jSh = _getExportJournalSheet();
+      var _jl = trim(String(cv[tRow][cLoc] || ''));
+      jPlan = _journalMergePlan(jSh.getDataRange().getValues(), _jl, cv[sRow][cName], cv[tRow][cName], _journalPayNames(_jl));
+    }
+    report.journalRename = jPlan.rename; report.journalWarn = jPlan.warn;
     if (dryRun) return {ok:true, dryRun:true, report:report};
 
     // === БЕКАП ПЕРЕД МУТАЦІЄЮ (copyTo) ===
@@ -18451,6 +18460,9 @@ function mergeClientDuplicate(body){
     // 2) ремап Табель + Здоровʼя source → target
     if (tabR.col >= 0) tabR.rows.forEach(function(rn){ tabR.sh.getRange(rn, tabR.col + 1).setValue(targetId); });
     if (hR.col   >= 0) hR.rows.forEach(function(rn){ hR.sh.getRange(rn, hR.col + 1).setValue(targetId); });
+
+    // 2б) v7.801: «Експорт_Журнал»
+    jPlan.rename.forEach(function(x){ jSh.getRange(x.row, 3).setValue(x.to); });
 
     // 3) видалити source-рядок (індекси Клієнтів не зсувались до цього кроку)
     csh.deleteRow(sRow + 1);
@@ -32353,6 +32365,73 @@ function _readJournalForTarget(loc, kind, year, month){
   return {sheet: sh, byNormName: byNormName};
 }
 
+// v7.801: ЖУРНАЛ ЕКСПОРТУ ПРИ ЗМІНІ ПІБ. Експорт шукає «скільки вже записано» за ПІБ РЯДКА Payment. Рядок перейменували (або злили картки),
+//   а в журналі лишилось старе ім'я → «записано 0», клітинка вважається ручною сумою CFO і відмітки додаються вдруге.
+//   1) mergeClientDuplicate перейменовує рядки журналу під ім'я, яке стоїть у Payment року (_journalMergePlan);
+//   2) експорт допів / харчування сам підхоплює запис зі старим ім'ям (_journalAdopt), якщо зв'язок однозначний і клітинка = записаній сумі.
+var _JOURNAL_KID_KINDS = {payment:1, meal:1, vacation:1, 'dop-manual':1};   // salary / predmetnyky — там ПІБ працівників
+// rows — увесь аркуш журналу; payOf(рік) → {нормПІБ: ПІБ рядка} або null (файл не прочитано). Чиста функція.
+function _journalMergePlan(rows, loc, sName, tName, payOf){
+  var out = {rename:[], warn:[]}, sk = _journalNormName(sName), tk = _journalNormName(tName);
+  if (!sk || !tk || sk === tk) return out;
+  var mine = [], have = {};
+  for (var r = 1; r < rows.length; r++){
+    var k = _journalNormName(rows[r][2]);
+    if (trim(String(rows[r][0])) !== loc || !_JOURNAL_KID_KINDS[trim(String(rows[r][1]))] || (k !== sk && k !== tk)) continue;
+    var x = {row:r + 1, k:k, name:String(rows[r][2]), kind:trim(String(rows[r][1])), year:Number(rows[r][3]), month:Number(rows[r][4]), sum:Number(rows[r][5]) || 0};
+    mine.push(x); have[[k, x.kind, x.year, x.month].join('|')] = 1;
+  }
+  mine.forEach(function(x){
+    var pay = payOf(x.year), inS = pay && pay[sk], inT = pay && pay[tk], ref = {row:x.row, kind:x.kind, year:x.year, month:x.month, sum:x.sum, name:x.name};
+    if (!pay){ if (x.k === sk){ ref.why = 'файл Payment року не прочитано'; out.warn.push(ref); } return; }
+    if (inS && inT){ if (x.k === sk){ ref.why = 'у Payment два рядки — під обома іменами'; out.warn.push(ref); } return; }
+    var to = inS ? inS : (inT || tName), tok = inS ? sk : tk;   // ім'я, яке бачить експорт; рядка немає зовсім — ім'я картки, що лишається
+    if (x.k === tok) return;
+    if (have[[tok, x.kind, x.year, x.month].join('|')]){ if (x.sum){ ref.why = 'за цей місяць уже є запис «' + to + '» — перевірити клітинку на подвоєння'; out.warn.push(ref); } return; }
+    ref.to = to; out.rename.push(ref); have[[tok, x.kind, x.year, x.month].join('|')] = 1;
+  });
+  return out;
+}
+function _journalPayNames(loc){
+  var cache = {};
+  return function(year){
+    if (cache.hasOwnProperty(year)) return cache[year];
+    var o = null;
+    try {
+      var f = _payFileFor(loc, year, {allowUpr:true}), sh = f && f.sh;
+      if (!f && Number(year) === PAY_BASE_YEAR){ var reg = _getLocationPaymentRegistry(loc); if (reg && reg.sheetId){ var ss = SpreadsheetApp.openById(reg.sheetId); sh = ss.getSheetByName(reg.sheetName) || ss.getSheets()[0]; } }
+      if (sh){ o = {}; sh.getRange(1, 1, sh.getLastRow(), 1).getValues().slice(3).forEach(function(r){ var n = trim(String(r[0] || '')); if (n) o[_journalNormName(n)] = n; }); }
+    } catch(e){ Logger.log('[journalPayNames] %s %s: %s', loc, year, e && e.message); o = null; }
+    return (cache[year] = o);
+  };
+}
+// journal — з _readJournalForTarget; pay: {нормПІБ: {name, cur: клітинка, sum: сума відміток}}; cards() — картки локації (читаються лише за потреби).
+//   Повертає [{nk, from, to, row, sum}] і дописує journal.byNormName[nk]. Сам нічого не пише в аркуш.
+function _journalAdopt(journal, pay, cards){
+  var J = journal.byNormName, out = [];
+  var orph = Object.keys(J).filter(function(k){ return !pay.hasOwnProperty(k) && J[k].sum > 0; });
+  var free = Object.keys(pay).filter(function(k){ return !J.hasOwnProperty(k) && pay[k].sum > 0 && pay[k].cur > 0; });
+  if (!orph.length || !free.length) return out;
+  var cs = null, one = function(list, n){ return _kidLinkMap(list, [n])[n]; };
+  var asCards = free.map(function(k){ return {name:pay[k].name, id:''}; }), pairs = [];
+  orph.forEach(function(ok){
+    var on = J[ok].nameInJournal, l = one(asCards, on), hit = l ? _journalNormName(l.card) : '';
+    if (!hit){
+      if (!cs) cs = cards() || [];
+      var c = one(cs, on);
+      if (c){ var h = free.filter(function(k){ var p = one(cs, pay[k].name); return p && (p.id || p.card) === (c.id || c.card); }); if (h.length === 1) hit = h[0]; }
+    }
+    if (hit && Math.abs(pay[hit].cur - J[ok].sum) < 0.5) pairs.push([ok, hit]);   // клітинка = те, що записав експорт під старим ім'ям
+  });
+  pairs.forEach(function(p){
+    if (pairs.filter(function(q){ return q[1] === p[1]; }).length !== 1) return;
+    var e = J[p[0]]; J[p[1]] = e; delete J[p[0]];
+    out.push({nk:p[1], from:e.nameInJournal, to:pay[p[1]].name, row:e.row, sum:e.sum});
+  });
+  return out;
+}
+function _journalAdoptWrite(journal, list){ list.forEach(function(a){ journal.sheet.getRange(a.row, 3).setValue(a.to); }); }
+
 // Batch-апсерт записів у журналі. ops: [{nk, loc, kind, name, year, month, newSum}].
 function _commitJournalUpdates(journal, ops){
   if (!ops || !ops.length) return;
@@ -32687,13 +32766,17 @@ function _exportAttendanceToPaymentsCore(params){
     // baseValue = поточне − last_written(журнал(loc,'payment',ПІБ,target)); newCell = base + newSum.
     // Ідемпотентно: повтор дає той самий результат; повний прохід самокоригується.
     var updated = 0, totalAmount = 0, cellsWritten = 0, formulaConverted = 0;
-    var details = [], perMonth = [], protectedCells = [];   // v7.745
+    var details = [], perMonth = [], protectedCells = [], journalRenamed = [];   // v7.745; v7.801
     monthList.forEach(function(m){
       var _cpmE = reg.colsPerMonth || 5, _LOe = _paymentLayout(_cpmE);   // v7.103
       var budgetDopCol1 = 1 + (m - 1) * _cpmE + _LOe.budDop + 1;         // «Бюджет доп» місяця m
       var col0 = budgetDopCol1 - 1;
       var journal = _readJournalForTarget(loc, 'payment', year, m);
       var journalOps = [], mUpd = 0, mSum = 0;
+      var _jp = {}; Object.keys(paymentByNorm).forEach(function(nk){ var ri = _payPickRow(paymentRowsByNorm[nk], data, m, loc, year), sx = sumByNormTarget[nk];   // v7.801
+        _jp[nk] = {name:trim(String(data[ri][0] || '')), cur:Number(data[ri][col0]) || 0, sum:(sx && sx.m[m]) || 0}; });
+      var _ja = _journalAdopt(journal, _jp, function(){ return _kidCardsOfLoc(loc); });
+      if (_ja.length){ if (!dryRun) _journalAdoptWrite(journal, _ja); _ja.forEach(function(a){ journalRenamed.push({from:a.from, to:a.to, month:m, sum:a.sum}); }); }
       Object.keys(paymentByNorm).forEach(function(nk){
         var rowIdx0      = _payPickRow(paymentRowsByNorm[nk], data, m, loc, year);   // v7.433 перехід між групами — рядок місяця
         var wasFormula   = !!(formulas[rowIdx0] && formulas[rowIdx0][col0]);
@@ -32757,6 +32840,7 @@ function _exportAttendanceToPaymentsCore(params){
       updated: updated, totalAmount: totalAmount,
       cellsWritten: cellsWritten, formulaCellsConverted: formulaConverted,
       notFound: notFound,
+      journalRenamed: journalRenamed,             // v7.801: записи журналу зі старим ПІБ, підхоплені під ім'я рядка
       linkedMarks: linkedMarks,                   // v7.612: відмітки → рядок Payment з іншим написанням
       protectedCells: protectedCells, protectNotify: protectNotify,   // v7.745
       attendanceKeys: Object.keys(buckets),       // сумісність із діагностикою
@@ -33011,6 +33095,10 @@ function exportMealToPayments(params){
       var col0 = budHarchCol1 - 1;
       var journal = _readJournalForTarget(loc, 'meal', year, m);
       var journalOps=[], mUpd=0, mSum=0;
+      var _jp = {}; Object.keys(paymentByNorm).forEach(function(nk){ var ri = _payPickRow(paymentRowsByNorm[nk], data, m, loc, year), sx = sumByNormTarget[nk];   // v7.801
+        _jp[nk] = {name:trim(String(data[ri][0]||'')), cur:Number(data[ri][col0]) || 0, sum:(sx && sx.m[m]) || 0}; });
+      var _ja = _journalAdopt(journal, _jp, function(){ return _kidCardsOfLoc(loc); });
+      if (_ja.length && !dryRun) _journalAdoptWrite(journal, _ja);
       Object.keys(paymentByNorm).forEach(function(nk){
         var rowIdx0 = _payPickRow(paymentRowsByNorm[nk], data, m, loc, year);   // v7.433
         var wasFormula = !!(formulas[rowIdx0] && formulas[rowIdx0][col0]);
