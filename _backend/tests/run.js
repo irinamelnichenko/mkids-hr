@@ -4612,6 +4612,16 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     [mk(null).f({ids: ['a'], actorId: 1}).code, mk({id: 2}).f({ids: ['a']}).code, mk({id: 1}).f({ids: []}).ok, mk({id: 1}).f({ids: Array.from({length: 101}, (_, i) => 'i' + i)}).ok, mk({id: 1}, true).f({ids: ['a']}).code], ['PERM_DENIED', 'PERM_DENIED', false, false, 'TRY_AGAIN']);
 }
 
+// ── v7.814: після переходу нічні записи в «Клієнти» і звіт «Захист CFO» — лише нова ──
+{
+  const run = (v) => { const log = []; const f = new Function('_ownerNew', '_ownerOff', 'geocodeClients', 'syncMissingClientsFromPayments', 'PropertiesService',
+      ['_nightlyGeocodeClients__impl', '_nightlySyncMissingKindergartens__impl', '_xProtPiggy'].map(fn).join('\n') + '\nreturn [_nightlyGeocodeClients__impl, _nightlySyncMissingKindergartens__impl, _xProtPiggy];')(
+      (k) => v && k === 'EXPORT_OWNER', () => ({code: 'OWNER_NEW'}), () => { log.push('гео'); return {ok: true}; }, () => { log.push('картки'); return {ok: true}; }, {getScriptProperties: () => { log.push('звіт'); throw new Error('далі'); }});
+    const r = f.map((x) => { try { const o = x(); return o ? o.code || 'працює' : 'тиша'; } catch (e) { return 'працює'; } }); return [r, log]; };
+  check('перехід v7.814', 'EXPORT_OWNER=new: координати, чернетки карток і «Захист CFO» нічого не чіпають; =old — як було', [run(true), run(false)],
+    [[['OWNER_NEW', 'OWNER_NEW', 'тиша'], []], [['працює', 'працює', 'працює'], ['гео', 'картки', 'звіт']]]);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);

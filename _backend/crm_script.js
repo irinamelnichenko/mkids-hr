@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.813
+// m.kids CRM — Google Apps Script v7.814
+// v7.814: після переходу (EXPORT_OWNER=new) стара не пише «Клієнти» вночі — координати (04:00) і чернетки карток (07:30) веде нова; «Захист CFO» теж звітує лише нова. До переходу — без змін.
 // v7.813: ghzdNotify — нагадування ГХЗД, які після переходу готує нова система, надсилає бот рахунків звідси (вхід CFO, без дублів, пробний режим); токен бота нікуди не переноситься.
 // v7.812: «Боржники» — повідомлення о 13:00 (рішення CFO), не раніше; тексти рахуються заздалегідь з 12:40; збій — повтор після 13:00 раз на годину.
 // v7.811: квота ≤50 хв — нічні гарантії: поточний місяць щоночі, сусідній — раз на тиждень на локацію (на межі місяців щоночі), ≤5 хв за ніч, недороблене — першим наступної ночі;
@@ -12274,7 +12275,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.813', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.814', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -17185,7 +17186,9 @@ function setLocGeo(body){
     return {ok:true, loc:loc, point:all[loc] || null};
   } finally { try { lock.releaseLock(); } catch(_r){} }
 }
-function _nightlyGeocodeClients__impl(){ return geocodeClients({_system:true, dryRun:false, limit:800}); }
+function _nightlyGeocodeClients__impl(){
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.814: координати в «Клієнти» пише нова
+  return geocodeClients({_system:true, dryRun:false, limit:800}); }
 // Запустити ОДИН РАЗ вручну з редактора: дає дозвіл на сервіс Карт + ставить нічний тригер (04:00).
 function setupGeoNightly(){
   ScriptApp.getProjectTriggers().forEach(function(t){ if (t.getHandlerFunction() === 'nightlyGeocodeClients') ScriptApp.deleteTrigger(t); });
@@ -38120,6 +38123,7 @@ function _xProtDigest(opts){
   return {ok:ok, items:pend.length, messages:msgs.length};
 }
 function _xProtPiggy(){
+  if (_ownerNew('EXPORT_OWNER')) return;   // v7.814: звіт «Захист CFO» надсилає нова
   var P = PropertiesService.getScriptProperties(), d = new Date(), day = Utilities.formatDate(d, 'Europe/Kiev', 'yyyy-MM-dd');
   if (Number(Utilities.formatDate(d, 'Europe/Kiev', 'H')) < XPROT_HOUR || P.getProperty('XPROT_DAY') === day) return;
   P.setProperty('XPROT_DAY', day);   // раз на добу, навіть якщо нічого немає (пізніші — завтра о 09:00)
@@ -38452,7 +38456,7 @@ function _healthCollect(){
     if (g && g.ok) d.cards.groups = (g.changes || []).filter(function(x){ return act[_nameFold(x.loc) + '|' + _nameFold(x.name)]; });
     else if (!d.cards.error) d.cards.error = 'групи: ' + String((g && g.error) || '?');
   } catch(e){ d.cards.error = String(e && e.message || e); }
-  try { d.xprot = _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
+  try { d.xprot = _ownerNew('EXPORT_OWNER') ? [] : _xProtPending(_xProtRead(_xProtSheet(false))); } catch(_x){ d.xprot = []; }
   try { var finIb = {}; try { _rcReqValuesAll().slice(1).forEach(function(r){ if (_reqFinOnly(r)) finIb[String(r[4] || '').replace(/\s+/g, '').toUpperCase()] = 1; }); } catch(_fi){}   // v7.761: рахунки ФОП директорів — не «рознести»
     var _bs = _healthBankSplit(_healthBankOld(_rcPendList().pending.filter(function(x){ try { return !_locClosed(x.loc); } catch(_c){ return true; } }), Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd'), HEALTH_BANK_DAYS), finIb);   // v7.783
     d.bank = _bs.rest; d.bankGhzd = _bs.ghzd; } catch(e){ d.bank = []; d.errs.n++; d.errs.top.push(['«Залишилось рознести» не прочитано', 1]); }
@@ -44724,6 +44728,7 @@ function runSyncMissingREAL_792(){
 // чернеток карток ЛИШЕ по САДОЧКАХ (locScope='kindergartens'). Ідемпотентно (дедуп
 // existing/seenNew) + LockService всередині. Реєструється у createDailyTrigger.
 function _nightlySyncMissingKindergartens__impl(){
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.814: чернетки карток створює нова
   // v7.209: ПОВЕРНУТО до 'kindergartens' — школи зі скоупу прибрано.
   // Причина: у шкільних Payment-файлах блоки класів розділені порожніми рядками
   // й безіменними хвостами, тож синк заводив чернетки з чужою групою. 31.08.2026
