@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.802
+// m.kids CRM — Google Apps Script v7.803
+// v7.803: службовий токен CFO приймає й setSystemReadonly (разом із setOwnerSwitch — і більше нічого).
 // v7.802: дзеркало — PAY_AUTO; setOwnerSwitch приймає службовий токен CFO з терміналу (лише цю дію).
 // v7.801: «Експорт_Журнал» і зміна ПІБ — злиття карток перейменовує рядки журналу під ім'я рядка Payment; експорт допів і харчування підхоплює запис зі старим ім'ям (клітинка = записаній сумі), щоб не додати відмітки вдруге.
 // v7.800: «Оплати-Рік» — нічний перезбір пише в сам аркуш по локаціях (було: тимчасовий аркуш і підміна — з 18.12 запис обривався, помилка губилась у лозі); збій — у TG_Err.
@@ -12022,10 +12023,10 @@ function _ownerNew(key){ try { return PropertiesService.getScriptProperties().ge
 function _ownerOff(key){ return {ok:false, code:'OWNER_NEW', off:true, key:key, error:(key === 'RC_OWNER' ? 'Рознесення банку' : 'Експорти в Payment і Salary та зведення «Оплати»') + ' веде нова система: ' + NEW_SYSTEM_URL}; }
 var RC_OWNER_ACT_RE = /^(rcPend[A-Z]\w*|opexPend[A-Z]\w*|rcAutoSet|opexAutoSet)$/;
 function _ownerGate(action){ return RC_OWNER_ACT_RE.test(String(action || '')) && _ownerNew('RC_OWNER') ? _ownerOff('RC_OWNER') : null; }
-// v7.802: службовий токен CFO з терміналу (скрипти переходу й відкату) — ЛИШЕ для setOwnerSwitch; у коді тільки SHA-256, жодна інша дія його не приймає.
+// v7.802: службовий токен CFO з терміналу (скрипти переходу й відкату) — ЛИШЕ для setOwnerSwitch і (v7.803) setSystemReadonly; у коді тільки SHA-256, жодна інша дія його не приймає.
 var OWNER_SWITCH_TOKEN_SHA256 = '1be243ccd4666f1b3ffb0e8e890329f4b7ede965e3615a48815c63e10bff9663';
 function _ownerSwitchTokenOk(action, token, method){
-  if (action !== 'setOwnerSwitch' || method !== 'POST' || typeof token !== 'string' || token.length < 32) return false;
+  if ((action !== 'setOwnerSwitch' && action !== 'setSystemReadonly') || method !== 'POST' || typeof token !== 'string' || token.length < 32) return false;
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join('') === OWNER_SWITCH_TOKEN_SHA256;
 }
 // POST {action:'setOwnerSwitch', key, to:'old'|'new'} — вхід CFO (id 1) або службовий токен CFO (v7.802); без key — лише стан.
@@ -12058,7 +12059,7 @@ function _authGate(action, token, method){
   // v7.491: службовий токен терміналу (властивість CLI_TOKEN, ≥ 32 символи) — права CFO (id 1). Без властивості не діє.
   var _cli = _cliToken();
   if (_cli && token && String(token) === _cli){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }
-  if (_ownerSwitchTokenOk(action, token, method)){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }   // v7.802: лише перемикачі переходу
+  if (_ownerSwitchTokenOk(action, token, method)){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }   // v7.802: лише перемикачі переходу; v7.803: + «лише читання»
   if (_isNewSysToken(token)) return null;   // v7.797: проксі нової системи — вхід уже перевірила вона; без authStale (інакше її фронт скидає вхід і повторює збережене)
   var payload = _verifyToken(token);
   if (payload && _roleRetired(payload.role)) payload = null;              // v7.440: токен скасованої ролі (COO) — як без токена
@@ -12203,7 +12204,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.802', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.803', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
