@@ -12207,7 +12207,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.807', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.808', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -20933,6 +20933,7 @@ function _aggYearLocRows(cfgRow, now, updateStr){
 }
 
 function _aggregatePaymentsYearly__impl() {
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.808: «Оплати-Рік» пише нова
   try { return _aggregatePaymentsYearlyImpl(); } finally { _cacheBump('payyear'); }
 }
 // v7.800: «Оплати-Рік» — нічний перезбір пише в САМ аркуш одним setValues (як refreshYearlyLoc), без тимчасового аркуша й підміни.
@@ -21057,6 +21058,7 @@ function _payYrDirty(loc){
 }
 function _payYrFlush(maxN){
   var out = [];
+  if (_ownerNew('EXPORT_OWNER')) return out;   // v7.808: «Оплати-Рік» пише нова; черга лишається
   try {
     var p = PropertiesService.getScriptProperties(), a = String(p.getProperty(PAY_YR_DIRTY) || '').split('|').filter(String);
     if (!a.length) return out;
@@ -21074,6 +21076,7 @@ function _payYrFlush(maxN){
 }
 var _PAY_YR_FLUSH_ACTIONS = {reconcileApply:1, rcPendApply:1};
 function refreshYearlyLoc(loc, opts){
+  if (_ownerNew('EXPORT_OWNER')) return _ownerOff('EXPORT_OWNER');   // v7.808: «Оплати-Рік» пише нова
   opts = opts || {}; loc = trim(loc || '');
   if (!loc) return {ok:false, error:'loc обовʼязковий'};
   var ck = 'yrloc_' + _nameFoldTight(loc), cache = CacheService.getScriptCache();

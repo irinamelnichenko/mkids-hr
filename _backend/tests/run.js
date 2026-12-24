@@ -4472,6 +4472,18 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   }
 }
 
+// ── v7.808: EXPORT_OWNER=new — «Оплати-Рік» веде нова ──
+{
+  const run = (own) => { const st = {EXPORT_OWNER: own, D: 'А|Б'}, log = [];
+    const PS = {getScriptProperties: () => ({getProperty: (k) => (k in st ? st[k] : null), setProperty: (k, v) => { st[k] = v; }, deleteProperty: (k) => { delete st[k]; }})};
+    const stop = () => { log.push('читає'); throw new Error('далі'); };
+    const f = new Function('PropertiesService', 'CacheService', 'LockService', '_aggregatePaymentsYearlyImpl', '_cacheBump', 'trim', '_nameFoldTight', '_subLocsOfHost', 'stop', `var PAY_YR_DIRTY = 'D', NEW_SYSTEM_URL = 'U';`
+      + ['_ownerNew', '_ownerOff', '_aggregatePaymentsYearly__impl', 'refreshYearlyLoc', '_payYrFlush'].map(fn).join('\n') + `\nreturn {a: _aggregatePaymentsYearly__impl, r: function(){ try { return refreshYearlyLoc('А', {force: true}); } catch(e){ return {ok: 'далі'}; } }, f: _payYrFlush};`)(
+      PS, {getScriptCache: () => ({get: () => null})}, {getScriptLock: () => ({tryLock: stop})}, () => { log.push('перезбір'); return {ok: true}; }, () => {}, (x) => String(x).trim(), String, () => [], stop);
+    return [f.a().ok, f.r().ok, f.f(2).length, st.D, log.length]; };
+  check('Один записувач v7.808: «Оплати-Рік»', '[перезбір, одна локація, оброблено з черги, черга, звернень]: old — як було; new — нічого не пишеться, черга ціла', [run('old'), run('new')], [[true, 'далі', 2, 'А|Б', 4], [false, false, 0, 'А|Б', 0]]);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
