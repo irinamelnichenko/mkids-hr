@@ -5906,9 +5906,34 @@ function markAbsDone(cid,absId,fromHR){
 function openRejectForm(cid,absId,fromHR){
   var reason=prompt('Причина відхилення:');
   if(reason===null) return;
-  setAbsStatus(cid,absId,'rejected',reason||'Без пояснення');
+  var saved=setAbsStatus(cid,absId,'rejected',reason||'Без пояснення');
   if(fromHR) renderAbsRequests(); else { renderAbsences(); recalcDiscount(); }
+  _rejectClearDiscount(cid,absId,saved);
 }
+// v7.807: місяці, у яких після відхилення треба зняти знижку. Минулі місяці не чіпаємо — їх зводить CFO.
+function _rejectMonths(a, now){
+  var cur=now.getFullYear()*12+now.getMonth()+1, out={now:[], past:[]};
+  _vacTargetMonthsForRange(a.from,a.to,a.createdAt,a.type).forEach(function(t){ (t.year*12+t.month>=cur?out.now:out.past).push(t); });
+  return out;
+}
+// v7.807: відхилена відсутність — знижка знімається в Payment одразу (той самий експорт, що при скасуванні), а не ранковою перевіркою.
+async function _rejectClearDiscount(cid,absId,saved){
+  var c=getCRMCard(cid), a=c&&(c.absences||[]).find(function(x){ return x.id===absId; });
+  if(!a || (a.type!=='vacation'&&a.type!=='sick') || SCHOOL_LOCS.indexOf(c.loc||'')!==-1) return;
+  var m=_rejectMonths(a,new Date()), sv=await saved;
+  if(!sv || !sv.ok) return;   // статус ще не на сервері: експорт порахував би знижку знову; повідомлення вже показав saveClientSure
+  var lbl=function(t){ return ('0'+t.month).slice(-2)+'.'+t.year; }, bad=[];
+  for(var i=0;i<m.now.length;i++){
+    var r=null; try{ r=await apiPost({action:'exportVacationDiscountToPayments', loc:c.loc, month:m.now[i].month, year:m.now[i].year}); }catch(e){ r={error:String(e&&e.message||e)}; }
+    var row=r&&r.ok&&(r.details||[]).find(function(d){ return /^(conflict|sign|moved)$/.test(d.status) && _absNameKey(d.child)===_absNameKey(c.name); });
+    if(!r || r.ok!==true || r._assumed) bad.push(lbl(m.now[i])+' — '+((r&&(r.message||r.error))||'немає відповіді'));
+    else if(row) bad.push(lbl(m.now[i])+' — '+(row.note||'клітинку змінено вручну'));
+  }
+  if(bad.length) _saveErrMsg('⚠️ Відхилено, але знижку в Payment не знято: '+bad.join('; '));
+  else if(m.past.length) showFloatMsg('⚠️ Відхилено. За '+m.past.map(lbl).join(', ')+' Payment не змінено: місяць минув, знижку там перевіряє CFO','err');
+  else if(m.now.length) showFloatMsg('✅ Відхилено, Payment перераховано: '+m.now.map(lbl).join(', '),'ok');
+}
+function _absNameKey(s){ return String(s||'').toLowerCase().replace(/[’ʼ`']/g,"'").replace(/\s+/g,' ').trim(); }
 
 // ── HR VIEW: ПЕРЕРАХУНКИ БЮДЖЕТУ ─────────────────────────────────────────────
 function renderAbsRequests(){
@@ -8593,11 +8618,17 @@ function askDeleteSurname(name){
   if(String(v).trim().toLowerCase().replace(/[’ʼ`]/g,"'")!==sur.toLowerCase().replace(/[’ʼ`]/g,"'")){ alert('Прізвище не збігається — картку НЕ видалено.'); return null; }
   return v.trim();
 }
+// v7.807: visibleLocs() віддає об'єкти {loc,…}, а не назви — порівнюємо назви. Мережеві ролі бачать усі картки, і з локацій, яких уже немає в списку.
+function _deletedVisible(items){
+  if(isHR()) return items||[];
+  var locs=visibleLocs().map(function(l){ return String(l.loc||'').trim(); });
+  return (items||[]).filter(function(x){ return locs.indexOf(String(x.loc||'').trim())!==-1; });
+}
 async function openDeletedBin(){
   var el=document.getElementById('mDeletedBody'); el.innerHTML='<div class="loading"><div class="spinner"></div><p>Завантаження…</p></div>';
   document.getElementById('mDeleted').classList.remove('hidden');
   var j; try{ j=await apiGetFull({action:'getDeletedClients'}); }catch(e){ el.innerHTML='<p style="color:#c0392b">'+esc(e.message||e)+'</p>'; return; }
-  var locs=visibleLocs(), items=(j.items||[]).filter(function(x){ return locs.indexOf(x.loc)!==-1; });
+  var items=_deletedVisible(j.items);
   if(!items.length){ el.innerHTML='<p style="color:#888">Кошик порожній.</p>'; return; }
   el.innerHTML='<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>Коли</th><th>Дитина</th><th>Локація / група</th><th>Хто видалив</th><th></th></tr></thead><tbody>'
     +items.map(function(x){ return '<tr><td>'+esc(x.when)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.loc)+(x.group?' · '+esc(x.group):'')+'</td><td>'+esc(x.who)+'</td><td>'

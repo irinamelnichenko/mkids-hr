@@ -12207,7 +12207,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.806', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.807', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -47738,6 +47738,19 @@ function _parseEmpRow(row, rowNum){
   };
 }
 
+// v7.807: ключі payload у порядку колонок A..O і R..V.
+var EMP_KEYS_A_O = ['dir', 'typ', 'loc', 'grp', 'last', 'first', 'phone', 'pos', 'stat', 'bday', 'bmon', 'bdate', 'wday', 'hired', 'fired'];
+var EMP_KEYS_R_V = ['email', 'passport', 'rate', 'workCond', 'calcModel'];
+// v7.807: пише в рядок лише клітинки, чиї ключі є в payload (null / undefined — не чіпаємо), суцільними шматками.
+function _empWriteGiven(sh, rowNum, col1, vals, keys, payload){
+  for (var i = 0; i < keys.length; i++){
+    if (payload[keys[i]] == null) continue;
+    var j = i; while (j + 1 < keys.length && payload[keys[j + 1]] != null) j++;
+    sh.getRange(rowNum, col1 + i, 1, j - i + 1).setValues([vals.slice(i, j + 1)]);
+    i = j;
+  }
+}
+
 // Payload → 15 елементів A..O (для setValues).
 function _payloadToAtoO(p){
   return [
@@ -47905,11 +47918,11 @@ function saveEmployee(actorId, payload, rowNum){
         var dup = _findEmpDuplicate(allEmps, payload, rowNum);
         if (dup) return {ok:false, error:'Duplicate employee in same location (row ' + dup.rowNum + ')', code:'DUPLICATE', dupRow: dup.rowNum, dupName: ((dup.last||'') + ' ' + (dup.first||'')).trim()};
 
-        // Пишемо A:O (15 cols) і R (1 col). P (formula) + Q (reserved) — НЕ чіпаємо.
-        sh.getRange(rowNum, 1,  1, 15).setValues([newAtoO]);
-        sh.getRange(rowNum, 18, 1, 1).setValue(email);
-        // v6.44 — S:V (Паспорт, Ставка, Умови, Модель). Append-only, поза P/Q.
-        sh.getRange(rowNum, 19, 1, 4).setValues([[passport, rate, workCond, calcModel]]);
+        // Пишемо A:O (15 cols), R і S:V (Паспорт, Ставка, Умови, Модель). P (formula) + Q (reserved) — НЕ чіпаємо.
+        // v7.807: лише ПЕРЕДАНІ поля. «Повернути в активні», «Прийняти знов» і «Предметники» шлють картку частково —
+        //   поле, якого немає в payload, лишається як у таблиці ('' = поле очищене у формі → пишемо порожнє).
+        _empWriteGiven(sh, rowNum, 1,  newAtoO, EMP_KEYS_A_O, payload);
+        _empWriteGiven(sh, rowNum, 18, [email, passport, rate, workCond, calcModel], EMP_KEYS_R_V, payload);
         // v6.48 — W (assessment) пишемо ЛИШЕ якщо передано (модалка/реактивація не шлють → не затираємо).
         if (assessment != null) sh.getRange(rowNum, 23, 1, 1).setValue(assessment);
         // v6.59 — X (Дата виходу з декрету) пишемо ЛИШЕ якщо ключ переданий.

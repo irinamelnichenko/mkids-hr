@@ -4440,6 +4440,38 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     [run('old'), run('new'), run('old', 1)], [[2, 0, 1, true], [0, 2, 0, false], [1, 1, 0, true]]);
 }
 
+// ── v7.807: часткова картка працівника не стирає решти; «Відхилити» знімає знижку; кошик показує картки ──
+{
+  const E = new Function(['EMP_KEYS_A_O', 'EMP_KEYS_R_V'].map(varLine).join('\n') + '\n' + `
+    var HR_COLS = 26, LOG = [], ROW = [], Logger = {log: function(){}}, _cacheBump = function(){}, LockService = {getDocumentLock: function(){ return {tryLock: function(){ return true; }, releaseLock: function(){}}; }};
+    var SH = {getRange: function(r, c, n, w){ return {getValues: function(){ return [ROW.slice(c - 1, c - 1 + w)]; }, setValues: function(v){ LOG.push(c); for (var i = 0; i < w; i++) ROW[c - 1 + i] = v[0][i]; }, setValue: function(v){ LOG.push(c); ROW[c - 1] = v; }}; }};
+    var _getActor = function(){ return {role: 'cfo'}; }, _canEditEmployee = function(){ return true; }, _getHrSheet = function(){ return SH; }, getEmployees = function(){ return {ok: true, items: []}; }, _findEmpDuplicate = function(){ return null; },
+        _empHasDirRole = function(){ return false; }, _writeHrAudit = function(){}, _parseEmpRow = function(r){ return {loc: r[2]}; }, _normalizePhone = String, _parseDateInput = function(x){ return String(x || ''); };\n`
+    + ['_validateEmpPayload', '_payloadToAtoO', '_empWriteGiven', 'saveEmployee'].map(fn).join('\n') + '\nreturn function(row, p){ ROW = row.slice(); LOG = []; var r = saveEmployee(1, p, 7); return [r.ok, ROW, LOG]; };')();
+  const K = ['dir','typ','loc','grp','last','first','phone','pos','stat','bday','bmon','bdate','wday','hired','fired'], row = K.map((k) => k + '0').concat(['=P', 'q', 'mail0', 'ПАСПОРТ', '25000', 'ФОП', 'За заняття', '{"a":1}', '01.02.2027', 'ІПН', 'IBAN']);
+  const some = (o) => Object.assign(Object.fromEntries(K.map((k, i) => [k, row[i]])), {email: 'mail0'}, o), diff = (r) => r[1].map((v, i) => (v !== row[i] ? i : -1)).filter((i) => i >= 0);
+  const back = E(row, some({stat: 'працює'})), re = E(row, some({stat: 'працює', hired: '24.12.2026', fired: ''}));
+  check('Картка працівника v7.807: «Повернути в активні» / «Прийняти знов»', 'змінюються лише статус (I) / статус, дата прийняття і звільнення (I, N, O); паспорт, ставка, умови, модель — цілі',
+    [back[0], diff(back), re[0], diff(re)], [true, [8], true, [8, 13, 14]]);
+  const pr = E(row, {last: 'last0', first: 'first0', loc: 'loc0', pos: 'pos0', phone: '1', email: 'm1'}), clr = E(row, some({passport: '', rate: '30000', workCond: 'ЦПХ', calcModel: ''}));
+  check('Картка працівника v7.807: часткова з «Предметників» і повна з форми', 'часткова — лише телефон і пошта; повна — очищене поле стирається, інші пишуться; P, Q ніколи',
+    [diff(pr), diff(clr), clr[1].slice(18, 22), [back, re, pr, clr].some((x) => x[2].some((c) => c === 16 || c === 17))], [[6, 17], [18, 19, 20, 21], ['', '30000', 'ЦПХ', ''], false]);
+
+  const CP = path.join(__dirname, '..', '..', 'clients.html');
+  if (fs.existsSync(CP)){
+    const h = fs.readFileSync(CP, 'utf8'), hf = (n) => { let i = h.indexOf('\nfunction ' + n + '('); if (i < 0) i = h.indexOf('\nasync function ' + n + '('); if (i < 0) throw new Error('clients.html: ' + n); let d = 0; for (let k = h.indexOf('{', h.indexOf(')', i)); k < h.length; k++){ if (h[k] === '{') d++; else if (h[k] === '}' && --d === 0) return h.slice(i, k + 1); } };
+    const bin = (hr, loc) => new Function('isHR', 'S', hf('visibleLocs') + hf('_deletedVisible') + '\nreturn _deletedVisible;')(() => hr, {locs: [{loc: 'А'}, {loc: 'Б'}], user: {loc}})([{loc: 'А'}, {loc: 'Б'}, {loc: 'Закрита'}]).map((x) => x.loc);
+    check('Кошик v7.807', 'мережеві ролі — усі картки; директор — лише своя локація', [bin(true, ''), bin(false, 'Б')], [['А', 'Б', 'Закрита'], ['Б']]);
+    const mon = new Function('pd', hf('_feDetermineTargetMonth') + hf('_vacTargetMonthsForRange') + hf('_rejectMonths') + '\nreturn function(a){ var r = _rejectMonths(a, new Date(2026, 11, 24)); return [r.now, r.past].map(function(l){ return l.map(function(t){ return t.month + "." + t.year; }); }); };')((s) => { const p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); });
+    check('«Відхилити» v7.807: місяці', 'грудень і далі — знімаємо; листопад — ні (зводить CFO); хвороба грудня — січень 2027',
+      [mon({type: 'vacation', from: '2026-12-21', to: '2027-01-08', createdAt: '2026-12-10'}), mon({type: 'vacation', from: '2026-11-02', to: '2026-11-08', createdAt: '2026-11-01'}), mon({type: 'sick', from: '2026-12-14', to: '2026-12-20', createdAt: '2026-12-15'})],
+      [[['12.2026', '1.2027'], []], [[], ['11.2026']], [['1.2027'], []]]);
+    const rej = hf('openRejectForm'), clr2 = hf('_rejectClearDiscount');
+    check('«Відхилити» v7.807: порядок', 'спершу збережений статус, потім експорт; не збереглося — експорту немає; збій видно людині',
+      [/_rejectClearDiscount\(cid,absId,saved\)/.test(rej), clr2.indexOf('await saved') > 0 && clr2.indexOf('await saved') < clr2.indexOf('exportVacationDiscountToPayments'), /if\(!sv \|\| !sv\.ok\) return;/.test(clr2), /_saveErrMsg\(/.test(clr2)], [true, true, true, true]);
+  }
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
