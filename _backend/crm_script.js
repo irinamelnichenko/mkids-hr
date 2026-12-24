@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.804
+// m.kids CRM — Google Apps Script v7.805
+// v7.805: getSystemMode повертає й стан перемикачів RC_OWNER / EXPORT_OWNER (old | new).
 // v7.804: ГХЗД — сторінка одним запитом (ghzdList&cyc=1), аркуші одним читанням, джерела перегляду з кешу до 10 хв; документи й дії — завжди свіжі дані. Плашки «лише перегляд» юристу ГХЗД немає.
 // v7.803: службовий токен CFO приймає й setSystemReadonly (разом із setOwnerSwitch — і більше нічого).
 // v7.802: дзеркало — PAY_AUTO; setOwnerSwitch приймає службовий токен CFO з терміналу (лише цю дію).
@@ -12042,7 +12043,7 @@ function setOwnerSwitch(body){
   }
   var o = {ok:true}; OWNER_KEYS.forEach(function(k){ o[k] = _ownerNew(k) ? 'new' : 'old'; }); return o;
 }
-function getSystemMode(){ var on = _sysReadonlyOn(); return {ok:true, readOnly:on, url:on ? NEW_SYSTEM_URL : ''}; }
+function getSystemMode(){ var on = _sysReadonlyOn(); return {ok:true, readOnly:on, url:on ? NEW_SYSTEM_URL : '', RC_OWNER:_ownerNew('RC_OWNER') ? 'new' : 'old', EXPORT_OWNER:_ownerNew('EXPORT_OWNER') ? 'new' : 'old'}; }   // v7.805: стан перемикачів — для сторінки «Стан системи» нової (лише читання)
 // POST {action:'setSystemReadonly', on:true|false} — лише справжній вхід CFO (id 1) або термінал; actorId без токена не приймаємо.
 function setSystemReadonly(body){
   var a = _CURRENT_AUTH;
@@ -12205,7 +12206,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.804', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.805', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв

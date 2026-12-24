@@ -4255,7 +4255,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const mk = (flag, auth) => { const st = Object.assign({}, flag ? {SYSTEM_READONLY: '1'} : {});
     const P = {getProperty: (k) => (k in st ? st[k] : null), setProperty: (k, v) => { st[k] = v; }, deleteProperty: (k) => { delete st[k]; }};
-    return Object.assign(new Function('PropertiesService', '_CURRENT_AUTH', '_syncTokenOk', [varLine('FOUNDER_POST_READ'), varLine('CEO_GET_WRITE_RE'), varLine('NEW_SYSTEM_URL'), fn('_roleKey'), fn('_isNewSysToken'), fn('_sysReadonlyOn'), fn('_sysMoved'), fn('_sysIsWrite'), fn('_sysService'), fn('_sysReadonlyGate'), fn('getSystemMode'), fn('setSystemReadonly'),
+    return Object.assign(new Function('PropertiesService', '_CURRENT_AUTH', '_syncTokenOk', [varLine('FOUNDER_POST_READ'), varLine('CEO_GET_WRITE_RE'), varLine('NEW_SYSTEM_URL'), fn('_ownerNew'), fn('_roleKey'), fn('_isNewSysToken'), fn('_sysReadonlyOn'), fn('_sysMoved'), fn('_sysIsWrite'), fn('_sysService'), fn('_sysReadonlyGate'), fn('getSystemMode'), fn('setSystemReadonly'),
       'return {gate:_sysReadonlyGate, mode:getSystemMode, set:setSystemReadonly, w:_sysIsWrite};'].join('\n'))({getScriptProperties: () => P}, auth || null, (t) => t === 'SYNC'), {st}); };
   const on = mk(true, {id: 5, role: 'director'}), off = mk(false, {id: 5, role: 'director'}), code = (r) => (r ? r.code : null);
   check('Перехід v7.797: шлюз', 'увімкнено — записи старого фронту (з токеном і без, POST і GET) → MOVED з адресою; читання, вхід і прев\'ю — ні; вимкнено — усе як було',
@@ -4263,7 +4263,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      r: [on.gate('getClients', '', 'GET', {}), on.gate('getInvoicePrecheck', '', 'POST', {}), on.gate('authenticate', '', 'POST', {}), on.gate('reconcilePreview', 'a.b', 'POST', {}), on.gate('ping', '', 'GET', {})],
      off: [off.gate('saveClient', '', 'POST', {}), off.gate('syncPayments', '', 'GET', {})], msg: on.gate('save', '', 'POST', {}).error, mode: [on.mode(), off.mode()]},
     {w: ['MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED', 'MOVED'], r: [null, null, null, null, null], off: [null, null], msg: 'Система переїхала: https://mkids-system.vercel.app',
-     mode: [{ok: true, readOnly: true, url: 'https://mkids-system.vercel.app'}, {ok: true, readOnly: false, url: ''}]});
+     mode: [{ok: true, readOnly: true, url: 'https://mkids-system.vercel.app', RC_OWNER: 'old', EXPORT_OWNER: 'old'}, {ok: true, readOnly: false, url: '', RC_OWNER: 'old', EXPORT_OWNER: 'old'}]});
   check('Перехід v7.797: нова система й термінал', 'токен синхронізації, видані новій t:1 і термінал — пишуть далі; n2. без обміну — ні',
     [code(on.gate('saveClient', 'n2.abc.def', 'POST', {})), on.gate('saveClient', 'SYNC', 'POST', {}), mk(true, {id: 1, role: 'cfo', t: 1}).gate('patchClientCell', 'a.b', 'POST', {}), mk(true, {id: 1, role: 'cfo', cli: true}).gate('saveClient', 'x', 'POST', {}), mk(true, {id: 10, role: 'director', t: 1}).gate('saveClient', 'a.b', 'POST', {})],
     ['MOVED', null, null, null, null]);
@@ -4418,6 +4418,12 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   if (fs.existsSync(P)){ const h = fs.readFileSync(P, 'utf8');
     check('ГХЗД v7.804: сторінка', 'один запит (cyc=1); плашки немає, доки права не відомі, і в юриста ГХЗД; після запису копія вкладки скидається',
       [/gGet\('ghzdList', \{ym:ST\.ym, uo:'1', cyc:'1'/.test(h), /_roLegal\(\) && window\._ghzdRo !== true\) return/.test(h), /_ghzdRo = !CAN\.law\(\)/.test(h), /ST\.cycOk = false; ST\._wr = [^\n]*pgDrop\(\)/.test(h)], [true, true, true, true]); }
+}
+
+// ── v7.805: стан перемикачів у getSystemMode ──
+{
+  const m = (o, r) => { const x = new Function('_ownerNew', '_sysReadonlyOn', 'NEW_SYSTEM_URL', fn('getSystemMode') + '\nreturn getSystemMode();')((k) => o === k, () => r, 'U'); return [x.readOnly, x.url, x.RC_OWNER, x.EXPORT_OWNER]; };
+  check('getSystemMode v7.805', 'режим як був + RC_OWNER / EXPORT_OWNER', [m('', false), m('RC_OWNER', true), m('EXPORT_OWNER', false)], [[false, '', 'old', 'old'], [true, 'U', 'new', 'old'], [false, '', 'old', 'new']]);
 }
 
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
