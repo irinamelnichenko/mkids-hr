@@ -4899,6 +4899,45 @@ function _invQueuePaid(chatId, messageId, text, id, threadId){
   p.setProperty('INV_PAID_QUEUE', JSON.stringify(q));
   _invScheduleFlush(false);
 }
+// v7.809: після переходу заявки закриває нова система, а бот і гілки груп — тут. POST {action:'invPaidNotify', ids:[invoice_id…], dryRun?} —
+//   ставить «✅ Оплачено» у ту саму чергу INV_PAID_QUEUE (09:00, банківські дні, «стоп розсилки»). Аркушів не змінює; текст — лише із заявки.
+//   Доступ — справжній вхід CFO за токеном (і виданий новій системі, t:1); actorId без токена не досить: дія веде до повідомлення в групі.
+//   Повтор безпечний: є bot_msg_id, слід «оплачено→» у лозі або заявка вже в черзі — пропуск. Давні оплати (понад 14 днів) не надсилаємо.
+var INV_NOTIFY_MAX = 100, INV_NOTIFY_DAYS = 14;
+// Чиста (тест): чому заявку не надсилаємо; '' — надсилаємо.
+function _invNotifySkip(g, dmy, inQueue, nowMs){
+  if (g('статус') !== INV_ST.PAID) return 'статус «' + (g('статус') || 'порожній') + '», а не «' + INV_ST.PAID + '»';
+  if (!g('chat_id') || !g('message_id')) return 'немає chat_id / message_id';
+  if (g('bot_msg_id') || /оплачено→/.test(g('лог'))) return 'вже надіслано';
+  if (inQueue) return 'вже в черзі';
+  var m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(String(dmy || '')); if (!m) return 'немає дати оплати';
+  return (nowMs - new Date(+m[3], +m[2] - 1, +m[1]).getTime()) / 86400000 > INV_NOTIFY_DAYS + 1 ? 'оплачено понад ' + INV_NOTIFY_DAYS + ' днів тому' : '';
+}
+function invPaidNotify(body){
+  body = body || {};
+  if (!_CURRENT_AUTH || !_bankCfo(_CURRENT_AUTH.id)) return {ok:false, code:'PERM_DENIED', error:'Лише вхід CFO'};
+  if (!Array.isArray(body.ids)) return {ok:false, error:'ids: [invoice_id, …]'};
+  var ids = body.ids.map(function(x){ return String(x == null ? '' : x).trim(); }).filter(function(x, i, a){ return x && a.indexOf(x) === i; });
+  if (!ids.length || ids.length > INV_NOTIFY_MAX) return {ok:false, error:'ids: від 1 до ' + INV_NOTIFY_MAX};
+  var dry = body.dryRun === true || body.dryRun === 'true', lock = LockService.getScriptLock();   // той самий замок, що й у розсилки: вона перезаписує чергу
+  try { lock.waitLock(30000); } catch(_l){ return {ok:false, code:'TRY_AGAIN', error:'Зайнято, повторіть за хвилину'}; }
+  try {
+    var sh = _invSheet(false); if (!sh) return {ok:false, error:'Аркуша заявок немає'};
+    var v = sh.getDataRange().getValues(), H = v[0].map(String), iId = H.indexOf('invoice_id'), rows = {}, ctx = null, out = [], skipped = [];
+    for (var i = 1; i < v.length; i++) rows[String(v[i][iId])] = v[i];
+    var q = _invQueueRead(PropertiesService.getScriptProperties());
+    ids.forEach(function(id){
+      var row = rows[id]; if (!row){ skipped.push({id:id, why:'заявку не знайдено'}); return; }
+      var g = function(n){ var k = H.indexOf(n); return k >= 0 ? String(row[k] == null ? '' : row[k]).trim() : ''; }, chat = g('chat_id'), msg = g('message_id');
+      var why = _invNotifySkip(g, _invPaidFromRow(row, H, false).dmy, q.some(function(x){ return String(x.id) === id || (String(x.m) === msg && String(x.c) === chat); }), Date.now());
+      if (why){ skipped.push({id:id, why:why}); return; }
+      if (!dry) _invQueuePaid(chat, msg, _invPaidTextFull(_invPaidFromRow(row, H, ctx || (ctx = _invPaidCtx()))), id, g('thread_id'));
+      out.push(id);
+    });
+    return {ok:true, dryRun:dry, queued:out.length, skipped:skipped};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+  finally { try { lock.releaseLock(); } catch(_r){} }
+}
 // Тригер на сьогоднішні 09:00 (Київ); retry=true — через 5 хв (Telegram відмовив частині).
 function _invScheduleFlush(retry){
   var has = ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === 'invFlushPaidQueue'; });
@@ -12207,7 +12246,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.808', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.809', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12583,6 +12622,7 @@ function doPost(e) {
     else if (body.action === 'groupRenameApply')          result = groupRenameApply(body);                  // v7.435 стандарт назв груп (CFO; dryRun)
     else if (body.action === 'setDopMarkGroup')           result = setDopMarkGroup(body);                    // v7.524 група окремих відміток → чинна (CFO; dryRun)
     else if (body.action === 'invTopicsScan')             result = invTopicsScan(body);                      // v7.569 гілки групи рахунків (CFO)
+    else if (body.action === 'invPaidNotify')             result = invPaidNotify(body);                      // v7.809 «оплачено» для заявок, закритих новою системою (вхід CFO; dryRun)
     else if (body.action === 'invPaidFix')                result = invPaidFix(body);                         // v7.571 «оплачено» — локація / контрагент редагуванням (CFO; dryRun)
     else if (body.action === 'invPaidRedo')               result = invPaidRedo(body);                        // v7.570 «оплачено» — дописати / замінити (CFO; dryRun)
     else if (body.action === 'invTopicSetLoc')            result = invTopicSetLoc(body);                     // v7.569 гілка → локація вручну (CFO)

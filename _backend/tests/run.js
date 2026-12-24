@@ -4484,6 +4484,21 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('Один записувач v7.808: «Оплати-Рік»', '[перезбір, одна локація, оброблено з черги, черга, звернень]: old — як було; new — нічого не пишеться, черга ціла', [run('old'), run('new')], [[true, 'далі', 2, 'А|Б', 4], [false, false, 0, 'А|Б', 0]]);
 }
 
+// ── v7.809: invPaidNotify — «оплачено» для заявок, закритих новою ──
+{
+  const H = ['invoice_id', 'chat_id', 'message_id', 'статус', 'дата оплати', 'лог', 'bot_msg_id', 'thread_id'], d = (n) => { const x = new Date(Date.now() - n * 86400000); return [x.getDate(), x.getMonth() + 1].map((k) => ('0' + k).slice(-2)).join('.') + '.' + x.getFullYear(); };
+  const V = [H, ['a', '-1', '11', 'оплачено', d(1), '', '', '5'], ['b', '-1', '12', 'оплачено', d(1), '', '77', ''], ['c', '-1', '13', 'розпізнано', '', '', '', ''], ['d', '-1', '14', 'оплачено', d(40), '', '', ''], ['e', '-1', '15', 'оплачено', d(1), 'оплачено→-1:9', '', ''], ['f', '', '', 'оплачено', d(1), '', '', '']];
+  const mk = (auth, busy) => { const st = {}, sent = []; const f = new Function('PropertiesService', 'LockService', '_CURRENT_AUTH', '_bankCfo', '_invSheet', '_invPaidFromRow', '_invPaidCtx', '_invPaidTextFull', '_invScheduleFlush',
+      [varLine('INV_ST'), "var INV_NOTIFY_MAX = 100, INV_NOTIFY_DAYS = 14;"].join('\n') + ['_invQueueRead', '_invQueuePaid', '_invNotifySkip', 'invPaidNotify'].map(fn).join('\n') + '\nreturn invPaidNotify;')(
+      {getScriptProperties: () => ({getProperty: (k) => st[k] || null, setProperty: (k, v) => { st[k] = v; }})}, {getScriptLock: () => ({waitLock: () => { if (busy) throw 1; }, releaseLock: () => {}})}, auth, (id) => id === 1,
+      () => ({getDataRange: () => ({getValues: () => V})}), (r, h) => ({dmy: r[h.indexOf('дата оплати')]}), () => ({}), () => 'ТЕКСТ', () => { sent.push(1); }); return {f, q: () => JSON.parse(st.INV_PAID_QUEUE || '[]')}; };
+  const all = ['a', 'a', 'b', 'c', 'd', 'e', 'f', 'z'], x = mk({id: 1, t: 1}), dry = x.f({ids: all, dryRun: true}), dq = x.q().length, one = x.f({ids: all}), two = x.f({ids: ['a']});
+  check('invPaidNotify v7.809', 'у чергу — лише оплачена, не надіслана, свіжа; пробний режим нічого не ставить; повтор — «вже в черзі»',
+    [dry.queued, dq, one.queued, one.skipped.map((s) => s.id).join(''), x.q(), two.queued, two.skipped[0].why], [1, 0, 1, 'bcdefz', [{c: '-1', m: '11', t: 'ТЕКСТ', id: 'a', th: '5'}], 0, 'вже в черзі']);
+  check('invPaidNotify v7.809: доступ і межі', 'без токена (навіть з actorId 1), не CFO — відмова; понад 100 чи порожньо — відмова; замок зайнятий — повторити',
+    [mk(null).f({ids: ['a'], actorId: 1}).code, mk({id: 2}).f({ids: ['a']}).code, mk({id: 1}).f({ids: []}).ok, mk({id: 1}).f({ids: Array.from({length: 101}, (_, i) => 'i' + i)}).ok, mk({id: 1}, true).f({ids: ['a']}).code], ['PERM_DENIED', 'PERM_DENIED', false, false, 'TRY_AGAIN']);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
