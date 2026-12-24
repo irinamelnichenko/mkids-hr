@@ -3677,7 +3677,7 @@ if (src.indexOf('\nfunction _gcIsRead(') >= 0){
     {ver:["'pay', 'clients', 'debts'", "'catpend'", "'opexsal', 'payyear'"], reads:['', '', '', ''], att:true, lead:true, pay:true, cat:true, opx:true, bump:true});
 }
 if (src.indexOf('\nfunction _guardCanSkip(') >= 0){
-  const Q = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', fn('_guardCanSkip'), fn('_guardClean'), fn('_guardMarkGroups'), 'return {skip:_guardCanSkip, clean:_guardClean, groups:_guardMarkGroups};'].join('\n'))();
+  const Q = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', varLine('GUARD_SOFT_AGE_MS'), fn('_guardCanSkip'), fn('_guardClean'), fn('_guardMarkGroups'), 'return {skip:_guardCanSkip, clean:_guardClean, groups:_guardMarkGroups};'].join('\n'))();
   const now = 10 * 86400000, last = {sig:'a', clean:true, at:now - 3600000};
   check('Квота v7.761: гарантії пропускають незмінене', 'пропуск лише коли підпис той самий, минулий прогін чистий і свіжий (< 7 днів), не понеділок; запис/помилка — завжди наступний прогін',
     {skip:[Q.skip(last, 'a', now, false), Q.skip(last, 'b', now, false), Q.skip(last, 'a', now, true), Q.skip({sig:'a', clean:false, at:now}, 'a', now, false), Q.skip({sig:'a', clean:true, at:0}, 'a', now, false), Q.skip(null, 'a', now, false)],
@@ -4098,12 +4098,44 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {w1:true, w2:false, w3:false, a:true, b:false, c:true, d:false, e:false, p:[true, true, false, false, false, true, true]});
 }
 
+// v7.811: квота — гарантії, боржники; перехід — журнал вибуття, кнопка «Захист CFO»
+{
+  const G = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', varLine('GUARD_SOFT_AGE_MS'), fn('_guardCanSkip'), fn('_guardClean'), fn('_guardSoft'), fn('_guardMonthDue'), fn('_guardOrder'),
+    'return {skip:_guardCanSkip, soft:_guardSoft, due:_guardMonthDue, ord:_guardOrder};'].join('\n'))();
+  const H = 3600000, now = 100 * 86400000, sf = (h) => G.skip({sig: 'a', clean: false, soft: true, at: now - h * H}, 'a', now, false);
+  const wk = (loc, mm) => [0, 1, 2, 3, 4, 5, 6].filter((k) => G.due(mm, loc, 2026, 12, 15, 700 + k)).length;
+  check('квота v7.811: гарантії', 'поточний місяць щоночі, сусідній — рівно раз на 7 днів на локацію, на межі місяців — щоночі; без рядка в Payment — раз на 3 ночі; незакінчене — першим',
+    {cur: wk('Пуща', {y: 2026, m: 12}), next: ['Пуща', 'Бігова', 'Кругла'].map((l) => wk(l, {y: 2027, m: 1})), edge: [1, 5, 6, 27, 28, 31].map((d) => [0, 1, 2, 3, 4, 5, 6].filter((k) => G.due({y: 2027, m: 1}, 'Пуща', 2026, 12, d, 700 + k)).length),
+     soft: [sf(24), sf(48), sf(72), G.skip({sig: 'b', soft: true, at: now}, 'a', now, false)], s: [{ok: true, notFound: ['x']}, {ok: true, cellsWritten: 2, notFound: ['x']}, {ok: false, notFound: ['x']}, null].map(G.soft),
+     ord: [G.ord(['А', 'Б', 'В'], JSON.stringify({locs: ['А', 'Б', 'В'], pos: 2})), G.ord(['А', 'Б'], JSON.stringify({locs: ['А', 'Б'], pos: 2})), G.ord(['А', 'Б'], null), G.ord(['А'], '{')]},
+    {cur: 7, next: [1, 1, 1], edge: [7, 7, 1, 1, 7, 7], soft: [true, true, false, false], s: [true, false, false, false], ord: [['В', 'А', 'Б'], ['А', 'Б'], ['А', 'Б'], ['А']]});
+
+  const B = (st, hm, fail) => { const calls = [], bs = {}; let t = 0;
+    const F = new Function('PropertiesService', 'Utilities', 'LockService', '_rcAutoOn', '_rcAutoLoad', '_invBankDayKyiv', '_rcAutoCanStart', '_bankGroups', '_bankLive', '_bankState', '_bankDaily__impl', '_tgErr',
+      'var _EXEC_T0 = 0, _XM = null, BANK_DEBT_TICK_MS = 170000;\n' + varLine('BANK_DEBT_HOUR') + '\n' + fn('_hourlyOk') + fn('_bankDebtDue') + '\n' + fn('_bankDebtPiggy') + '\nreturn _bankDebtPiggy;')(
+      {getScriptProperties: () => ({getProperty: (k) => st[k] || null, setProperty: (k, v) => { st[k] = v; }})}, {formatDate: (d, z, f) => f === 'H' ? String(hm[0]) : f === 'm' ? String(hm[1]) : f === 'd' ? '24' : '2026-12-24'},
+      {getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})}, () => false, () => null, () => true, () => true, () => { t++; return {А: 1, Б: 1}; }, () => true, (l) => bs[l] || {}, (o) => { calls.push(o.loc); if (o.loc !== fail) bs[o.loc] = {debtSent: '2026-12-24'}; }, () => {});
+    return {run: (h) => { if (h) hm = h; F(); }, calls, st, reads: () => t}; };
+  const a = B({}, [12, 25]); a.run(); const early = a.calls.length; a.run([12, 30]); a.run([12, 35]); const rd = a.reads(); a.run([12, 40]); a.run([14, 0]);
+  const b = B({}, [12, 30], 'Б'); b.run(); b.run([12, 35]); b.run([12, 40]); const n1 = b.calls.length; const tr = JSON.parse(b.st.BANK_DEBT_TRY); tr.at['Б'] -= 2 * H; b.st.BANK_DEBT_TRY = JSON.stringify(tr); b.run([13, 45]);
+  check('«Боржники» v7.811', 'один розрахунок з 12:30, далі нічого не читаємо; збій локації — повтор за годину, інші не повторюються',
+    {early, calls: a.calls, reads: a.reads() - rd, done: a.st.BANK_DEBT_DONE, n1, retry: b.calls, notDone: !b.st.BANK_DEBT_DONE}, {early: 0, calls: ['А', 'Б'], reads: 0, done: '2026-12-24', n1: 2, retry: ['А', 'Б', 'Б'], notDone: true});
+
+  const own = (f, args, v) => { let touched = 0; const T = () => { touched++; throw new Error('TOUCH'); };
+    const X = new Function('_ownerNew', '_ownerOff', 'LockService', 'getCRMSpreadsheet', 'Logger', '_tgErr', fn('snapshotPaymentRosterAndLogDepartures') + '\n' + (/function _nightlyDepartureSnapshot__impl\(.*/.exec(src)[0]) + '\n' + fn('_xProtApply') + '\nreturn ' + f + ';')(
+      (k) => v && k === 'EXPORT_OWNER', () => ({ok: false, code: 'OWNER_NEW'}), {getScriptLock: T}, T, {log: () => {}}, () => {});
+    let r; try { r = X(...args); } catch (e) { r = {}; } return [r && r.code === 'OWNER_NEW', touched]; };
+  check('перехід v7.811', 'EXPORT_OWNER=new: журнал вибуття і кнопка «Захист CFO» нічого не чіпають; =old — працюють; перегляд (dryRun) доступний',
+    {n: [own('_nightlyDepartureSnapshot__impl', [], true), own('_xProtApply', ['x', ''], true)], o: [own('_nightlyDepartureSnapshot__impl', [], false)[1], own('_xProtApply', ['x', ''], false)[1]], dry: own('snapshotPaymentRosterAndLogDepartures', [{}], true)[1]},
+    {n: [[true, 0], [true, 0]], o: [1, 1], dry: 1});
+}
+
 // v7.794: квота ≤50 хв
 {
   const tz = (d, f) => { const k = new Date(d.getTime() + 2 * 3600000); return f === 'u' ? String(k.getUTCDay() || 7) : String(k.getUTCHours()); };
   const Q = new Function('Utilities', [varLine('DSNAP_SLOT_MS'), fn('_dsnapSlotOk'), fn('_hourlyOk'), fn('_auditNewBank'), varLine('GUARD_NIGHT_END_HOUR'), fn('_guardNight')].join('\n') + '\nreturn {ds:_dsnapSlotOk, h:_hourlyOk, nb:_auditNewBank, gn:_guardNight};')({formatDate: (d, z, f) => tz(d, f)});
   const at = (iso) => new Date(iso);
-  check('квота v7.794', 'dashSnapshot — пн–пт 08–20 раз на 2 год; гарантії — лише 00–07; раз на годину; звірка — лише після нової виписки',
+  check('квота v7.794', 'dashSnapshot — пн–пт 08–20 раз на 4 год; гарантії — лише 00–07; раз на годину; звірка — лише після нової виписки',
     {ds: [Q.ds(at('2026-12-23T08:00:00Z'), 0), Q.ds(at('2026-12-23T04:00:00Z'), 0), Q.ds(at('2026-12-26T08:00:00Z'), 0), Q.ds(at('2026-12-23T08:00:00Z'), at('2026-12-23T07:00:00Z').getTime())],
      h: [Q.h(0, 3600000), Q.h(1, 3600000)], nb: [Q.nb('', null), Q.nb('1000', {started: '1970-01-01T00:00:02Z'}), Q.nb('5000', {started: '1970-01-01T00:00:02Z'})],
      gn: [Q.gn(at('2026-12-23T01:00:00Z')), Q.gn(at('2026-12-23T06:00:00Z'))],
