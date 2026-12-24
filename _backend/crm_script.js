@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.812
+// m.kids CRM — Google Apps Script v7.813
+// v7.813: ghzdNotify — нагадування ГХЗД, які після переходу готує нова система, надсилає бот рахунків звідси (вхід CFO, без дублів, пробний режим); токен бота нікуди не переноситься.
 // v7.812: «Боржники» — повідомлення о 13:00 (рішення CFO), не раніше; тексти рахуються заздалегідь з 12:40; збій — повтор після 13:00 раз на годину.
 // v7.811: квота ≤50 хв — нічні гарантії: поточний місяць щоночі, сусідній — раз на тиждень на локацію (на межі місяців щоночі), ≤5 хв за ніч, недороблене — першим наступної ночі;
 //   дашборд вдень — раз на 4 год; «Боржники» — один розрахунок з 12:30, збій локації — повтор раз на годину. EXPORT_OWNER=new: журнал вибуття не пишеться, кнопка «Захист CFO» відмовляє.
@@ -12273,7 +12274,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.812', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.813', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12649,6 +12650,7 @@ function doPost(e) {
     else if (body.action === 'groupRenameApply')          result = groupRenameApply(body);                  // v7.435 стандарт назв груп (CFO; dryRun)
     else if (body.action === 'setDopMarkGroup')           result = setDopMarkGroup(body);                    // v7.524 група окремих відміток → чинна (CFO; dryRun)
     else if (body.action === 'invTopicsScan')             result = invTopicsScan(body);                      // v7.569 гілки групи рахунків (CFO)
+    else if (body.action === 'ghzdNotify')                result = ghzdNotify(body);                         // v7.813 нагадування ГХЗД з нової системи (вхід CFO; dryRun)
     else if (body.action === 'invPaidNotify')             result = invPaidNotify(body);                      // v7.809 «оплачено» для заявок, закритих новою системою (вхід CFO; dryRun)
     else if (body.action === 'invPaidFix')                result = invPaidFix(body);                         // v7.571 «оплачено» — локація / контрагент редагуванням (CFO; dryRun)
     else if (body.action === 'invPaidRedo')               result = invPaidRedo(body);                        // v7.570 «оплачено» — дописати / замінити (CFO; dryRun)
@@ -58317,6 +58319,41 @@ function _ghzdTgTo(who, chat, text){
   try { var R = _ghzdTgTarget(chat); if (!R.to) return false;
     return !!(_invSend(R.to, (R.test ? '🧪 <i>ГХЗД, тестовий режим → ' + _htmlEsc(who) + (chat ? '' : ' (chat_id не заповнено)') + '</i>\n' : '') + text) || {}).ok;
   } catch(e){ Logger.log('[ghzd tg] %s', e && e.message); return false; }
+}
+// v7.813: POST {action:'ghzdNotify', items:[{id, who, chat, text}], dryRun?} — повідомлення ГХЗД з черги нової системи. chat: 'CFO' або chat_id.
+//   Доступ — справжній вхід CFO за токеном (і виданий новій, t:1); actorId без токена не досить. Аркушів не змінює.
+//   TG_TEST_CHAT тут заповнено → усе йде ЛИШЕ туди, хоч би який chat передала нова (запобіжник: режим знімають в обох системах).
+//   Без дублів: ключ id + вміст записується ДО надсилання. Telegram відмовив (є error_code) — ключ знімаємо; відповіді немає — ні: могло дійти.
+//   results[].status: sent | dup (вже надсилали) | retry (429 / 5xx — повторити) | failed (остаточно) | dry.
+var GHZD_NTF_KEY = 'GHZD_NTF_SENT', GHZD_NTF_MAX = 20, GHZD_NTF_KEEP_MS = 3 * 86400000;
+function _ghzdNtfTrim(o, nowMs){ var out = {}; Object.keys(o || {}).filter(function(k){ return nowMs - Number(o[k]) * 1000 < GHZD_NTF_KEEP_MS; }).sort(function(a, b){ return o[b] - o[a]; }).slice(0, 250).forEach(function(k){ out[k] = o[k]; }); return out; }
+function ghzdNotify(body){
+  body = body || {};
+  if (!_CURRENT_AUTH || !_bankCfo(_CURRENT_AUTH.id)) return {ok:false, code:'PERM_DENIED', error:'Лише вхід CFO'};
+  var items = body.items, dry = body.dryRun === true || body.dryRun === 'true';
+  if (!Array.isArray(items) || !items.length || items.length > GHZD_NTF_MAX) return {ok:false, error:'items: від 1 до ' + GHZD_NTF_MAX};
+  var lock = LockService.getScriptLock(); try { lock.waitLock(20000); } catch(_l){ return {ok:false, code:'TRY_AGAIN', error:'Зайнято, повторіть за хвилину'}; }
+  try {
+    var P = PropertiesService.getScriptProperties(), cfo = String(_invProp('INVOICE_CFO_CHAT_ID') || '').trim(), test = (_ghzdSettings()['Загальні'] || {}).TG_TEST_CHAT;
+    var seen = _ghzdNtfTrim(_promoJSON(P.getProperty(GHZD_NTF_KEY), {}), Date.now()), res = [], n = 0;
+    items.forEach(function(x){
+      x = x || {}; var id = String(x.id == null ? '' : x.id).trim(), text = String(x.text || ''), chat = String(x.chat || '').trim(), put = function(st, why, to){ res.push({id:id, status:st, why:why || '', to:to || ''}); };
+      if (!id || !text.trim()) return put('failed', 'немає id або тексту');
+      if (text.length > 4096) return put('failed', 'текст довший за 4096');
+      if (/^cfo$/i.test(chat)) chat = cfo;
+      var R = _ghzdTgRoute(test, chat, cfo), to = R.to === cfo ? 'CFO' : 'chat';
+      if (!/^-?\d+$/.test(R.to)) return put('failed', 'немає чату');
+      var key = id + '-' + _guardHash(chat + '|' + text).slice(0, 8); if (seen[key]) return put('dup', 'вже надіслано', to);
+      if (dry) return put('dry', '', to);
+      if (R.test && text.indexOf('🧪') !== 0) text = '🧪 <i>ГХЗД, тестовий режим → ' + _htmlEsc(String(x.who || '')) + '</i>\n' + text;
+      seen[key] = Math.floor(Date.now() / 1000); P.setProperty(GHZD_NTF_KEY, JSON.stringify(seen));
+      var a = _invSend(R.to, text) || {}, code = Number(a.error_code) || 0; if (a.ok){ n++; return put('sent', '', to); }
+      if (code){ delete seen[key]; P.setProperty(GHZD_NTF_KEY, JSON.stringify(seen)); }
+      put(code === 429 || code >= 500 ? 'retry' : 'failed', code ? 'Telegram ' + code + ': ' + String(a.description || '').slice(0, 120) : 'Telegram не відповів', to);
+    });
+    return {ok:true, dryRun:dry, sent:n, test:!!String(test == null ? '' : test).trim(), results:res};
+  } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
+  finally { try { lock.releaseLock(); } catch(_r){} }
 }
 // Раз на добу (робочі дні, після 10:00; на invoiceQueueTick): статуси УО, нагадування, строки підписів. Без chat_id — нічого.
 function _ghzdDaily(){

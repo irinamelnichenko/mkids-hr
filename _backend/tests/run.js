@@ -4126,6 +4126,31 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {w1:true, w2:false, w3:false, a:true, b:false, c:true, d:false, e:false, p:[true, true, false, false, false, true, true]});
 }
 
+// v7.813: ghzdNotify — нагадування ГХЗД з нової системи
+{
+  const mk = (o) => { o = o || {}; const st = {}, out = []; let ans = o.ans || (() => ({ok: true})), auth = 'auth' in o ? o.auth : {id: 1, t: 1};
+    const F = new Function('_CURRENT_AUTH', '_bankCfo', 'LockService', 'PropertiesService', '_invProp', '_ghzdSettings', '_promoJSON', '_guardHash', '_htmlEsc', '_invSend',
+      ['GHZD_NTF_KEY'].map(varLine).join('\n') + '\n' + ['_ghzdNtfTrim', '_ghzdTgRoute', 'ghzdNotify'].map(fn).join('\n') + '\nreturn ghzdNotify;')(
+      auth, (id) => Number(id) === 1, {getScriptLock: () => ({waitLock: () => { if (o.busy) throw new Error('x'); }, releaseLock: () => {}})}, {getScriptProperties: () => ({getProperty: (k) => st[k] || null, setProperty: (k, v) => { st[k] = v; }})},
+      () => ('cfo' in o ? o.cfo : '777'), () => ({'Загальні': {TG_TEST_CHAT: 'test' in o ? o.test : 'CFO'}}), (x, d) => { try { return x ? JSON.parse(x) : d; } catch (e) { return d; } }, (t) => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ('0000000' + h.toString(16)).slice(-8); }, (x) => x,
+      (to, t) => { out.push([to, t]); return ans(out.length); });
+    return {go: (items, dry) => F({items, dryRun: dry}), out, st, set: (f) => { ans = f; }}; };
+  const I = (id, chat, text) => ({id, who: 'юрист', chat, text: text || 'т'}), S = (r) => r.results ? r.results.map((x) => x.status + (x.to ? ':' + x.to : '')) : r.code || 'err';
+  const a = mk(), dry = S(a.go([I(1, '-100555'), I(2, 'CFO')], true)), d0 = [a.out.length, Object.keys(a.st).length], s1 = S(a.go([I(1, '-100555'), I(2, 'CFO'), I(1, '-100555')])), s2 = S(a.go([I(1, '-100555'), I(1, 'CFO', 'інший')]));
+  const live = mk({test: ''}); live.go([I(1, '-100555'), I(2, 'CFO')]);
+  const f = mk({ans: () => ({ok: false, error_code: 429})}), f1 = S(f.go([I(1, 'CFO')])); f.set(() => ({ok: true})); const f2 = S(f.go([I(1, 'CFO')]));
+  const g = mk({ans: () => ({ok: false, description: 'timeout'})}), g1 = S(g.go([I(1, 'CFO')])), g2 = S(g.go([I(1, 'CFO')])), h = mk({ans: () => ({ok: false, error_code: 403})});
+  const T = new Function(varLine('GHZD_NTF_KEY') + '\n' + fn('_ghzdNtfTrim') + '\nreturn _ghzdNtfTrim;')();
+  check('ghzdNotify v7.813', 'тестовий режим — усе лише CFO; пробний нічого не надсилає і не запам’ятовує; повтор не дублює; 429 — повторити, без відповіді — ні',
+    {dry, d0, s1, s2, to: a.out.map((x) => x[0]), mark: a.out.every((x) => x[1].indexOf('🧪') === 0), live: live.out, f: [f1, f2], g: [g1, g2, g.out.length], h: S(h.go([I(1, 'CFO')])), noCfo: S(mk({cfo: ''}).go([I(1, '-100555')])),
+     trim: Object.keys(T({a: 1000, b: 1000 - 4 * 86400}, 1000 * 1000))},
+    {dry: ['dry:CFO', 'dry:CFO'], d0: [0, 0], s1: ['sent:CFO', 'sent:CFO', 'dup:CFO'], s2: ['dup:CFO', 'sent:CFO'], to: ['777', '777', '777'], mark: true, live: [['-100555', 'т'], ['777', 'т']], f: [['retry:CFO'], ['sent:CFO']], g: [['failed:CFO'], ['dup:CFO'], 1], h: ['failed:CFO'], noCfo: ['failed'], trim: ['a']});
+  const deny = [null, {id: 10}].map((x) => mk({auth: x})), m = mk();
+  check('ghzdNotify v7.813: доступ і межі', 'без токена або не CFO — відмова; порожньо, понад 20, зайнято — нічого не надіслано',
+    {d: deny.map((x) => [S(x.go([I(1, 'CFO')])), x.out.length]), e: [S(m.go([])), S(m.go(Array.from({length: 21}, (_, i) => I(i, 'CFO')))), S(mk({busy: true}).go([I(1, 'CFO')]))], bad: S(m.go([{id: '', text: 'x'}, I(3, 'абв'), I(4, 'CFO', 'x'.repeat(4097))])), n: m.out.length},
+    {d: [['PERM_DENIED', 0], ['PERM_DENIED', 0]], e: ['err', 'err', 'TRY_AGAIN'], bad: ['failed', 'sent:CFO', 'failed'], n: 1});
+}
+
 // v7.811: квота — гарантії, боржники; перехід — журнал вибуття, кнопка «Захист CFO»
 {
   const G = new Function(['var GUARD_SIG_MAX_AGE_MS = 7 * 86400000;', varLine('GUARD_SOFT_AGE_MS'), fn('_guardCanSkip'), fn('_guardClean'), fn('_guardSoft'), fn('_guardMonthDue'), fn('_guardOrder'),
