@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.801
+// m.kids CRM — Google Apps Script v7.802
+// v7.802: дзеркало — PAY_AUTO; setOwnerSwitch приймає службовий токен CFO з терміналу (лише цю дію).
 // v7.801: «Експорт_Журнал» і зміна ПІБ — злиття карток перейменовує рядки журналу під ім'я рядка Payment; експорт допів і харчування підхоплює запис зі старим ім'ям (клітинка = записаній сумі), щоб не додати відмітки вдруге.
 // v7.800: «Оплати-Рік» — нічний перезбір пише в сам аркуш по локаціях (було: тимчасовий аркуш і підміна — з 18.12 запис обривався, помилка губилась у лозі); збій — у TG_Err.
 //   Перемикачі переходу RC_OWNER (банк: рознесення, групи карток) і EXPORT_OWNER (експорти в Payment і Salary): немає / old — стара працює як завжди, new — не робить нічого. setOwnerSwitch — лише CFO.
@@ -11780,7 +11781,7 @@ var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 // v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
-var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|OPX_PEND_(FROM|FILE)|LOC_GEO|BANK_STATE_[^\r\n\t]{1,60}|NOTES_DIRTY|INV_AUTO_LAST|expguard_state|OPX_SUG_GREEN|OPX_AUTO_LAST|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
+var SYNC_PROPS_RE = /^((BANK_DEBT_HOLD_|BANK_ENTRY_ADJ_)\S(?:[^\r\n\t]{0,78}\S)?|RC_AUTO_(STATE|HIST|RUNS|APPLY)|RC_PEND_(FROM|FILE)|RC_NETWORK_EDRPOU|OPX_AUTO_(APPLY|FROM)|OPX_PEND_(FROM|FILE)|LOC_GEO|BANK_STATE_[^\r\n\t]{1,60}|NOTES_DIRTY|INV_AUTO_LAST|expguard_state|OPX_SUG_GREEN|OPX_AUTO_LAST|PAY_AUTO|BANK_OFFICE_ACCS|FIN_DASH_IDS|FIN_SNAP_FILE|AUTH_ENFORCE|SICK_SPLIT_KEEP|SICK_ONE_ROW)$/;
 var SYNC_SA_EMAIL = 'mkids-system@mkids-system.iam.gserviceaccount.com';
 var SYNC_SA_MORE = ['mkids-system-2@mkids-system.iam.gserviceaccount.com', 'mkids-system-3@mkids-system.iam.gserviceaccount.com'];
 // v7.800: чи власник файлу той самий, що у файлу, який створив сам скрипт. Не визначено — ні.
@@ -12021,7 +12022,13 @@ function _ownerNew(key){ try { return PropertiesService.getScriptProperties().ge
 function _ownerOff(key){ return {ok:false, code:'OWNER_NEW', off:true, key:key, error:(key === 'RC_OWNER' ? 'Рознесення банку' : 'Експорти в Payment і Salary та зведення «Оплати»') + ' веде нова система: ' + NEW_SYSTEM_URL}; }
 var RC_OWNER_ACT_RE = /^(rcPend[A-Z]\w*|opexPend[A-Z]\w*|rcAutoSet|opexAutoSet)$/;
 function _ownerGate(action){ return RC_OWNER_ACT_RE.test(String(action || '')) && _ownerNew('RC_OWNER') ? _ownerOff('RC_OWNER') : null; }
-// POST {action:'setOwnerSwitch', key, to:'old'|'new'} — лише справжній вхід CFO (id 1); без key — лише стан.
+// v7.802: службовий токен CFO з терміналу (скрипти переходу й відкату) — ЛИШЕ для setOwnerSwitch; у коді тільки SHA-256, жодна інша дія його не приймає.
+var OWNER_SWITCH_TOKEN_SHA256 = '1be243ccd4666f1b3ffb0e8e890329f4b7ede965e3615a48815c63e10bff9663';
+function _ownerSwitchTokenOk(action, token, method){
+  if (action !== 'setOwnerSwitch' || method !== 'POST' || typeof token !== 'string' || token.length < 32) return false;
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join('') === OWNER_SWITCH_TOKEN_SHA256;
+}
+// POST {action:'setOwnerSwitch', key, to:'old'|'new'} — вхід CFO (id 1) або службовий токен CFO (v7.802); без key — лише стан.
 function setOwnerSwitch(body){
   var a = _CURRENT_AUTH; body = body || {};
   if (!a || Number(a.id) !== 1 || a.t === 1 || _roleKey(a.role) !== 'cfo') return {ok:false, code:'PERM_DENIED', error:'Перемикає лише CFO'};
@@ -12029,7 +12036,7 @@ function setOwnerSwitch(body){
   if (body.key !== undefined){
     if (OWNER_KEYS.indexOf(body.key) < 0 || (body.to !== 'old' && body.to !== 'new')) return {ok:false, error:'key: ' + OWNER_KEYS.join(' | ') + ', to: old | new'};
     var was = _ownerNew(body.key) ? 'new' : 'old'; P.setProperty(body.key, body.to);
-    P.setProperty('OWNER_SWITCH_LAST', JSON.stringify({at:new Date().toISOString(), key:body.key, from:was, to:body.to}));
+    P.setProperty('OWNER_SWITCH_LAST', JSON.stringify({at:new Date().toISOString(), key:body.key, from:was, to:body.to, via:a.cli ? 'термінал' : 'CFO'}));
   }
   var o = {ok:true}; OWNER_KEYS.forEach(function(k){ o[k] = _ownerNew(k) ? 'new' : 'old'; }); return o;
 }
@@ -12051,6 +12058,7 @@ function _authGate(action, token, method){
   // v7.491: службовий токен терміналу (властивість CLI_TOKEN, ≥ 32 символи) — права CFO (id 1). Без властивості не діє.
   var _cli = _cliToken();
   if (_cli && token && String(token) === _cli){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }
+  if (_ownerSwitchTokenOk(action, token, method)){ _CURRENT_AUTH = {id:1, role:'cfo', loc:'', cli:true}; return null; }   // v7.802: лише перемикачі переходу
   if (_isNewSysToken(token)) return null;   // v7.797: проксі нової системи — вхід уже перевірила вона; без authStale (інакше її фронт скидає вхід і повторює збережене)
   var payload = _verifyToken(token);
   if (payload && _roleRetired(payload.role)) payload = null;              // v7.440: токен скасованої ролі (COO) — як без токена
@@ -12195,7 +12203,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.801', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.802', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв

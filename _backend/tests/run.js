@@ -4382,6 +4382,21 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {m: /journalRename = jPlan\.rename[\s\S]*if \(dryRun\) return[\s\S]*jSh\.getRange\(x\.row, 3\)\.setValue\(x\.to\)/.test(fn('mergeClientDuplicate')), p: /_journalAdopt\(journal/.test(fn('_exportAttendanceToPaymentsCore')), h: /_journalAdopt\(journal/.test(src)}, {m: true, p: true, h: true});
 }
 
+// ── v7.802: службовий токен — лише перемикачі переходу; PAY_AUTO у дзеркалі ──
+{
+  const cr = require('crypto'), tk = 'вигаданий-токен-для-тесту-0123456789-abcdef', sha = cr.createHash('sha256').update(tk, 'utf8').digest('hex');
+  const U = {DigestAlgorithm: {SHA_256: 1}, Charset: {UTF_8: 1}, computeDigest: (a, v) => Array.from(cr.createHash('sha256').update(v, 'utf8').digest()).map((b) => (b > 127 ? b - 256 : b))};
+  const gate = (enf) => new Function('Utilities', 'H', 'ENF', `var _CURRENT_AUTH = null, _AUTH_STALE = '', _ENTRY_AUTHOR_CACHE, _ERR_CTX, _CEO_READ, OWNER_SWITCH_TOKEN_SHA256 = H;
+    var _ceoReadAction = function(){ return false; }, _cliToken = function(){ return ''; }, _isNewSysToken = function(){ return false; }, _verifyToken = function(){ return null; }, _tokenProblem = function(){ return 'malformed'; }, _authLogMissing = function(){}, _authEnforceOn = function(){ return ENF; };
+    ` + fn('_ownerSwitchTokenOk') + '\n' + fn('_authGate') + '\nreturn function(a, t, m){ var g = _authGate(a, t, m); return [g && g.code, _CURRENT_AUTH && _CURRENT_AUTH.id]; };')(U, sha, enf);
+  const g = gate(false), e = gate(true);
+  check('Перемикачі v7.802: службовий токен', 'приймається лише в POST setOwnerSwitch (і з AUTH_ENFORCE); інша дія, GET, чужий / порожній токен — ні',
+    {ok: [g('setOwnerSwitch', tk, 'POST'), e('setOwnerSwitch', tk, 'POST')], no: [g('setSystemReadonly', tk, 'POST'), g('saveClient', tk, 'POST'), g('setOwnerSwitch', tk, 'GET'), g('setOwnerSwitch', tk + 'x', 'POST'), g('setOwnerSwitch', '', 'POST'), e('saveClient', tk, 'POST')]},
+    {ok: [[null, 1], [null, 1]], no: [[null, null], [null, null], [null, null], [null, null], [null, null], ['AUTH', null]]});
+  const re = new Function(varLine('SYNC_PROPS_RE') + '\nreturn SYNC_PROPS_RE;')();
+  check('Дзеркало v7.802', 'PAY_AUTO — так; перемикачі й токени — ні', ['PAY_AUTO', 'PAY_AUTO2', 'RC_OWNER', 'EXPORT_OWNER', 'CLI_TOKEN'].map((x) => re.test(x)), [true, false, false, false, false]);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
