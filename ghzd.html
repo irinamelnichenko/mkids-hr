@@ -736,7 +736,7 @@ details.card>summary::-webkit-details-marker{display:none}details.card[open]>sum
       </div>
       <div class="topbar-r">
         <span id="syncStatus"></span>
-        <button class="btn btn-secondary btn-sm" onclick="load()">🔄 Оновити</button>
+        <button class="btn btn-secondary btn-sm" onclick="load(true)">🔄 Оновити</button>
       </div>
     </div>
     <div class="content" id="gz">
@@ -913,13 +913,14 @@ var SESSION_KEY='mkids_session', SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
   }
   function _roBadge(){
     if (!_roUser() || document.getElementById('mkRoBadge')) return;
+    if (_roLegal() && window._ghzdRo !== true) return;   // v7.804: юрист із правами ГХЗД тут не «лише перегляд»; права відомі після відповіді сервера
     try { var b = document.createElement('div'); b.id = 'mkRoBadge';
       b.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:99998;background:#f3e8ff;color:#6d28d9;border:1px solid #d8b4fe;padding:3px 12px;border-radius:12px;font:12px/1.4 system-ui,sans-serif;font-weight:700;pointer-events:none';
       b.textContent = (_roLegal() ? 'Legal' : 'Founder') + ' · лише перегляд';
       (document.body || document.documentElement).appendChild(b); } catch(_e){}
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _roBadge); else _roBadge();
-  window.addEventListener('storage', _roBadge);
+  window.addEventListener('storage', _roBadge); window._ghzdRoBadge = _roBadge;
   window.fetch = function(input, init){
     var url = '';
     try { url = (typeof input === 'string') ? input : (input && input.url) || ''; } catch(_e){}
@@ -1379,6 +1380,7 @@ async function gGet(action, q){
 async function gPost(body){
   body.actorId = (sess() || {}).id || '';
   var r = await fetch(CFG.SCRIPT_URL, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(body)});
+  if (!/^ghzdPdf$/.test(body.action)){ ST.cycOk = false; ST._wr = (ST._wr || 0) + 1; pgDrop(); }   // v7.804: після запису — лише свіжі дані
   var j = await r.json(); if (!j.ok) throw new Error(j.error || 'помилка'); return j;
 }
 function jsq(v){ return esc(JSON.stringify(String(v == null ? '' : v))); }   // значення для onclick="f(…)" (апостроф у Кар'єрна)
@@ -1393,12 +1395,34 @@ function setTab(t){
   document.querySelectorAll('.pane').forEach(function(p){ p.classList.toggle('hidden', p.id !== 'p_' + t); });
   ({kids:renderKids, pack:renderPack, flags:renderFlags, uo:loadUoPays, spec:loadSpec, sync:function(){}, set:renderSettings, acc:loadAccess, dir:renderDir, sub:renderSub, ins:renderIns})[t]();
 }
-async function load(){
+// v7.804: сторінка — ОДНИМ запитом (діти + цикл «Подача»). Копія в цій вкладці браузера (sessionStorage, до 10 хв) показується одразу, свіжі дані — слідом.
+function pgKey(){ return 'gz_pg|' + ((sess() || {}).id || '') + '|' + ST.ym + '|' + (ST.test ? 't' : ''); }
+function pgSig(d){ var c = Object.assign({}, d, {ms:0, asOf:0, stale:0, authStale:0}); if (c.cycle) c.cycle = Object.assign({}, c.cycle, {ms:0, asOf:0, stale:0}); return JSON.stringify(c); }
+function pgGet(){ try { var x = JSON.parse(sessionStorage.getItem(pgKey()) || 'null'); return x && Date.now() - x.ts < 600000 ? x.d : null; } catch(e){ return null; } }
+function pgDrop(){ try { Object.keys(sessionStorage).forEach(function(k){ if (k.indexOf('gz_pg|') === 0) sessionStorage.removeItem(k); }); } catch(e){} }
+function pgPut(d){ try { sessionStorage.setItem(pgKey(), JSON.stringify({ts:Date.now(), d:d})); } catch(e){ pgDrop(); } }
+async function load(force){
+  var seq = ST._seq = (ST._seq || 0) + 1, old = force ? null : pgGet();
   $('kidsWrap').innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
+  if (old) show(old); else if (ST._tab0 && (ST.tab === 'sub' || ST.tab === 'dir')) $(ST.tab + 'Wrap').innerHTML = $('kidsWrap').innerHTML;
   try {
-    ST.data = await gGet('ghzdList', {ym:ST.ym, uo:'1'});
+    var wr = ST._wr || 0, d = await gGet('ghzdList', {ym:ST.ym, uo:'1', cyc:'1', test:ST.test ? '1' : '', nocache:force ? '1' : '', stale:force ? '' : '1'});
+    if (seq !== ST._seq) return;                                   // уже обрано інший місяць / натиснуто «Оновити»
+    if (wr !== (ST._wr || 0)) return load();                       // поки читали, щось збережено — перечитати
+    if (!d.stale) pgPut(d);
+    var vis = !old || pgSig(old) !== pgSig(d); if (vis) show(d, !!old);
+    if (d.stale){ $('meta').textContent += ' · оновлюю…';          // дані старші 10 хв — показали одразу й тихо перечитуємо
+      try { var f = await gGet('ghzdList', {ym:ST.ym, uo:'1', cyc:'1', test:ST.test ? '1' : '', nocache:'1'}); if (seq !== ST._seq) return; if (wr !== (ST._wr || 0)) return load(); pgPut(f); show(f, true); }
+      catch(e2){ if (seq === ST._seq) toast('Не вдалось оновити: ' + e2.message + ' — показано дані станом на ' + d.asOf, true); } }
+  } catch(e){ if (seq !== ST._seq) return; window._ghzdRo = true; if (window._ghzdRoBadge) window._ghzdRoBadge();
+    if (old) toast('Не вдалось оновити: ' + e.message, true); else { var eh = '<div class="err">' + esc(e.message) + '</div>'; $('kidsWrap').innerHTML = eh; if (ST._tab0 && (ST.tab === 'sub' || ST.tab === 'dir')) $(ST.tab + 'Wrap').innerHTML = eh; } }
+}
+function show(d, bg){
+  try {
+    ST.data = d; if (d.cycle){ ST.cyc = d.cycle; ST.cycOk = true; } else { ST.cyc = null; ST.cycOk = false; }
     ST.role = ST.data.role;
-    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : ST.data.rate < 0 ? (ST.data.rateNote ? 'норматив' : 'норматив УО є') : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + (ST.data.rateNote ? (ST.data.rate < 0 ? ST.data.rateNote.replace(/^норматив/, '') + ' ⚠️' : ' ⚠️ ' + ST.data.rateNote) : '') + ' · робочих днів ' + ST.data.wd + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
+    window._ghzdRo = !CAN.law(); var rb = document.getElementById('mkRoBadge'); if (CAN.law()){ if (rb) rb.remove(); } else if (window._ghzdRoBadge) window._ghzdRoBadge();
+    $('meta').textContent = ymLabel(ST.ym) + ' · ' + (ST.data.rate > 0 ? 'норматив ' + money(ST.data.rate) + ' грн' : ST.data.rate < 0 ? (ST.data.rateNote ? 'норматив' : 'норматив УО є') : '⛔ немає нормативу УО на ' + String(ST.ym).slice(0, 4)) + (ST.data.rateNote ? (ST.data.rate < 0 ? ST.data.rateNote.replace(/^норматив/, '') + ' ⚠️' : ' ⚠️ ' + ST.data.rateNote) : '') + ' · робочих днів ' + ST.data.wd + (ST.data.asOf ? ' · оплати й картки станом на ' + ST.data.asOf : '') + ' · роль: ' + ({cfo:'CFO', lawyer:'юрист', director:'директор', owner:'власник (перегляд)'}[ST.role] || ST.role);
     if (ST.data.packs2 && ST.data.packs2.length) PACKS = ST.data.packs2;   // v7.771: пакети — з налаштувань
     document.querySelectorAll('[data-need]').forEach(function(el){ var n = el.dataset.need; el.classList.toggle('hidden', !(n === 'cfo' ? CAN.cfo() : n === 'law' ? CAN.law() : n === 'view' ? CAN.view() : n === 'edit' ? (CAN.law() || CAN.dir())
       : n === 'dir' ? CAN.dir() : n === 'sub' ? CAN.view() : n === 'nodir' ? !CAN.dir() : true)); });
@@ -1406,6 +1430,7 @@ async function load(){
     if (ST.data.uoErr && ST.data.uoErr.length) toast('Таблиця УО: ' + ST.data.uoErr.join('; '), true);
     $('gzStart').innerHTML = !ST.data.startYm ? '<div class="wrn">⚠️ «Початок роботи ГХЗД» ще не заповнено (CFO — вкладка «Налаштування», ключ GHZD_START, напр. 2027-01). До того документи й позначки не формуються.</div>'
       : (!ST.data.started ? '<div class="wrn">ГХЗД працює з ' + esc(ymLabel(ST.data.startYm)) + '. За цей місяць документи й позначки не формуються.</div>' : '');
+    if (bg && (!$('modal').classList.contains('hidden') || ['kids', 'pack', 'flags', 'sub', 'dir'].indexOf(ST.tab) < 0)) return;   // фонове оновлення не стирає відкрите вікно й незбережені поля
     setTab(ST.tab);
   } catch(e){ $('kidsWrap').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
 }
@@ -1853,8 +1878,8 @@ async function setLawyer(id, on){ try { await gPost({action:'ghzdAccessSet', use
 var LIGHT = {red:'🔴', yellow:'🟡', green:'🟢'};
 ST.test = /[?&]test=1/.test(location.search);
 async function cycLoad(force){
-  if (ST.cyc && !force) return ST.cyc;
-  ST.cyc = await gGet('ghzdCycle', ST.test ? {test:'1'} : {}); return ST.cyc;
+  if (ST.cyc && (!force || ST.cycOk)) return ST.cyc;   // v7.804: цикл уже прийшов зі сторінкою; після будь-якого запису cycOk = false
+  ST.cyc = await gGet('ghzdCycle', ST.test ? {test:'1'} : {}); ST.cycOk = true; return ST.cyc;
 }
 function stBadge(u){ return LIGHT[u.light] + ' <b>' + esc(u.status || 'ще не сформовано') + '</b>'; }
 function dlTxt(u){ return '<span class="' + (u.overdue ? 'bad' : 'mut') + '">подача до ' + dmy(u.deadline) + (u.overdue ? ' — прострочено' : '') + '</span>'; }
@@ -1932,7 +1957,7 @@ async function dirReady(i, btn){
 function packUnits(pack, ym){ return ST.cyc.units.filter(function(u){ return u.pack === pack && u.ym === ym; }); }
 async function renderSub(){
   var w = $('subWrap'); w.innerHTML = '<div class="loading"><div class="spinner"></div>Завантаження…</div>';
-  if (CAN.cfo()) $('subTest').innerHTML = '<div class="pcard"><div class="row"><label><input type="checkbox" ' + (ST.test ? 'checked' : '') + ' onchange="ST.test=this.checked;ST.cyc=null;renderSub()"> 🧪 Тестовий цикл</label>' +
+  if (CAN.cfo()) $('subTest').innerHTML = '<div class="pcard"><div class="row"><label><input type="checkbox" ' + (ST.test ? 'checked' : '') + ' onchange="ST.test=this.checked;ST.cyc=null;ST.cycOk=false;renderSub()"> 🧪 Тестовий цикл</label>' +
     (ST.test ? '<select id="tsPack">' + PACKS.map(function(p){ return '<option>' + esc(p) + '</option>'; }).join('') + '</select><input type="month" id="tsYm" value="' + ymPrev(ymNow()) + '"><button class="btn ghost sm" onclick="testForm(this)">Сформувати тестовий</button><button class="btn ghost sm" onclick="testClean(this)">🧹 Прибрати тест</button><span class="mut">тест не пише в «ГХЗД_Пакети», скани — у «ММ Місяць (тест)», Telegram — лише в тест-чат</span>' : '') + '</div></div>';
   try { var j = await cycLoad(true), h = '', groups = [], gi = {};
     j.units.forEach(function(u){ var k = u.pack + '|' + u.ym; if (gi[k] == null){ gi[k] = groups.length; groups.push({pack:u.pack, ym:u.ym, district:u.district, units:[]}); } groups[gi[k]].units.push(u); });

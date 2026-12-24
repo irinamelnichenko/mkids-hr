@@ -4397,6 +4397,29 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('Дзеркало v7.802', 'PAY_AUTO — так; перемикачі й токени — ні', ['PAY_AUTO', 'PAY_AUTO2', 'RC_OWNER', 'EXPORT_OWNER', 'CLI_TOKEN'].map((x) => re.test(x)), [true, false, false, false, false]);
 }
 
+// ── v7.804: ГХЗД — кеш лише для перегляду, сторінка одним запитом, плашка ──
+{
+  const store = {}, mk = () => new Function('store', `var _md5hex = function(x){ return x; }, _cacheGzGetBig = function(k){ return store[k] ? JSON.parse(store[k]) : null; }, _cacheGzPutBig = function(k, v){ store[k] = JSON.stringify(v); };
+    var _GHZD_FAST = null, _GHZD_SRC_FAIL = false, GHZD_SRC_TTL = 21600, GHZD_SRC_FRESH = 600000;\n` + ['_ghzdFastOn', '_ghzdEnc', '_ghzdDec', '_ghzdSrc'].map(fn).join('\n') + '\nreturn {on:_ghzdFastOn, enc:_ghzdEnc, dec:_ghzdDec, src:_ghzdSrc, fail:function(){ _GHZD_SRC_FAIL = true; }};')(store);
+  let n = 0; const d = new Date(2027, 0, 11), read = () => { n++; return {n, d}; };
+  const doc = mk(); doc.src('к', read); doc.src('к', read); const noFast = [n, Object.keys(store).length];
+  const a = mk(); a.on({}); a.src('к', read); a.src('к', read); const first = n;
+  const b = mk(); b.on({}); const hit = b.src('к', read), c = mk(); c.on({nocache: '1'}); const fresh = c.src('к', read);
+  const f = mk(); f.on({}); f.src('збій', () => { f.fail(); return {}; });
+  check('ГХЗД v7.804: кеш джерел', 'без режиму перегляду — щоразу читання й нічого в кеш; у перегляді — одне читання на запит, далі кеш (дати цілі); «Оновити» перечитує; збій у кеш не йде',
+    {noFast, first, hit: [hit.n, hit.d instanceof Date && hit.d.getTime() === d.getTime()], fresh: fresh.n, fail: 'gz1_збій' in store}, {noFast: [2, 0], first: 3, hit: [3, true], fresh: 4, fail: false});
+  store['gz1_давнє'] = JSON.stringify({t: Date.now() - 3600000, v: {n: -1}});
+  const q = (p) => { const x = mk(); x.on(p); return x.src('давнє', () => ({n: 7})).n; }, st1 = q({stale: '1'}), st0 = q({});
+  check('ГХЗД v7.804: дані старші 10 хв', 'лише на прохання сторінки (stale=1), інакше — перечитати', [st1, st0], [-1, 7]);
+  const on = (x) => /_ghzdFastOn\(/.test(fn(x));
+  check('ГХЗД v7.804: документи — лише свіжі', 'режим кешу вмикають тільки ghzdList і ghzdCycle; пакет, збереження, статуси — ні',
+    [['ghzdList', 'ghzdCycle'].map(on), ['ghzdPack', 'ghzdPackSave', 'ghzdCycleAct', 'ghzdSign', 'ghzdUoSync', '_ghzdBuild', '_ghzdCycleDaily'].map(on)], [[true, true], [false, false, false, false, false, false, false]]);
+  const P = path.join(__dirname, '..', '..', 'ghzd.html');
+  if (fs.existsSync(P)){ const h = fs.readFileSync(P, 'utf8');
+    check('ГХЗД v7.804: сторінка', 'один запит (cyc=1); плашки немає, доки права не відомі, і в юриста ГХЗД; після запису копія вкладки скидається',
+      [/gGet\('ghzdList', \{ym:ST\.ym, uo:'1', cyc:'1'/.test(h), /_roLegal\(\) && window\._ghzdRo !== true\) return/.test(h), /_ghzdRo = !CAN\.law\(\)/.test(h), /ST\.cycOk = false; ST\._wr = [^\n]*pgDrop\(\)/.test(h)], [true, true, true, true]); }
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
