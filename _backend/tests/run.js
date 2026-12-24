@@ -3989,6 +3989,34 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {group: false, priv: true, noSubmit: true, off: true, crm: 1});
 }
 
+// hrbot v1.4: наказ лише з готового шаблону; без нього — причина, без жодного повідомлення
+{
+  const H = fnFrom(HSRC), V = varLineFrom(HSRC);
+  const names = ['_hrDocDone', '_hrTplKey', '_hrTplNorm', '_hrTplVars', '_hrTplPick', '_hrTplProblem', '_hrDocxFill', '_hrDocBuild', '_hrDocMake', '_hrKindOf', '_hrReqKb'];
+  const mk = (tpl, row, calls) => new Function('E', [varBlockFrom(HSRC)('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_DOC_WAIT'), V('HR_TPL_NAMES'), V('HR_TPL_FIELDS')].concat(names.map(H)).join('\n')
+    + `\nvar LockService = {getScriptLock:function(){ return {tryLock:function(){ return true; }, releaseLock:function(){}}; }}, HR_DOCX_MIME = 'docx', Utilities = {unzip:function(b){ return b; }, zip:function(p){ return {getBytes:function(){ return p[0].x; }}; }, newBlob:function(x){ return {x:x}; }};
+    function _hrExport(id){ var b = {getName:function(){ return 'word/document.xml'; }, getDataAsString:function(){ return '<w:p><w:r><w:t>' + E.tpl.text + '</w:t></w:r></w:p>'; }, setContentType:function(){ return [b]; }}; return {getBlob:function(){ return b; }}; }
+    function _hrUploadDoc(n, x){ E.calls.push('create'); E.text = x; return {id:'C', webViewLink:'https://d/C'}; }
+    function _hrIsoToDmy(x){ return x; } function _hrToday(){ return '24.12.2026'; } function _hrEmpFolder(){ return 'F'; } function _hrTplFiles(){ return E.tpl ? E.tpl.files || [{id:'T', name:E.tpl.name}] : []; }
+    function _hrDocText(id){ return id === 'T' ? E.tpl.text : E.text; } function _hrDrive(m, u){ E.calls.push(m + (/copy/.test(u) ? ' copy' : ' trash')); return {id:'C', webViewLink:'https://d/C'}; }
+    function _hrReqGet(){ return {row:2, status:E.row['Статус'], H:[]}; } function _hrReqObj(){ return Object.assign({}, E.row); } function _hrReqSet(a, b, p){ Object.assign(E.row, p); } function _hrRefreshGroupMsg(){ E.calls.push('card'); }
+    function _hrSend(){ E.calls.push('SEND'); } return {fill:_hrDocxFill, make:_hrDocMake, kb:_hrReqKb, key:_hrTplKey};`)({tpl, row, calls});
+  const base = (x) => Object.assign({ID: 'K-1', 'Тип': 'Прийом', 'Працівник': 'Тест Особа', 'Юрособа': 'ТЕСТ ЮО', 'Посада': 'вихователь', 'Дата з': '01.02.2027', 'Дата по': '', 'Днів': '', 'Оклад': '1', 'Статус': 'прийнято', 'Наказ': 'очікує шаблон'}, x);
+  const run = (tpl, x) => { const row = base(x), calls = [], m = mk(tpl, row, calls), r = m.make('K-1'); return [r.ok, row['Наказ'], calls.join(',')]; };
+  const T = (text, name) => ({name: name || 'Наказ — Прийом', text});
+  const row2 = base(), c2 = [], m2 = mk(T('{{PIB}}'), row2, c2); m2.make('K-1'); const again = m2.make('K-1');
+  check('кадри hrbot v1.4: наказ із шаблону', 'є готовий шаблон → копія й посилання; немає, порожній бланк, невідоме чи порожнє поле → відмова з причиною без копії; надсилань немає; двічі не створює; кнопка — лише прийнятим без наказу',
+    {none: run(null), stub: run(T('ШАБЛОН НЕ ЗАПОВНЕНО\n{{PIB}}')), ok: run(T('{{PIB}} з {{DATE_FROM}}', 'наказ - прийом')), unknown: run(T('{{PIB}} {{ПІБ}}')), empty: run(T('{{PIB}} по {{DATE_TO}}')), noPib: run(T('текст')),
+     dup: run({text: '{{PIB}}', files: [{id: 'T', name: 'Наказ — Прийом'}, {id: 'U', name: 'Наказ — Прийом'}]})[0], legal: run(T('{{PIB}}'), {'Юрособа': 'не внесено'})[1], notOk: run(T('{{PIB}}'), {'Статус': 'нова'}),
+     again: [again.already, c2.filter((x) => x === 'create').length], keys: ['Відпустка · щорічна', 'Відпустка · без збереження ЗП', 'Лікарняний', 'Звільнення'].map((t) => m2.key({'Тип': t})),
+     kb: [['нова', ''], ['прийнято', 'не сформовано: x'], ['прийнято', 'https://d/C'], ['відхилено', '']].map((x) => m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard.length && m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard[0].length),
+     split: m2.fill('<w:p a="1"><w:r><w:t>Я {{P</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">IB}} з </w:t></w:r><w:r><w:t>{{ID}}.</w:t></w:r></w:p><w:p><w:pPr/><w:r><w:t>без</w:t></w:r></w:p>', {PIB: 'А & Б', ID: 'K-1'}).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|'),
+     noSend: !/_hrSend\(|_hrPost\(|_hrNotifyCfo\(/.test(['_hrDocMake', '_hrDocBuild', 'hrTplSetup'].map(H).join('\n'))},
+    {none: [false, 'не сформовано: немає шаблону «Наказ — Прийом» у «Шаблони»', 'card'], stub: [false, 'не сформовано: шаблон «Наказ — Прийом» ще не заповнено', 'card'], ok: [true, 'https://d/C', 'create,card'],
+     unknown: [false, 'не сформовано: у шаблоні «Наказ — Прийом» невідомі поля: ПІБ', 'card'], empty: [false, 'не сформовано: у заявці немає даних: дата по', 'card'], noPib: [false, 'не сформовано: у шаблоні «Наказ — Прийом» немає поля {{PIB}}', 'card'],
+     dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'sick', 'fire'], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
+}
+
 // v7.750: прибирання старих ключів бота «Кадри» в CRM
 {
   const L = new Function(varLine('HR_LEGACY_KEYS') + '\n' + fn('_hrLegacyKey') + '\nreturn _hrLegacyKey;')();
