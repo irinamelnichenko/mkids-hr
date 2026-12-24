@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.806
+// m.kids CRM — Google Apps Script v7.810
+// v7.810: syncExport не віддає «Кадри_Налаштування» (ID папок Диска) — його читає лише бот кадрів.
 // v7.806: EXPORT_OWNER=new зупиняє й тригери notesTick (примітки й формули-доданки) та opex27OnEdit — один записувач у Payment / OPEX / Salary.
 // v7.805: getSystemMode повертає й стан перемикачів RC_OWNER / EXPORT_OWNER (old | new).
 // v7.804: ГХЗД — сторінка одним запитом (ghzdList&cyc=1), аркуші одним читанням, джерела перегляду з кешу до 10 хв; документи й дії — завжди свіжі дані. Плашки «лише перегляд» юристу ГХЗД немає.
@@ -11820,7 +11821,7 @@ function _syncTokenOk(t){
 }
 var SYNC_SKIP_RE = /^(BKP_|MRGBKP|HR_MRGBKP|Copy of |Копія )|_MRGBKP|_BKP_/;
 // v7.790: аркуші з логінами/паролями і перший аркуш CONFIG — синхронізація не віддає НІКОЛИ (ні list, ні hashes, ні rows)
-var SYNC_DENY_RE = /^\s*(Користувачі|Лист1)\s*$/i;
+var SYNC_DENY_RE = /^\s*(Користувачі|Лист1|Кадри_Налаштування)\s*$/i;   // v7.810: + налаштування бота кадрів
 function _md5hex(str){ return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, str, Utilities.Charset.UTF_8).map(function(b){ return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 var SYNC_FILES = {crm: CRM_SHEET_ID_CANON, config: CONFIG_SHEET_ID, hr: HR_SHEET_ID};
 // v7.795: несекретні налаштування для потоку 2 (список рахунків, автозвірка, OPEX, фін. дашборд). Білий список: токени/секрети/ключі сюди НЕ додавати.
@@ -12246,7 +12247,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.809', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.810', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв

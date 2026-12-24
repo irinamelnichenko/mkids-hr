@@ -3979,6 +3979,16 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {from: {root: A, templates: '', files: B, buh: ''}, err: true, keep: false, full: false, empty: true, noRoot: true, files: true, selfTest: true, noIds: true});
 }
 
+// v7.810 / hrbot v1.3: «Кадри_Налаштування» — лише бот; тест файлів не може писати в групу
+{
+  const H = fnFrom(HSRC), ft = H('hrFileTest'), api = H('_hrApi');
+  const run = (chat) => new Function('_hrProp', 'UrlFetchApp', "var _HR_NO_GROUP = '555', _HR_GROUP_BLOCKED = 0, _HR_STUB = null, _HR_PRIV_STUB = '', _HR_PRIV_LOG = null, _HR_GROUP_SENT = null;\n" + api + '\nreturn _hrApi;')(() => 't', {fetch: () => ({getContentText: () => '{"ok":true}'})})('sendMessage', {chat_id: chat, text: 'x'}).ok;
+  check('кадри hrbot v1.3: тест файлів', 'у режимі тесту — лише приват CFO, група відмовляє; заявка не подається; CRM цього аркуша не читає',
+    {group: run('-100565'), priv: run('555'), noSubmit: !/_hrSubmit\(|_hrPost\(/.test(ft), off: /_HR_NO_GROUP = false/.test(ft.slice(ft.indexOf('finally'))),
+     crm: src.split('\n').filter((l) => l.indexOf('Кадри_Налаштування') >= 0 && !/^\s*\/\//.test(l)).length},
+    {group: false, priv: true, noSubmit: true, off: true, crm: 1});
+}
+
 // v7.750: прибирання старих ключів бота «Кадри» в CRM
 {
   const L = new Function(varLine('HR_LEGACY_KEYS') + '\n' + fn('_hrLegacyKey') + '\nreturn _hrLegacyKey;')();
@@ -4033,10 +4043,10 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const u = FA({id: 69, role: 'founder', name: 'Ф'}), c = FA({id: 1, role: 'cfo'});
   const DENY = new Function(varLine('SYNC_DENY_RE') + '\nreturn SYNC_DENY_RE;')();
   check('засновник v7.790: права CFO', 'роль cfo, без ознаки «лише перегляд», ознака owner для журналу; CFO без змін; експорт не віддає Користувачі/Лист1 у list, hashesAll і rows',
-    {u: [u.role, u.founder, u.owner], c: [c.role, !!c.owner], deny: ['Користувачі', 'Лист1', ' Лист1 ', 'Клієнти', 'Лист2'].map((x) => DENY.test(x)),
+    {u: [u.role, u.founder, u.owner], c: [c.role, !!c.owner], deny: ['Користувачі', 'Лист1', ' Лист1 ', 'Клієнти', 'Лист2', 'Кадри_Налаштування', 'ГХЗД_Налаштування', 'Кадри_Заявки'].map((x) => DENY.test(x)),
      src: /getSheets\(\)\.filter\(function\(sh\)\{ return !SYNC_DENY_RE\.test/.test(src) && /SYNC_SKIP_RE\.test\(name\) \|\| SYNC_DENY_RE\.test\(name\)/.test(src) && /if \(SYNC_DENY_RE\.test\(String\(p\.sheet/.test(src),
      author: /u\.owner \? ' \(FOUNDER\)'/.test(src)},
-    {u: ['cfo', false, true], c: ['cfo', false], deny: [true, true, true, false, false], src: true, author: true});
+    {u: ['cfo', false, true], c: ['cfo', false], deny: [true, true, true, false, false, true, false, false], src: true, author: true});
 }
 
 // v7.791: допи грудня після межі CFO 17.12
