@@ -3410,6 +3410,12 @@ if (src.indexOf('function flushLog()') >= 0){
   const ok4 = A._absValidateNew([{id:'v5', type:'vacation', from:'2026-07-01', to:'2026-07-31', status:'pending'}, {id:'s5', type:'sick', from:'2026-07-06', to:'2026-07-10', workDays:5, status:'pending'}], '[]', CD);
   check('Відсутності в бекенді v7.726', 'лікарняний ≤ 4 тижні за ДОГОВІРНИЙ рік; дубль/перетин того ж типу — відмова; старі дублі, відхилені й різні типи — не блокують',
     [ok1, /ліміт 4 тижнів/.test(er1), /дубль/.test(er2), /перетинається/.test(er3), ok2, ok3, ok4], ['', true, true, true, '', '', '']);
+  const nd = (t, o, cd) => A._absValidateNew([{id:'n1', type:t, from:'2026-07-06', to:'2026-07-10', workDays:5, status:'pending'}], JSON.stringify(o || []), cd);
+  check('Без дати договору v7.815', 'нова відпустка / лікарняний без дати — відмова; з датою — так; стара відмітка й скасування не блокують картку',
+    [/немає дати договору/.test(nd('vacation', [], '')), /немає дати договору/.test(nd('sick', [], '')), nd('vacation', [], CD), nd('sick', [], CD),
+     nd('vacation', [{id:'n1', type:'vacation', from:'2026-07-06', to:'2026-07-10', status:'done'}], ''),
+     A._absValidateNew([{id:'n1', type:'vacation', from:'2026-07-06', to:'2026-07-10', status:'cancelled'}], '[]', ''),
+     nd('vacation', [{type:'vacation', from:'2026-07-06', to:'2026-07-10'}], ''), nd('vacation', [{from:'2026-07-06', to:'2026-07-10', days:5}], '')], [true, true, '', '', '', '', '', '']);
   check('Відсутності в бекенді v7.726', 'saveClient перевіряє перед записом', /_absValidateNew\(data\.absences, _oldAbs, data\.contractDate\);\s*\n\s*if \(_absErr\) return \{ok:false, code:'ABS_LIMIT'/.test(fn('saveClient')), true);
 
   check('Оплати-Рік v7.726', 'звірка позначає локацію; перезбір після reconcileApply/rcPendApply і на invoiceQueueTick',
@@ -4582,7 +4588,42 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     const rej = hf('openRejectForm'), clr2 = hf('_rejectClearDiscount');
     check('«Відхилити» v7.807: порядок', 'спершу збережений статус, потім експорт; не збереглося — експорту немає; збій видно людині',
       [/_rejectClearDiscount\(cid,absId,saved\)/.test(rej), clr2.indexOf('await saved') > 0 && clr2.indexOf('await saved') < clr2.indexOf('exportVacationDiscountToPayments'), /if\(!sv \|\| !sv\.ok\) return;/.test(clr2), /_saveErrMsg\(/.test(clr2)], [true, true, true, true]);
+    // v7.815: «Перерахунки» — лише спірні
+    const h1 = (n) => { const i = h.indexOf('\nfunction ' + n + '('); return h.slice(i, h.indexOf('\n', i + 1)); };
+    const rv = new Function('pd', 'fmtN', 'SCHOOL_LOCS', 'isFullMonthVacation', 'getVacationLimitRemaining', 'ABS_PRESENT_MIN',
+      hf('_normForMatch') + h1('_absCounted') + h1('_absSickPct') + hf('_absDays') + hf('_absAuditMap') + hf('_absReasons') + h1('_absReviewFrom') + hf('_absReview') + '\nreturn {r:_absReview, m:_absAuditMap, f:_absReviewFrom};')(
+      (x) => { const q = String(x).slice(0, 10).split('-').map(Number); return new Date(q[0], q[1] - 1, q[2]); }, String, ['Школа 228'], () => false, () => 4, 2);
+    const ab = (id, type, from, to, x) => Object.assign({id, type, from, to, status: 'pending', createdAt: from}, x || {}), kid = (name, abs, x) => Object.assign({name, loc: 'Кругла', contractDate: '2025-01-01', monthlyFee: 18000, absences: abs}, x || {});
+    const V = ab('v', 'vacation', '2026-12-14', '2026-12-20'), kids = {
+      ok: kid('Тиха', [V]), one: kid('Один день', [V]), two: kid('Два дні', [V]), chk: kid('Перевірена', [Object.assign({}, V, {checked: 'att2', status: 'done'})]), chk3: kid('Нова причина', [Object.assign({}, V, {checked: 'att2', status: 'done'})]),
+      fee: kid('Без суми', [V], {monthlyFee: 0}), date: kid('Без дати', [V], {contractDate: ''}), rej: kid('Знята', [Object.assign({}, V, {status: 'rejected'})]), old: kid('Давня', [ab('o', 'vacation', '2026-10-05', '2026-10-11')]),
+      sch: kid('Школяр', [V], {loc: 'Школа 228', contractDate: ''}), sick: kid('Хвора', [ab('s', 'sick', '2026-12-07', '2026-12-18')]), pay: kid('Платня', [V, ab('v2', 'vacation', '2026-12-21', '2026-12-27')]), up: kid('Управлінська', [V], {loc: 'Манхетен (Благо)'}) };
+    const att = {}; [['2026-12-14', ['one', 'two', 'chk', 'chk3', 'sick', 'up']], ['2026-12-15', ['two', 'chk', 'chk3', 'sick', 'up']], ['2026-12-16', ['chk3']]].forEach(([d, l]) => { att[d] = {}; l.forEach((k) => { att[d][k] = 'present'; }); });
+    const am = rv.m({res: [{loc: 'Кругла', issues: ['знижки грудень: система 9000 ≠ Payment 4500 (дітей: 1 — Платня 9000/4500)', 'допи → Payment (відмітки листопад): немає рядка: Хтось']}]});
+    const am2 = rv.m({res: [{loc: 'А', issues: ['знижки грудень: помилка — збій']}, {loc: 'Б', issues: ['знижки січень: система 9 ≠ Payment 1 (дітей: 2 — Хтось Один 5/1)']}, {loc: 'В', disc: [{month: 'грудень', error: '', kids: [{name: 'Я', sys: 1, pay: 2}]}, {month: 'січень', error: '', kids: [{name: 'Я', sys: 3, pay: 4}]}]}]});
+    check('Звірка v7.815', 'помилка й неповний список — видно; два місяці однієї дитини — обидва', [am2.bad, am2.map['В|я'].map((x) => x.month + x.sys)], [['А (грудень): звірка не вдалася', 'Б (січень): показано 1 з 2 дітей'], ['грудень1', 'січень3']]);
+    const rr = (a, m) => { const x = rv.r(kids, a, m.map || m, rv.f(new Date(2026, 11, 28))); return x.dis.map((q) => q.cid + ':' + q.a.id + ':' + q.key).sort(); };
+    check('Спірні v7.815', 'табель від 2 днів, картка без суми / дати, Payment — на останній відсутності; перевірене мовчить до нової причини; школа, зняті, давні — ні; управління — так',
+      [rr(att, am), rr(null, {}), rv.f(new Date(2027, 0, 3))], [['chk3:v:att3', 'date:v:nodate', 'fee:v:nofee', 'pay:v2:pay9000/4500', 'two:v:att2', 'up:v:att2'], ['date:v:nodate', 'fee:v:nofee'], '2026-12-01']);
+    const fr = new Function(h1('_cardSaving') + h1('_cardFresher') + '\nvar _cardTouch = {}; return {s: _cardSaving, f: _cardFresher};')();
+    const t0 = Date.now(), b0 = fr.f('a', t0), e1 = fr.s('a'), b1 = fr.f('a', t0 + 5); e1();
+    check('Свіже збереження v7.815', 'відповідь, запитана до збереження, картку не затирає; запитана після — оновлює', [b0, b1, fr.f('a', t0), fr.f('a', Date.now() + 1000)], [false, true, true, false]);
   }
+}
+
+// ── v7.815: увесь файл розбирається; дати знятої відпустки прибираються з Payment ──
+{
+  let syn = ''; try { new Function(fs.readFileSync(SRC, 'utf8')); } catch (e) { syn = String(e); }
+  check('Синтаксис файлу v7.815', 'crm_script.js розбирається цілком', syn, '');
+  const run = (role, slots, clear, cells) => { const w = [], data = [[], [], [], ['Дитина А'].concat(cells)];
+    const sh = {getDataRange: () => ({getValues: () => data}), getRange: (r, c) => ({setValue: (v) => w.push([r, c, v])})}, cfg = {getDataRange: () => ({getValues: () => [[], ['', '', 'Кругла', 'id', 'Payment']]})};
+    const f = new Function('SpreadsheetApp', 'Utilities', 'CONFIG_SHEET_ID', 'trim', 'detectAbsenceCols', '_promoActor', '_roleKey', 'Logger', fn('writeAbsenceToPayment') + '\nreturn writeAbsenceToPayment;')(
+      {openById: (id) => id === 'cfg' ? {getSheets: () => [cfg]} : {getSheetByName: () => sh, getSheets: () => [sh], getSpreadsheetTimeZone: () => 'x'}}, {formatDate: (d, z, q) => q === 'd' ? String(d.getDate()) : ('0' + (d.getMonth() + 1)).slice(-2) + '.' + String(d.getFullYear()).slice(-2)},
+      'cfg', (x) => String(x == null ? '' : x).trim(), () => [1, 2, 3, 4], () => ({role}), (x) => x, {log: () => {}});
+    const r = f({childName: 'Дитина А', loc: 'Кругла', slots, clear}); return [r.ok, w]; };
+  check('Дати знятої відпустки v7.815', 'прибираємо лише точний збіг (і дату-клітинку); інші дати, літо 2026, чужа роль — без змін; запис — у порожню',
+    [run('director', ['14-18.12.26', '24.12.26'], true, ['14-18.12.26', '1-5.12.26', new Date(2026, 11, 24), '']), run('cfo', ['6-10.07.26'], true, ['6-10.07.26', '', '', '']), run('vyhovatel', ['14-18.12.26'], true, ['14-18.12.26', '', '', '']), run('director', ['21-25.12.26'], false, ['14-18.12.26', '', '', ''])],
+    [[true, [[4, 2, ''], [4, 4, '']]], [true, []], [false, []], [true, [[4, 3, '21-25.12.26']]]]);
 }
 
 // ── v7.808: EXPORT_OWNER=new — «Оплати-Рік» веде нова ──

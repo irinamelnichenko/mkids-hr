@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.814
+// m.kids CRM — Google Apps Script v7.815
+// v7.815: без дати договору в картці відпустку й лікарняний не зберігаємо (_absValidateNew + форма clients.html), CFO 28.12.2026.
+//   «Перерахунки»: підтвердження немає, CFO бачить лише спірні (табель, картка, Payment); запізніла відповідь не повертає старі статуси.
 // v7.814: після переходу (EXPORT_OWNER=new) стара не пише «Клієнти» вночі — координати (04:00) і чернетки карток (07:30) веде нова; «Захист CFO» теж звітує лише нова. До переходу — без змін.
 // v7.813: ghzdNotify — нагадування ГХЗД, які після переходу готує нова система, надсилає бот рахунків звідси (вхід CFO, без дублів, пробний режим); токен бота нікуди не переноситься.
 // v7.812: «Боржники» — повідомлення о 13:00 (рішення CFO), не раніше; тексти рахуються заздалегідь з 12:40; збій — повтор після 13:00 раз на годину.
@@ -12275,7 +12277,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.814', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.815', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12562,7 +12564,7 @@ function doPost(e) {
       // (importAbsences тощо) йдуть повз цей роут → їх не блокуємо.
       var _fev = Number((body.data && body.data._ver) || body.clientVer || 0);
       if (_fev < CLIENT_MIN_FE_VER) result = {ok:false, error:'STALE_FE', message:'Стара версія сторінки. Оновіть: Ctrl+Shift+R (або закрийте і відкрийте застосунок).'};
-      else                          result = saveClient(body.data);
+      else {                        result = saveClient(body.data); _cacheBump('clients'); }   // v7.815: ще раз ПІСЛЯ запису — список, прочитаний посеред збереження, не лишається в кеші
     }
     else if (body.action === 'deleteClient')     result = deleteClient(body.id, body);   // v7.439 м'яке видалення + прізвище
     else if (body.action === 'restoreDeletedClient')      result = restoreDeletedClient(body);        // v7.439
@@ -17247,6 +17249,7 @@ function _sameChildRow(data, rowVals){
 //   • дубль / перетин з іншою активною відміткою того ж типу (відпустка або лікарняний) — відмова;
 //   • лікарняний: сума тижнів (min(4, ceil(робочі дні/5)) кожного) за договірний рік, у якому він починається, ≤ 4 — інакше відмова;
 //   • відпустку понад ліміт не блокуємо (як у формі: тижні понад 4 = 0% знижки).
+//   • v7.815: без дати договору — ні відпустки, ні лікарняного;
 //   Лише відмітки нові або змінені (тип/дати, або повернуті з «відхилено/скасовано») — старі записи не блокують збереження.
 var ABS_SICK_WEEKS_LIMIT = 4;
 function _absActive(a){ return a && a.from && a.to && a.status !== 'rejected' && a.status !== 'cancelled'; }
@@ -17267,6 +17270,9 @@ function _absValidateNew(newAbs, oldJson, contractDate){
     var changed = !o || o.type !== a.type || d10(o.from) !== d10(a.from) || d10(o.to) !== d10(a.to) || !_absActive(o);
     if (!changed) continue;
     if (a.type !== 'vacation' && a.type !== 'sick') continue;
+    // давні записи без id / без статусу (форма дає їм abs_legacy_N) — ті самі, якщо збігаються тип і дати
+    var was = (Array.isArray(old) ? old : []).some(function(x){ return _absActive(x) && (x.type || 'vacation') === a.type && d10(x.from) === d10(a.from) && d10(x.to) === d10(a.to); });
+    if (!cISO && !was) return '⚠️ У картці немає дати договору — відпустку й лікарняний внести не можна. Спершу вкажіть дату договору (вкладка «Договір»).';   // v7.815 (CFO 28.12.2026)
     var af = d10(a.from), at = d10(a.to);
     for (var j = 0; j < all.length; j++){
       var b = all[j]; if (b === a || b.type !== a.type || (a.id && b.id === a.id)) continue;
@@ -17886,6 +17892,8 @@ function getDashboard(params){
 //   на запуск фонової частини (автовнесення, боржники). Вимкнено (null) — читаємо як раніше. Скидається в кінці частини.
 var _XM = null;
 function _xm(k, fn){ if (!_XM) return fn(); if (!Object.prototype.hasOwnProperty.call(_XM, k)) _XM[k] = fn(); return _XM[k]; }
+// v7.815: те саме, але лише під час пакетної підготовки Viber (_XM.viber) — решта запусків читає, як читала
+function _vm(k, fn){ return _XM && _XM.viber ? _xm(k, fn) : fn(); }
 function _xmClone(k, fn){ return _XM ? JSON.parse(JSON.stringify(_xm(k, fn))) : fn(); }   // для даних, які викликач змінює
 function _xmDrop(prefix){ if (_XM) Object.keys(_XM).forEach(function(k){ if (k.indexOf(prefix) === 0) delete _XM[k]; }); }
 // v7.697: лічильники часу — у пам'яті тіку, один запис властивостей наприкінці (було 2–4 записи на кожну з 8 частин тіку)
@@ -18079,6 +18087,15 @@ function _auditExpLocs(){
     if (n && !_locClosed(n) && (t === 'Садочок' || t === 'Школа') && out.indexOf(n) < 0) out.push(n); });   // v7.634: без закритих
   return out;
 }
+// v7.815: управління (Житомир, Благо) — у звірці, але лише знижки за відпустки й лікарняні (рішення CFO 28.12.2026: умови однакові для всіх).
+//   Окремо від _auditExpLocs: той список беруть і завдання, що пишуть у Payment (примітки) — управління там бути не повинно.
+function _auditDiscLocs(){
+  var out = [];
+  (getLocations().data || []).forEach(function(l){ var n = String(l.loc || '').trim();
+    if (n && !_locClosed(n) && String(l.typ || '').trim() === 'Управління' && out.indexOf(n) < 0) out.push(n); });
+  return out;
+}
+function _auditAllLocs(){ return _auditExpLocs().concat(_auditDiscLocs()); }
 // Місяці перевірки на дату: знижки — цілі (поточний, наступний); відмітки — джерела (минулий, поточний). Лише рік файлів, не закриті.
 function _auditExpMonths(y, m, base, closedFn){
   var nm = _nextMonth(m, y), pm = _prevYM(y, m), ok = function(x){ return x.y === base && !(closedFn && closedFn(x.y, x.m)); };
@@ -18129,18 +18146,21 @@ function _auditExpPauses(){
     h || ['nightlyVacExportGuarantee', 'nightlyExportGuarantee', 'promoNightly']);
 }
 // Одна локація: прогони без запису → {loc, issues}
-function _auditExpLoc(loc, now){
+function _auditExpLoc(loc, now, discOnly){
   now = now || new Date();
   var y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), m = Number(Utilities.formatDate(now, 'Europe/Kiev', 'M'));
   var M = _auditExpMonths(y, m, PAY_BASE_YEAR, _isMonthClosed), raw = {disc:[], dop:[], sal:[], pred:[]}, sub = !!_subLocOf(loc);
   var call = function(fn, p){ try { return fn(p); } catch(e){ return {ok:false, error:String(e && e.message || e)}; } };
   M.disc.forEach(function(t){ raw.disc.push({m:t.m, res:call(reconcileVacationDiscounts, {loc:loc, month:t.m, year:t.y, dryRun:true})}); });
-  M.src.forEach(function(t){
+  if (!discOnly) M.src.forEach(function(t){
     if (!sub) raw.dop.push({m:t.m, res:call(exportAttendanceToPayments, {loc:loc, month:t.m, year:t.y, dryRun:true})});
     if (!sub) raw.sal.push({m:t.m, res:call(exportToSalaryExtras, {loc:loc, month:t.m, year:t.y, dryRun:true})});
     raw.pred.push({m:t.m, res:call(exportPredmetnykyToSalary, {loc:loc, month:t.m, year:t.y, dryRun:true})});
   });
-  return {loc:loc, issues:_auditEvalLoc(raw)};
+  // v7.815: знижки структурою — усі діти (у тексті звіту — перші 6), помилка місяця окремо
+  var disc = raw.disc.map(function(d){ var r = d.res || {}; return {month:String(MONTHS_CAL[d.m - 1] || '').toLowerCase(), error:r.ok ? '' : String(r.error || 'немає відповіді'),
+    kids:r.ok ? (r.rows || []).filter(function(x){ return x.action !== 'ok'; }).map(function(x){ return {name:x.name, sys:Number(x.expected) || 0, pay:Number(x.journal) || 0}; }) : []}; });
+  return {loc:loc, issues:_auditEvalLoc(raw), disc:disc};
 }
 // v7.761: відбиток входів звірки локації — картки + відмітки допів місяців-джерел + довідники + уроки предметників. {} — повний прогін.
 function _auditExpSigs(locs, now){
@@ -18160,18 +18180,18 @@ function _auditExpLoad(){ try { return JSON.parse(PropertiesService.getScriptPro
 function _auditExpDropCont(){ ScriptApp.getProjectTriggers().forEach(function(t){ if (t.getHandlerFunction() === '_auditExpBatch') ScriptApp.deleteTrigger(t); }); }
 function _auditExpStart(){
   _auditExpDropCont();
-  _auditExpSave({day:_auditExpDay(), locs:_auditExpLocs(), pos:0, res:[], started:new Date().toISOString()});
+  _auditExpSave({day:_auditExpDay(), locs:_auditAllLocs(), pos:0, res:[], started:new Date().toISOString()});
   return _auditExpRun();
 }
 function _auditExpRun(){
   var st = _auditExpLoad(); if (!st || st.pos >= st.locs.length) return;
   var t0 = Date.now();
-  var _gl = _guardSigLoad(), _gd = false;
+  var _gl = _guardSigLoad(), _gd = false, _dl = _auditDiscLocs();
   while (st.pos < st.locs.length && Date.now() - t0 < AUDIT_EXP_BUDGET_MS){
     var _al = st.locs[st.pos], _ak = 'a|' + _al, _as = (st.sigs || {})[_al] || '';
     // v7.761: картки, відмітки, довідники й уроки предметників не змінились і минулого разу розбіжностей не було — та сама відповідь (неділя — повністю)
     if (_as && _guardCanSkip(_gl[_ak], _as, Date.now(), st.full)){ st.skipped = (st.skipped || 0) + 1; st.pos++; _auditExpSave(st); continue; }
-    var r = _auditExpLoc(_al);
+    var r = _auditExpLoc(_al, null, _dl.indexOf(_al) >= 0);
     if (r.issues.length) st.res.push({loc:r.loc, issues:r.issues.map(function(x){ return String(x).slice(0, 400); })});
     if (_as){ _gl[_ak] = {sig:_as, clean:!r.issues.length, at:Date.now()}; _gd = true; }
     st.pos++; _auditExpSave(st);
@@ -18193,7 +18213,7 @@ function _auditExpPiggy(){
   var st = _auditExpLoad();
   if ((!st || st.day !== day) && !_auditNewBank(P.getProperty('BANK_NEW_AT'), st)) return;   // v7.794: нової виписки від минулої звірки не було — не запускаємо
   P.setProperty('AUDIT_EXP_LAST', String(Date.now()));
-  if (!st || st.day !== day){ var _locs = _auditExpLocs(); _auditExpSave({day:day, locs:_locs, pos:0, res:[], started:now.toISOString(), full:_guardFullDay(now), sigs:_auditExpSigs(_locs, now)}); st = _auditExpLoad(); }
+  if (!st || st.day !== day){ var _locs = _auditAllLocs(); _auditExpSave({day:day, locs:_locs, pos:0, res:[], started:now.toISOString(), full:_guardFullDay(now), sigs:_auditExpSigs(_locs, now)}); st = _auditExpLoad(); }
   if (st && st.day === day && st.pos < st.locs.length){
     var _al = LockService.getUserLock();   // два тіки поспіль не ганяють ту саму пачку
     if (_al.tryLock(0)){ try { _auditExpRun(); } finally { _al.releaseLock(); } }
@@ -18234,7 +18254,7 @@ function auditExportsSetup(body){
 function getAuditExports(p){
   try {
     p = p || {}; var loc = String(p.loc || '').trim();
-    if (loc) return {ok:true, loc:loc, issues:_auditExpLoc(loc).issues};
+    if (loc){ var one = _auditExpLoc(loc, null, String(p.disc || '') === '1'); return {ok:true, loc:loc, issues:one.issues, disc:one.disc}; }   // v7.815: disc=1 — лише знижки
     var st = _auditExpLoad();
     return {ok:true, state:st, pauses:_auditExpPauses(), preview:_auditExpText(st, _auditExpPauses(), _auditExpDay())};
   } catch(e){ return {ok:false, error:String(e && e.message || e)}; }
@@ -22163,6 +22183,8 @@ function writeAbsenceToPayment(body) {
     var data         = paymentSheet.getDataRange().getValues();
     var absCols = detectAbsenceCols(data);
     if (absCols[0] === null) return {ok:false, error:'Absence columns not found: ' + loc};
+    var clear = body.clear === true;
+    if (clear){ var _ca = _promoActor(body); if (!_ca || ['cfo', 'ceo', 'founder', 'director'].indexOf(_roleKey(_ca.role)) < 0) return {ok:false, code:'PERM_DENIED', error:'Прибрати дати може CFO або директор'}; }   // v7.815: зняту відсутність прибираємо — лише клітинки з точно тими самими датами
     var norm = function(s){ return String(s||'').trim().toLowerCase().replace(/\s+/g,' '); };
     var normName   = norm(childName);
     var nameColIdx = 0;
@@ -22184,12 +22206,23 @@ function writeAbsenceToPayment(body) {
     for (var ci = 0; ci < absCols.length && slotIdx < slots.length; ci++) {
       if (absCols[ci] === null) continue;
       var existing = trim(String(data[targetRow][absCols[ci]] || ''));
+      if (clear) {
+        var _cv = data[targetRow][absCols[ci]];   // «24.12.26» таблиця могла перетворити на дату
+        if (_cv instanceof Date) existing = Number(Utilities.formatDate(_cv, paymentSS.getSpreadsheetTimeZone(), 'd')) + '.' + Utilities.formatDate(_cv, paymentSS.getSpreadsheetTimeZone(), 'MM.yy');
+        // червень–вересень 2026 не чіпаємо
+        if (existing && slots.indexOf(existing) >= 0 && !/\.0[6-9]\.26$/.test(existing)) {
+          paymentSheet.getRange(targetRow + 1, absCols[ci] + 1).setValue('');
+          writtenTo.push({weekNum: ci + 1, value: ''});
+        }
+        continue;
+      }
       if (!existing) {
         paymentSheet.getRange(targetRow + 1, absCols[ci] + 1).setValue(slots[slotIdx]);
         writtenTo.push({weekNum: ci + 1, value: slots[slotIdx]});
         slotIdx++;
       }
     }
+    if (clear) return {ok:true, writtenTo: writtenTo};
     if (slotIdx === 0) return {ok:false, error:'All absence slots already filled for ' + childName};
     return {ok:true, writtenTo: writtenTo};
   } catch(err) {
@@ -40494,7 +40527,7 @@ function _invCarryFor(loc, childName, clientId, payMonth, payYear){
   var pm = _prevYM(Number(payYear) || PAY_BASE_YEAR, Number(payMonth)); if (pm.y !== PAY_BASE_YEAR) return {n:0, d:0};   // v7.630: «Оплати-Рік» — рік реєстру
   if (_cfoClosed(loc, pm.y, pm.m)) return {n:0, d:0};   // v7.648: місяць закрито CFO
   var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY); if (!sh) return {n:0, d:0};
-  var rows = sh.getDataRange().getValues().slice(1).filter(function(r){ return String(r[0]).trim() === loc; });
+  var rows = _vm('yearly', function(){ return sh.getDataRange().getValues(); }).slice(1).filter(function(r){ return String(r[0]).trim() === loc; });
   var KF = _bankKidsFromRows(rows, pm.m, pm.y), k = KF.by[_dopAnKid(childName)], rowName = k ? k.name : '';
   if (!k){ try { var lk = _kidLinkMap([{name:childName, id:clientId || ''}], Object.keys(KF.by).map(function(x){ return KF.by[x].name; }));
     Object.keys(lk).forEach(function(n){ if (lk[n].card === childName){ k = KF.by[_dopAnKid(n)]; rowName = n; } }); } catch(_lk){} }
@@ -40506,7 +40539,7 @@ function _invEntryDueFor(loc, childName, client){
   var _nt = _entryNoteDebts(loc, Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy')));   // v7.648: борг з примітки CFO — і без вступного в картці
   if ((!(Number(client.entryFee) > 0) || !client.contractISO) && !_nt.by[_dopAnKid(childName)]) return 0;
   var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY); if (!sh) return 0;
-  var v = sh.getDataRange().getValues(), rows = v.slice(1).filter(function(r){ return String(r[0]).trim() === loc; });
+  var v = _vm('yearly', function(){ return sh.getDataRange().getValues(); }), rows = v.slice(1).filter(function(r){ return String(r[0]).trim() === loc; });
   var now = new Date(), Y = Number(Utilities.formatDate(now, 'Europe/Kiev', 'yyyy')), today = Utilities.formatDate(now, 'Europe/Kiev', 'yyyy-MM-dd');
   var bv = _invBankView(loc, rows, Number(Utilities.formatDate(now, 'Europe/Kiev', 'M')), Y, [{name:childName, fee:Number(client.entryFee), contract:client.contractISO}], today, _bankHold(loc), _bankEntryAdj(loc), null, _nt);   // v7.648: і борг з примітки
   var e = bv.entry[_dopAnKid(childName)]; return e ? _invR2(e.debt) : 0;
@@ -41010,7 +41043,7 @@ function getInvoiceListData(params){
       shownChildren: children.length,
       children: children,
       // v7.607: рядки Payment з бюджетом місяця, для яких не знайшлось картки — рахунок їм не сформується (видно в перевірці)
-      unlinked: Object.keys(_pbn ? _pbn.pay : {}).filter(function(n){ return !_payLink[n] && ((Number(_pbn.pay[n]) || 0) !== 0 || (Number(_pbn.dop[n]) || 0) !== 0); })
+      unlinked: Object.keys(_pbn ? _pbn.pay : {}).filter(function(n){ return !_payLink[n] && !/^(scenarios|розірвання)$/i.test(trim(n)) && ((Number(_pbn.pay[n]) || 0) !== 0 || (Number(_pbn.dop[n]) || 0) !== 0); })
         .map(function(n){ return {name:n, study:_pbn.pay[n] || 0, extras:_pbn.dop[n] || 0}; }),
       yearly: _yr   // v7.605: оновлення «Оплати-Рік» перед рахунками (null — не просили)
     };
@@ -41095,8 +41128,25 @@ function _vocativeUa(name){
   return name;
 }
 
+// v7.815: items:[{childName, sendStudies, sendExtras}] — кілька дітей за один запуск: картки, «Оплати-Рік», табель читаються раз, а не на кожну дитину.
+//   Відповідь {ok, results:[{childName, ok, messages, sum, errors | error}], left:[імена, на які не вистачило часу]}. Тексти — та сама функція.
+function _invViberBatch(opts){
+  var g = _invBulkGuard({loc:opts.loc, payMonth:opts.payMonth, payYear:opts.payYear, extMonth:opts.extMonth, extYear:opts.extYear, bulk:true}); if (g) return g;   // спершу перевірка: вона оновлює «Оплати-Рік»
+  var t0 = Date.now(), out = [], left = []; _XM = {viber:true};
+  try {
+    (opts.items || []).slice(0, 80).forEach(function(it){
+      var nm = String((it && it.childName) || '').trim(); if (!nm) return;
+      if (Date.now() - t0 > 150000){ left.push(nm); return; }
+      var r; try { r = invoiceViberMessage({childName:nm, loc:opts.loc, sendStudies:!!it.sendStudies, sendExtras:!!it.sendExtras, bulk:true, invoiceDate:opts.invoiceDate,
+        payMonth:opts.payMonth, payYear:opts.payYear, extMonth:opts.extMonth, extYear:opts.extYear}); } catch(e){ r = {ok:false, error:String(e && e.message || e)}; }
+      r.childName = nm; out.push(r);
+    });
+  } finally { _XM = null; }
+  return {ok:true, results:out, left:left, ms:Date.now() - t0};
+}
 function invoiceViberMessage(opts){
   opts = opts || {};
+  if (Array.isArray(opts.items)) return _invViberBatch(opts);
   var childName = String(opts.childName || '').trim();
   var loc = String(opts.loc || '').trim();
   if (!childName || !loc) return {ok:false, error:'childName/loc'};
@@ -41208,7 +41258,7 @@ function generateInvoicePDF(opts){
     Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy');
 
   var _ts=Date.now(), _tp=_ts;   // TIMING (dataOnly)
-  var req = _getInvoiceRequisites(loc, type);
+  var req = _vm('req|' + loc + '|' + type, function(){ return _getInvoiceRequisites(loc, type); });
   if(opts.dataOnly){ Logger.log('[TIMING] _getInvoiceRequisites: %s ms', Date.now()-_tp); _tp=Date.now(); }
   if (!req.ok){ Logger.log('[invoicePDF] ❌ %s', req.error); return {ok:false, error:req.error}; }
 
@@ -41246,7 +41296,7 @@ function generateInvoicePDF(opts){
     var _bm = _nextMonth(month, year);
     var billMonth = Number(opts.payMonth) || _bm.month;
     var billYear  = Number(opts.payYear)  || _bm.year;
-    var inv = getInvoiceListData({loc: loc, payMonth: billMonth, payYear: billYear, extMonth: month, extYear: year});
+    var inv = _vm('ild|' + [loc, billMonth, billYear, month, year].join('|'), function(){ return getInvoiceListData({loc: loc, payMonth: billMonth, payYear: billYear, extMonth: month, extYear: year}); });
     if(opts.dataOnly){ Logger.log('[TIMING] getInvoiceListData(extras): %s ms', Date.now()-_tp); _tp=Date.now(); }
     if (!inv.ok) return {ok:false, error: inv.error};
     var ch = null;
@@ -41290,7 +41340,7 @@ function generateInvoicePDF(opts){
     // До PROMO_START_YM реєстру немає — знижку відпустки беремо з журналу експорту (kind=vacation).
     // Total НЕ змінюється (= sum, тобто Бюджет місяця).
     // v7.606: сума = «Бюджет навч» з Payment; рядки — договір і знижки, різниця з бюджетом — одним рядком (без підрахунку минулих місяців)
-    var _stI = _invStudyCharge({id:client.id, name:childName, fee:_mf, feeHist:client.feeHist || [], regFrom:client.regFrom}, loc, year, month, {});
+    var _stI = _invStudyCharge({id:client.id, name:childName, fee:_mf, feeHist:client.feeHist || [], regFrom:client.regFrom}, loc, year, month, _vm('stc', function(){ return {}; }));
     var _discL = _stI.disc, _fs = _stI.fs;
     _mf = _stI.fee;
     // v7.629: «Борг» — лише справжній залишок минулого місяця (_invCarryFor), різниця «бюджет − договір у картці» — ціна, не борг
@@ -42239,7 +42289,7 @@ function setLocRequisite(body){
 // Підписант (mom/dad → ПІБ) + номер договору з картки Клієнти.
 function _invoiceClientData(childName, loc, type){
   var res = {found:false, signerParent:'', signerName:'', signerEmail:'', signerPhone:'', contractNumber:'', entryFeeSchedule:[]};
-  var gc = getClients();
+  var gc = _vm('clients', function(){ return getClients(); });
   if (!gc.ok) return res;
   var nn = String(childName).trim(), ll = String(loc).trim();
   var list = gc.data || [];
@@ -42289,7 +42339,7 @@ function _invoiceClientData(childName, loc, type){
 
 // v7.607: картки локації (як у списку рахунків: active / adaptation / graduated; під-локація — блок хоста) для _kidLinkMap
 function _kidCardsOfLoc(loc){
-  var sub = _subLocOf(loc), sh = getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS), v = sh.getDataRange().getValues(), h = v[0].map(String);
+  var sub = _subLocOf(loc), v = _vm('clsheet', function(){ return getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS).getDataRange().getValues(); }), h = v[0].map(String);
   var iN = h.indexOf('ПІБ дитини'), iI = h.indexOf('ID'), iL = h.indexOf('Локація'), iS = h.indexOf('Статус'), iG = h.indexOf('Група'), out = [];
   for (var r = 1; r < v.length; r++){
     var cl = String(v[r][iL] || '').trim(), st = String(v[r][iS] || '').trim();
@@ -42308,7 +42358,7 @@ function _invoiceSumFromYearly(childName, loc, month, type, childId, year){
   }
   var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY);
   if (!sh) return 0;
-  var vals = sh.getDataRange().getValues();
+  var vals = _vm('yearly', function(){ return sh.getDataRange().getValues(); });
   if (vals.length < 2) return 0;
   var h = vals[0].map(function(x){ return String(x); });
   var nameIdx = h.indexOf("Ім'я дитини");

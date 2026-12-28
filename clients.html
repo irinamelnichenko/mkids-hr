@@ -1653,9 +1653,15 @@ function _saveErrMsg(msg){
   }catch(_){ try{ alert(msg); }catch(__){} }
 }
 function _saveOkMsg(msg){ try{ var el=document.getElementById('saveErrMsg'); if(el) el.style.display='none'; showFloatMsg(msg,'ok'); }catch(_){} }
+// v7.815: картка, яку зараз зберігаємо або зберегли після початку завантаження списку, — своя, а не з відповіді:
+//   відповідь сервера, запитана до збереження, повертала «Очікує» щойно підтвердженим заявкам.
+var _cardTouch={};
+function _cardSaving(id){ var t=_cardTouch[id]||(_cardTouch[id]={n:0,t:0}); t.n++; var done=false; return function(){ if(done) return; done=true; t.n--; t.t=Date.now(); }; }
+function _cardFresher(id, since){ var t=_cardTouch[id]; return !!(t && (t.n>0 || t.t>=since)); }
 async function saveClientSure(data, label){
   var body={action:'saveClient', data:data};
-  var r=await apiPost(body);
+  var _end=_cardSaving(data&&data.id), r;
+  try{ r=await apiPost(body); } finally { _end(); }
   if(r && r.ok===true && !r._assumed){ if(label) _saveOkMsg('✅ '+label+' — збережено'); return {ok:true, res:r}; }
   if(r && r.error==='STALE_FE') return {ok:false, error:'Стара версія сторінки'};
   if(r && r.code==='MOVED'){ _saveErrMsg('❌ '+(label||'Зміни')+': НЕ збережено. '+r.error); return {ok:false, moved:true, error:r.error}; }   // v7.797: перехід — без черги
@@ -1728,12 +1734,15 @@ function syncCRMCardToCloud(id){
   var payload = Object.assign({id: id}, card);
   console.log('CRM cloud sync: pushing ' + id);
   _lastSaveTs = Date.now();
+  var _end=_cardSaving(id);
   apiPost({action:'saveClient', data:payload}).then(function(res){
+    _end();
     // v7.111: для НОВОЇ картки бекенд повертає action:'created' + payment{status,...} — показуємо результат
     if(res && res.action==='created' && res.payment) _showPaymentResult(res.payment);
     // v7.355: оновлення картки (дописали групу / змінили локацію / суму договору) — показуємо, якщо щось сталось
     else if(res && res.payment && res.payment.status!=='exists') _showPaymentResult(res.payment);
   }).catch(function(e){
+    _end();
     console.warn('CRM sync failed for ' + id + ':', e);
   });
 }
@@ -1965,7 +1974,7 @@ function _expandClientsResp(j){
 }
 async function loadClients(force){
   console.log('[loadClients] fetching from Sheets...');
-  var rows=[];
+  var rows=[], _since=Date.now();   // v7.815
   try{
     // v7.109: лише бекендний роут getClients (прямий ключ прибрано). Повертає ті самі
     // обʼєкти-рядки, що й раніше rowsToObjects — mergeCRMFromCloud уже сумісний (був fallback).
@@ -1981,7 +1990,7 @@ async function loadClients(force){
     console.log('[loadClients] offline: карток у S.crm =', Object.keys(S.crm||{}).length);
     return;
   }
-  mergeCRMFromCloud(rows);
+  mergeCRMFromCloud(rows, _since);
 }
 
 async function loadBdayStatus(){
@@ -2022,16 +2031,17 @@ async function loadRegistryUrls(){
   }
 }
 
-function mergeCRMFromCloud(rows){
+function mergeCRMFromCloud(rows, since){
   // v7.58: ХМАРА = ДЖЕРЕЛО ПРАВДИ. loadClients читає ВЕСЬ лист «Клієнти» (повне
   // завантаження), тож картки, яких нема в хмарі, — це видалені/злиті дублі, що
   // зависли у localStorage. Прибираємо їх, інакше їхні pending-відсутності далі
   // рахуються у «Перерахунках» (баг «31 vs 18»: видалені дубль-картки роздували лічильник).
   var cloudIds={};
   rows.forEach(function(row){ var id=String(row['ID']||''); if(id) cloudIds[id]=true; });
-  Object.keys(S.crm).forEach(function(id){ if(!cloudIds[id]) delete S.crm[id]; });
+  Object.keys(S.crm).forEach(function(id){ if(!cloudIds[id] && !(since && _cardFresher(id, since))) delete S.crm[id]; });
   rows.forEach(function(row){
     var id=String(row['ID']||''); if(!id) return;
+    if(since && S.crm[id] && _cardFresher(id, since)) return;   // v7.815: щойно збережене новіше за відповідь
     function safeJSON(v,def){
       try{ return JSON.parse(String(v||def)); }catch(e){ return JSON.parse(def); }
     }
@@ -4861,7 +4871,8 @@ function recalcDiscount(){
   var t=document.getElementById('fContractType').value;
   var fee=parseFloat(document.getElementById('fMonthlyFee').value)||c.monthlyFee||0;
   // Враховуємо тільки підтверджені (done) або legacy відсутності
-  var abs=(c.absences||[]).filter(function(a){ return !a.id||a.status==='done'; });
+  var _cnt=function(a){ return !a.id||a.status==='done'||a.status==='pending'||a.status==='processing'; };   // v7.815
+  var abs=(c.absences||[]).filter(_cnt);
 
   if(t==='school-no-absence'){
     el.innerHTML='<div class="alert alert-info" style="margin-top:4px">Школа: перерахунки не передбачені.</div>';
@@ -4870,7 +4881,7 @@ function recalcDiscount(){
 
   // ── ВІДПУСТКА (standard + preschool-літо, v6.36): пропорційна формула + ліміт 20/рік ──
   if(t==='standard'||t==='preschool'){
-    var vacAmt=(c.absences||[]).filter(function(a){ return a.type==='vacation'&&(!a.id||a.status==='done')&&a.monthsBreakdown&&a.monthsBreakdown.length; })
+    var vacAmt=(c.absences||[]).filter(function(a){ return a.type==='vacation'&&_cnt(a)&&a.monthsBreakdown&&a.monthsBreakdown.length; })
       .reduce(function(s,a){ return s+a.monthsBreakdown.reduce(function(ss,mb){ return ss+(mb.amount||0); },0); },0);
     var remain=getVacationLimitRemaining(c, today(), null);
     var html='<div style="display:flex;gap:10px;flex-wrap:wrap">'
@@ -4882,7 +4893,7 @@ function recalcDiscount(){
   }
   // ── ХВОРОБА (v6.58): PER-RECORD — кожен лікарняний рахується ОКРЕМО (дні поспіль),
   //    шкала за _sickUseNew(loc, місяць_from). Сумуємо знижки по всіх записах. ──
-  var sickRecs=(c.absences||[]).filter(function(a){ return a.type==='sick' && (!a.id||a.status==='done') && a.from && a.to; });
+  var sickRecs=(c.absences||[]).filter(function(a){ return a.type==='sick' && _cnt(a) && a.from && a.to; });
   var totalSickDisc=0, totSickDays=0;
   sickRecs.forEach(function(a){
     calcAbsMonthBreakdown('sick', a.from, a.to, fee, c).forEach(function(m){ totalSickDisc+=(m.amount||0); totSickDays+=(m.workDays||0); });
@@ -5602,7 +5613,7 @@ function renderAbsEntry(a,i,cid){
   var wd=a.workDays||0;
   var w=a.weeks||(a.type==='vacation'?_vacWeeksCal(a.from,a.to):Math.min(4,Math.ceil(wd/5)));
   var ST_HTML={
-    pending:'<span class="ab-st ab-pending">⏳ Очікує фінансиста</span>',
+    pending:'<span class="ab-st ab-done">✅ Враховано</span>',
     processing:'<span class="ab-st ab-processing">💼 На обробці</span>',
     done:'<span class="ab-st ab-done">✅ Внесено</span>',
     rejected:'<span class="ab-st ab-rejected">❌ Відхилено</span>',
@@ -5626,11 +5637,7 @@ function renderAbsEntry(a,i,cid){
   if(a.status==='pending'&&!isHR()){
     actions='<button class="btn btn-xs btn-danger" onclick="deleteAbsencePeriod('+i+')">🗑 Видалити</button>';
   }
-  if((a.status==='pending'||a.status==='processing')&&isHR()){
-    actions='<button class="btn btn-xs btn-primary" style="font-size:11px" onclick="markAbsDone('+escAttrJS(cid)+','+escAttrJS(a.id)+',false)">✅ Внесено</button>'
-      +' <button class="btn btn-xs btn-danger" style="font-size:11px" onclick="openRejectForm('+escAttrJS(cid)+','+escAttrJS(a.id)+',false)">❌ Відхилити</button>';
-  }
-  if(a.status==='done'&&isHR()){
+  if((a.status==='done'||a.status==='pending'||a.status==='processing')&&isHR()){   // v7.815: підтверджувати не треба
     actions='<button class="btn btn-xs btn-secondary" style="font-size:11px" onclick="editAbsencePeriod('+escAttrJS(cid)+','+escAttrJS(a.id)+')">✏️ Редагувати</button>'
       +' <button class="btn btn-xs btn-danger" style="font-size:11px" onclick="cancelAbsencePeriod('+escAttrJS(cid)+','+escAttrJS(a.id)+')">🚫 Скасувати</button>';
   }
@@ -5716,6 +5723,7 @@ async function saveAbsencePeriod(){
   var c=S.crm[id]||{}; var fee=+(c.monthlyFee||0);
   var ct=getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name);
   if(ct==='school-no-absence'){ alert('Для шкіл не ведеться облік відпусток'); return; }
+  if(!String((getCRMCard(id)||{}).contractDate||'').trim()){ alert('У картці немає дати договору — відпустку й лікарняний внести не можна. Спершу вкажіть дату договору (вкладка «Договір»).'); return; }   // CFO 28.12.2026: спершу дата договору
   if(ct==='preschool'){
     if(type!=='vacation'){ alert('Preschool: дозволена лише відпустка'); return; }
     var _mf=parseInt(from.substr(5,2),10), _mt=parseInt(to.substr(5,2),10);
@@ -5763,9 +5771,11 @@ async function saveAbsencePeriod(){
     localStorage.removeItem(CFG.CLI_CACHE);
     renderAbsences(); recalcDiscount();
     if(!_sv.ok) return;   // знижку не рахуємо з незбереженого запису — нічна гарантія доведе після збереження
+    if(em.oldType==='vacation') await _absDatesToPayment(c, {type:'vacation', from:em.oldFrom, to:em.oldTo}, true);
+    _absDatesToPayment(c, aRec);
     // Авто-експорт знижки: оновлюємо таргет-місяці СТАРОГО і НОВОГО періодів
     // (якщо стара або нова відпустка — vacation; для standard-договору).
-    if((em.oldType==='vacation'||type==='vacation') && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
+    if(SCHOOL_LOCS.indexOf(c.loc||'')===-1){   // v7.815: і лікарняний
       var tg={};
       _vacTargetMonthsForRange(em.oldFrom,em.oldTo,aRec.createdAt,em.oldType).forEach(function(x){ tg[x.year+'-'+x.month]=x; });
       _vacTargetMonthsForRange(from,to,aRec.createdAt,type).forEach(function(x){ tg[x.year+'-'+x.month]=x; });
@@ -5800,6 +5810,7 @@ async function saveAbsencePeriod(){
   renderAbsences();
   recalcDiscount();
   if(!_sv.ok) return;
+  _absDatesToPayment(getCRMCard(id), {type:type, from:from, to:to});
   // Авто-експорт знижки в Платежі:
   //   • відпустка — лише standard/preschool (літо для preschool валідовано вище);
   //   • хвороба — будь-який тип (school вже відсіяно вище). Бекенд рахує % за тижнями.
@@ -5816,15 +5827,16 @@ async function deleteAbsencePeriod(idx){
   // Таргет-місяці фіксуємо ДО видалення запису.
   var del=(c.absences||[])[idx];
   var wasVacation=del && del.type==='vacation' && del.status!=='cancelled' && del.status!=='rejected';
-  var tgts=wasVacation?_vacTargetMonthsForRange(del.from,del.to,del.createdAt,del.type):[];
+  var tgts=(wasVacation||(del&&del.type==='sick'&&_absCounted(del)))?_vacTargetMonthsForRange(del.from,del.to,del.createdAt,del.type):[];   // v7.815: і лікарняний
   c.absences.splice(idx,1);
   saveLocalCRM();
   var _sv=await saveClientSure(Object.assign({id:id},c), 'Видалення відсутності');   // v7.724
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
   if(!_sv.ok) return;
+  if(wasVacation) _absDatesToPayment(c, del, true);
   // v6.40: авто-відміна знижки видаленої відпустки (export порахує 0 → повернення).
-  if(wasVacation && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
+  if(tgts.length && SCHOOL_LOCS.indexOf(c.loc||'')===-1){
     await _refreshVacTargets(c.loc||'', tgts);
   }
 }
@@ -5841,13 +5853,13 @@ async function cancelAbsencePeriod(cid,aid){
   var reason=prompt('Причина скасування (обов\'язково):');
   if(reason===null) return;
   if(!reason.trim()){ alert('Вкажіть причину скасування'); return; }
-  if(!confirm('Скасувати цю відпустку? Знижка буде знята з перерахунку.')) return;
+  if(!confirm('Скасувати цю відсутність? Знижка буде знята з перерахунку.')) return;
   var c=getCRMCard(cid); if(!c) return;
   var a=(c.absences||[]).find(function(x){ return x.id===aid; }); if(!a) return;
   var who=isHR()?'HR':(S.user&&S.user.loc?S.user.loc:'Директор');
   // Таргет-місяці фіксуємо ДО зміни статусу (по даті/періоду відпустки).
   var wasVacation=(a.type==='vacation');
-  var tgts=wasVacation?_vacTargetMonthsForRange(a.from,a.to,a.createdAt,a.type):[];
+  var tgts=(wasVacation||a.type==='sick')?_vacTargetMonthsForRange(a.from,a.to,a.createdAt,a.type):[];   // v7.815: і лікарняний
   a.status='cancelled';
   a.statusHistory=a.statusHistory||[];
   a.statusHistory.push({event:'cancelled',at:new Date().toISOString(),by:who,reason:reason.trim()});
@@ -5856,8 +5868,9 @@ async function cancelAbsencePeriod(cid,aid){
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
   if(!_sv.ok) return;
+  _absDatesToPayment(c, a, true);
   // v6.40: авто-відміна знижки в Платежах (export порахує 0 → бюджет повернеться).
-  if(wasVacation && ['standard','preschool'].indexOf(getContractType3(c.contractDate||'',c.group||'',c.loc||'',c.name))!==-1){
+  if(tgts.length && SCHOOL_LOCS.indexOf(c.loc||'')===-1){
     await _refreshVacTargets(c.loc||'', tgts);
   }
 }
@@ -5875,32 +5888,13 @@ function setAbsStatus(cid,absId,status,reason){
   return saveClientSure(Object.assign({id:cid},c), 'Статус відсутності');   // v7.724
 }
 
-function markAbsDone(cid,absId,fromHR){
-  setAbsStatus(cid,absId,'done','');
-  // Синхронізація у Payment-файл локації (тільки відпустка, не школи)
-  try {
-    var c=getCRMCard(cid);
-    var abs=(c.absences||[]).find(function(x){ return x.id===absId; });
-    if(abs&&abs.type==='vacation'&&SCHOOL_LOCS.indexOf(c.loc||'')===-1){
-      var slots=splitVacationIntoWeekSlots(abs.from,abs.to);
-      var slotStrings=slots.map(function(sl){ return formatVacationForPayment(sl.start,sl.end); });
-      apiPost({action:'writeAbsenceToPayment',childName:c.name,group:c.group,
-        loc:c.loc,slots:slotStrings,year:new Date(abs.from).getFullYear()})
-        .catch(function(err){ console.warn('Payment sync failed:',err); });
-    }
-  } catch(err){ console.warn('markAbsDone payment sync error:',err); }
-  // СТРАТЕГІЧНИЙ ФІКС: погодження HR теж пише знижку в Payment (відпустка + хвороба).
-  // Запис absence уже в хмарі (додавали як pending) — бекенд рахує і pending, і done,
-  // тож сума не залежить від статусу. school не чіпаємо. Fire-and-forget.
-  try {
-    var _c2=getCRMCard(cid);
-    var _a2=(_c2.absences||[]).find(function(x){ return x.id===absId; });
-    if(_a2 && (_a2.type==='vacation'||_a2.type==='sick') && SCHOOL_LOCS.indexOf(_c2.loc||'')===-1){
-      _refreshVacTargets(_c2.loc||'', _vacTargetMonthsForRange(_a2.from,_a2.to,_a2.createdAt,_a2.type))
-        .catch(function(e){ console.warn('markAbsDone discount export failed:',e); });
-    }
-  } catch(err2){ console.warn('markAbsDone discount export error:',err2); }
-  if(fromHR) renderAbsRequests(); else { renderAbsences(); recalcDiscount(); }
+// v7.815 (CFO 28.12.2026): знижку рахує саме внесення, підтвердження немає. Дати відпустки в колонки тижнів Payment — теж одразу.
+function _absDatesToPayment(c, a, clear){
+  if(!a || a.type!=='vacation' || SCHOOL_LOCS.indexOf(c.loc||'')!==-1) return;
+  var slots=splitVacationIntoWeekSlots(a.from,a.to).map(function(sl){ return formatVacationForPayment(sl.start,sl.end); });
+  return apiPost({action:'writeAbsenceToPayment',childName:c.name,group:c.group,loc:c.loc,slots:slots,year:new Date(a.from).getFullYear(),clear:!!clear})
+    .then(function(r){ if(!r||r.ok===false) console.warn('[дати відпустки]', c.name, r&&r.error); })
+    .catch(function(err){ console.warn('Payment sync failed:',err); });
 }
 
 function openRejectForm(cid,absId,fromHR){
@@ -5922,6 +5916,7 @@ async function _rejectClearDiscount(cid,absId,saved){
   if(!a || (a.type!=='vacation'&&a.type!=='sick') || SCHOOL_LOCS.indexOf(c.loc||'')!==-1) return;
   var m=_rejectMonths(a,new Date()), sv=await saved;
   if(!sv || !sv.ok) return;   // статус ще не на сервері: експорт порахував би знижку знову; повідомлення вже показав saveClientSure
+  _absDatesToPayment(c, a, true);
   var lbl=function(t){ return ('0'+t.month).slice(-2)+'.'+t.year; }, bad=[];
   for(var i=0;i<m.now.length;i++){
     var r=null; try{ r=await apiPost({action:'exportVacationDiscountToPayments', loc:c.loc, month:m.now[i].month, year:m.now[i].year}); }catch(e){ r={error:String(e&&e.message||e)}; }
@@ -5935,114 +5930,149 @@ async function _rejectClearDiscount(cid,absId,saved){
 }
 function _absNameKey(s){ return String(s||'').toLowerCase().replace(/[’ʼ`']/g,"'").replace(/\s+/g,' ').trim(); }
 
-// ── HR VIEW: ПЕРЕРАХУНКИ БЮДЖЕТУ ─────────────────────────────────────────────
+// ── ПЕРЕРАХУНКИ: ЛИШЕ СПІРНІ (v7.815, CFO 28.12.2026) ─────────────────────────
+// Знижка рахується одразу, як директор вніс відсутність. На розгляд потрапляє лише те, чого система не вирішить сама.
+var ABS_PRESENT_MIN=2;   // один день у садку на межі періоду — ще не спір
+function _absCounted(a){ return !!(a && a.id && a.from && a.to && (a.status==='pending'||a.status==='processing'||a.status==='done')); }
+function _absSickPct(n){ return n<5?0:n<=10?5:n<=15?10:n<=20?15:20; }
+function _absDays(from,to){
+  var out=[], d=pd(from), t=pd(to); if(!d||!t) return out;
+  for(d=new Date(d.getTime()); d<=t; d.setDate(d.getDate()+1)){ var w=d.getDay(); if(w&&w!==6) out.push(d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)); }
+  return out;
+}
+// Звірка → {map:{'Осокорки|кокоріна діана':[{name,sys,pay,month}]}, bad:['Осокорки (грудень): помилка…']}. Наживо — структура disc; нічна — текст
+//   «знижки грудень: система 57525 ≠ Payment 51150 (дітей: 1 — Кокоріна Діана 12750/6375)» (перші 6 дітей). Що не розібрано — у bad, не мовчки.
+function _absAuditMap(state){
+  var out={}, bad=[];
+  function put(loc,k,month){ var key=loc+'|'+_normForMatch(k.name); (out[key]=out[key]||[]).push({name:k.name, sys:+k.sys||0, pay:+k.pay||0, month:month}); }
+  ((state&&state.res)||[]).forEach(function(l){
+    if(l.disc){ l.disc.forEach(function(d){ if(d.error) bad.push(l.loc+' ('+d.month+'): '+d.error); d.kids.forEach(function(k){ put(l.loc,k,d.month); }); }); return; }
+    (l.issues||[]).forEach(function(t){
+      t=String(t); if(!/^знижки /.test(t)) return;
+      var mm=(/^знижки (\S+?):/.exec(t)||[])[1]||'', m=/\(дітей: (\d+) — ([\s\S]*)$/.exec(t), n=0;
+      if(m) m[2].replace(/\)\s*$/,'').split(', ').forEach(function(x){ var k=/^(.+) (-?[\d.]+)\/(-?[\d.]+)$/.exec(x.trim()); if(k){ n++; put(l.loc,{name:k[1],sys:k[2],pay:k[3]},mm); } });
+      if(!m || n<+m[1]) bad.push(l.loc+' ('+mm+'): '+(m ? 'показано '+n+' з '+m[1]+' дітей' : 'звірка не вдалася'));
+    });
+  });
+  return {map:out, bad:bad};
+}
+// Причини спору однієї відсутності: [{k — ключ, t — текст}]. att — {дата:{id:статус}} або null (табель не завантажився).
+function _absReasons(c, id, a, att, audit, isLast){
+  var out=[], school=SCHOOL_LOCS.indexOf(c.loc||'')!==-1; if(school) return out;
+  if(!String(c.contractDate||'').trim()) out.push({k:'nodate', t:'У картці немає дати договору: право на перерахунок невідоме'});
+  if(!(+c.monthlyFee>0) && !c.dopOnly && !c.free) out.push({k:'nofee', t:'У картці немає суми договору: знижка 0 грн'});
+  if(att){
+    var days=_absDays(a.from,a.to), inG=days.filter(function(d){ return att[d] && att[d][id]==='present'; });
+    if(inG.length>=ABS_PRESENT_MIN && (a.type==='vacation' || _absSickPct(days.length)!==_absSickPct(days.length-inG.length)))
+      out.push({k:'att'+inG.length, t:'За табелем дитина була в садку '+inG.length+' з '+days.length+' роб. днів: '+inG.map(function(d){ return d.slice(8)+'.'+d.slice(5,7); }).join(', ')});
+  }
+  if(a.type==='vacation' && c.contractDate && isFullMonthVacation(a.from,a.to) && getVacationLimitRemaining(c, a.from, a.id)<4)
+    out.push({k:'full', t:'Відпустка на цілий місяць (100%), хоча частину з 4 тижнів уже використано'});
+  var au=isLast && audit ? audit[(c.loc||'')+'|'+_normForMatch(c.name)] : null;
+  (au||[]).forEach(function(x){ out.push({k:'pay'+x.sys+'/'+x.pay, t:'За заявками знижка за '+x.month+' '+fmtN(x.sys)+' грн, а в Payment '+fmtN(x.pay)+' грн'}); });
+  return out;
+}
+function _absReviewFrom(now){ var d=new Date(now.getFullYear(), now.getMonth()-1, 1); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-01'; }   // з 1-го числа минулого місяця
+function _absReview(crm, att, audit, from){
+  var dis=[], ok=[];
+  Object.keys(crm).forEach(function(cid){
+    var c=crm[cid]; if(!c||!c.name) return;
+    var L=(c.absences||[]).filter(function(a){ return _absCounted(a) && String(a.to).slice(0,10)>=from; });
+    var last=L.slice().sort(function(x,y){ return String(x.createdAt||'')<String(y.createdAt||'')?1:-1; })[0];
+    L.forEach(function(a){
+      var R=_absReasons(c,cid,a,att,audit,a===last), key=R.map(function(r){ return r.k; }).join(',');
+      var was=String(a.checked||'').split(',');   // перевірено — якщо кожну з нинішніх причин уже бачили
+      (R.some(function(r){ return was.indexOf(r.k)<0; }) ? dis : ok).push({a:a, cid:cid, c:c, why:R, key:key});
+    });
+  });
+  var by=function(x,y){ return (y.a.totalAmount||0)-(x.a.totalAmount||0); };
+  dis.sort(by); ok.sort(function(x,y){ return String(x.a.createdAt||'')<String(y.a.createdAt||'')?1:-1; });
+  return {dis:dis, ok:ok};
+}
+// «Звірити ще раз»: Payment кожної локації з відсутностями — наживо, по 3 одночасно (нічна звірка могла бути до останніх змін)
+async function _absAuditLive(state, onStep){
+  var from=_absReviewFrom(new Date()), locs={};
+  Object.keys(S.crm).forEach(function(id){ var c=S.crm[id]; if(c && c.loc && SCHOOL_LOCS.indexOf(c.loc)===-1 && (c.absences||[]).some(function(a){ return _absCounted(a) && String(a.to).slice(0,10)>=from; })) locs[c.loc]=1; });
+  ((state&&state.res)||[]).forEach(function(r){ if((r.issues||[]).some(function(t){ return /^знижки /.test(t); })) locs[r.loc]=1; });
+  var q=Object.keys(locs), n=q.length, res={}, fail=[], done=0;
+  async function w(){ for(var l; (l=q.shift()); ){
+    try{ var j=await apiGet('getAuditExports&disc=1&loc='+encodeURIComponent(l)); if(!j||!j.ok) throw new Error((j&&j.error)||'немає відповіді'); res[l]={loc:l, issues:j.issues||[], disc:j.disc||null}; }catch(e){ fail.push(l); }
+    if(onStep) onStep(++done, n); } }
+  await Promise.all([w(),w(),w()]);
+  var keep=((state&&state.res)||[]).filter(function(r){ return !res[r.loc]; });
+  return {res:keep.concat(Object.keys(res).map(function(l){ return res[l]; })), done:new Date().toISOString(), fail:fail};
+}
+async function _absReviewLoad(force){
+  var st=S._absRev||(S._absRev={}); if(st.busy || (!force && st.at && Date.now()-st.at<300000)) return;
+  st.busy=true;
+  if(force && S.view==='absRequests') renderAbsRequests();
+  var from=_absReviewFrom(new Date()), res=await Promise.all([
+    apiGetFull({action:'getAttendance',from:from,to:today(),format:'compact',kind:'kids'}).then(function(j){
+      if(!j.data || Array.isArray(j.data)) return null; var al=_attIdAliases();
+      Object.keys(j.data).forEach(function(d){ var day=j.data[d]||{}; Object.keys(day).forEach(function(k){ (al[String(k).trim()]||[]).forEach(function(x){ day[x]=day[k]; }); }); });
+      return j.data;
+    }).catch(function(e){ console.warn('[спірні] табель:', e&&e.message); return null; }),
+    apiGet('getAuditExports').then(function(j){ return j&&j.state&&j.state.res ? j.state : null; }).catch(function(e){ console.warn('[спірні] звірка:', e&&e.message); return null; })
+  ]);
+  if(force) res[1]=await _absAuditLive(res[1], function(i,n){ var b=document.getElementById('absRevBtn'); if(b) b.textContent='⏳ Payment: '+i+' з '+n; });
+  else if(st.audit && res[1] && String(st.audit.done||'')>String(res[1].done||'')) res[1]=st.audit;   // щойно звірене наживо новіше за нічне
+  S._absRev={at:Date.now(), att:res[0], audit:res[1]};
+  if(S.view==='absRequests') renderAbsRequests();
+}
+// «Усе вірно»: рішення запамʼятовуємо разом із причиною — нова причина знову покаже заявку
+async function absDisputeOk(cid,absId,key){
+  var c=getCRMCard(cid), a=c&&(c.absences||[]).find(function(x){ return x.id===absId; }); if(!a) return;
+  a.checked=String(a.checked||'').split(',').concat(key.split(',')).filter(function(k,i,l){ return k && l.indexOf(k)===i; }).join(','); a.status='done'; a.statusHistory=a.statusHistory||[];
+  a.statusHistory.push({status:'done',event:'checked',at:new Date().toISOString(),by:isHR()?'HR':'?',reason:key});
+  saveLocalCRM(); localStorage.removeItem(CFG.CLI_CACHE); renderAbsRequests();
+  await saveClientSure(Object.assign({id:cid},c), 'Перевірено');
+}
 function renderAbsRequests(){
   var main=document.getElementById('main'); if(!main) return;
   if(!isHR()){ main.innerHTML='<div class="empty"><span class="ei">🔒</span><h4>Доступно тільки для HR</h4></div>'; return; }
+  var all=[];
+  Object.keys(S.crm).forEach(function(cid){ var c=S.crm[cid]; if(c&&c.name) (c.absences||[]).forEach(function(a){ if(a.id) all.push({a:a,cid:cid,c:c}); }); });
+  all.sort(function(x,y){ return (y.a.createdAt||'')>(x.a.createdAt||'')?1:-1; });
+  S._absReqExport=all;  // джерело для exportAbsRequestsXlsx
 
-  var allReqs=[];
-  Object.keys(S.crm).forEach(function(cid){
-    var c=S.crm[cid]; if(!c||!c.name) return;
-    (c.absences||[]).forEach(function(a){
-      if(!a.id) return; // skip unconverted legacy
-      allReqs.push({a:a,cid:cid,c:c});
-    });
-  });
+  var st=S._absRev||{}; _absReviewLoad(false);
+  if(!st.at){ main.innerHTML='<div class="empty"><span class="ei">⏳</span><h4>Звіряю відсутності з табелем і Payment…</h4></div>'; return; }
+  var from=_absReviewFrom(new Date()), AM=_absAuditMap(st.audit), R=_absReview(S.crm, st.att, AM.map, from);
+  var sum=function(l){ return l.reduce(function(s,r){ return s+(+r.a.totalAmount||0); },0); };
 
-  var ORDER={pending:0,processing:1,done:2,rejected:3};
-  allReqs.sort(function(x,y){
-    return (ORDER[x.a.status]||9)-(ORDER[y.a.status]||9)||((y.a.createdAt||'')>(x.a.createdAt||'')?1:-1);
-  });
-  S._absReqExport=allReqs;  // джерело для exportAbsRequestsXlsx
-
-  var pending=allReqs.filter(function(r){ return r.a.status==='pending'; }).length;
-  var processing=allReqs.filter(function(r){ return r.a.status==='processing'; }).length;
-  var curM=new Date().toISOString().slice(0,7);
-  var doneCur=allReqs.filter(function(r){ return r.a.status==='done'&&(r.a.statusHistory||[]).some(function(h){ return h.at&&h.at.slice(0,7)===curM&&h.status==='done'; }); }).length;
-
-  var html='<div style="display:flex;justify-content:flex-end;margin-bottom:8px">'
+  function row(r, dis){
+    var a=r.a, c=r.c, calc=(a.monthsBreakdown||[]).map(function(mb){
+      var ml=CFG.MONTHS_DISP[+mb.month.split('-')[1]-1]||mb.month; return ml+': −'+mb.pct+'%'+(mb.amount>0?' (−'+fmtN(mb.amount)+' грн)':''); }).join('<br>');
+    return '<tr><td><b style="cursor:pointer;color:var(--blue2)" onclick="openChildByName('+escAttrJS(c.name||'')+','+escAttrJS(c.loc||'')+')">'+esc(c.name)+'</b><br><span style="color:var(--gray);font-size:12px">'+esc(c.loc||'')+'</span></td>'
+      +'<td>'+(a.type==='vacation'?'🏖 Відпустка':'🤒 Лікарняний')+'<br><span style="white-space:nowrap;font-size:12px">'+fmtD(a.from)+' — '+fmtD(a.to)+'</span></td>'
+      +'<td style="font-size:12px">'+calc+'</td>'
+      +(dis ? '<td style="font-size:13px">'+r.why.map(function(w){ return '⚠️ '+esc(w.t); }).join('<br>')+'</td>'
+          +'<td style="white-space:nowrap"><button class="btn btn-xs btn-secondary" style="font-size:11px" onclick="absDisputeOk('+escAttrJS(r.cid)+','+escAttrJS(a.id)+','+escAttrJS(r.key)+')">👌 Усе вірно</button>'
+          +' <button class="btn btn-xs btn-danger" style="font-size:11px" onclick="openRejectForm('+escAttrJS(r.cid)+','+escAttrJS(a.id)+',true)">❌ Зняти знижку</button></td>'
+        : '<td style="font-size:12px;color:var(--gray)">'+(r.why.length?'👌 перевірено':'✅ враховано')+'</td>')+'</tr>';
+  }
+  var html='<div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px"><button class="btn btn-secondary btn-sm" id="absRevBtn"'+(st.busy?' disabled':'')+' onclick="_absReviewLoad(true)">'+(st.busy?'⏳ Звіряю з Payment…':'🔄 Звірити ще раз')+'</button>'
     +'<button class="btn btn-secondary btn-sm" onclick="exportAbsRequestsXlsx()">📥 Excel</button></div>'
     +'<div class="req-hdr-grid">'
-    +'<div class="req-stat"><div class="req-stat-n" style="color:var(--orange)">'+pending+'</div><div class="req-stat-l">⏳ Нових заявок</div></div>'
-    +'<div class="req-stat"><div class="req-stat-n" style="color:var(--blue)">'+processing+'</div><div class="req-stat-l">💼 В роботі</div></div>'
-    +'<div class="req-stat"><div class="req-stat-n" style="color:var(--green)">'+doneCur+'</div><div class="req-stat-l">✅ Виконано цього місяця</div></div>'
-    +'</div>';
-
-  if(!allReqs.length){
-    html+='<div class="empty"><span class="ei">📋</span><h4>Заявок немає</h4><p>Директори ще не вносили відсутності в нових форматах</p></div>';
-    main.innerHTML=html; return;
+    +'<div class="req-stat"><div class="req-stat-n" style="color:var(--orange)">'+R.dis.length+'</div><div class="req-stat-l">⚠️ Спірних · '+fmtN(sum(R.dis))+' грн</div></div>'
+    +'<div class="req-stat"><div class="req-stat-n" style="color:var(--green)">'+R.ok.length+'</div><div class="req-stat-l">✅ Враховано автоматично · '+fmtN(sum(R.ok))+' грн</div></div></div>'
+    +'<p style="color:var(--gray);font-size:13px;margin:8px 0;max-width:80ch">Відсутності з '+fmtD(from)+'. Знижка рахується одразу після внесення, підтверджувати не треба. Тут лише ті, що суперечать табелю, картці або Payment.</p>';
+  if(!st.att) html+='<div class="alert alert-warn">⚠️ Табель не завантажився, тому спірних може бути більше. Натисніть «Звірити ще раз».</div>';
+  if(!st.audit) html+='<div class="alert alert-warn">⚠️ Звірка з Payment недоступна, перевірено лише табель і картки.</div>';
+  else {
+    html+='<p style="color:var(--gray);font-size:12px;margin:0 0 8px">Payment звірено: '+(st.audit.done?new Date(st.audit.done).toLocaleString('uk-UA',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'ще триває')+'</p>';
+    if((st.audit.fail||[]).length) html+='<div class="alert alert-warn">⚠️ Не вдалося звірити з Payment: '+esc(st.audit.fail.join(', '))+'</div>';
+    // розбіжності без жодної відсутності в списку: знижка в Payment є, а заявки немає
+    if(AM.bad.length) html+='<div class="alert alert-warn">⚠️ Payment звірено не повністю: '+esc(AM.bad.join('; '))+'. Натисніть «Звірити ще раз».</div>';
+    var am=AM.map, seen={}; R.dis.concat(R.ok).forEach(function(r){ seen[(r.c.loc||'')+'|'+_normForMatch(r.c.name)]=1; });
+    var lone=Object.keys(am).filter(function(k){ return !seen[k]; });
+    if(lone.length) html+='<div class="alert alert-warn">⚠️ Знижка в Payment не збігається, а відсутності за цей час немає:<br>'+lone.map(function(k){ return am[k].map(function(x){ return '• '+esc(x.name)+' ('+esc(k.split('|')[0])+'), '+esc(x.month)+': має бути '+fmtN(x.sys)+' грн, у Payment '+fmtN(x.pay)+' грн'; }).join('<br>'); }).join('<br>')+'</div>';
   }
-
-  var ST_HTML2={
-    pending:'<span class="ab-st ab-pending">⏳ Очікує</span>',
-    processing:'<span class="ab-st ab-processing">💼 В роботі</span>',
-    done:'<span class="ab-st ab-done">✅ Внесено</span>',
-    rejected:'<span class="ab-st ab-rejected">❌ Відхилено</span>'
-  };
-
-  function roleLabel(cb, loc){
-    if(!cb||cb==='import') return 'імпорт';
-    if(cb==='HR') return 'HR';
-    if(cb==='director') return 'директор'+(loc?' '+loc:'');
-    if(cb==='nurse') return 'медсестра'+(loc?' '+loc:'');
-    return esc(cb);
-  }
-
-  function buildRow(r){
-    var a=r.a, c=r.c, cid=r.cid;
-    var typeLabel=a.type==='vacation'?'🏖 Відпустка':'🤒 Лікарняний';
-    var calcInfo='';
-    if(a.monthsBreakdown&&a.monthsBreakdown.length){
-      calcInfo=a.monthsBreakdown.map(function(mb){
-        var ml=CFG.MONTHS_DISP[+mb.month.split('-')[1]-1]||mb.month;
-        return ml+': −'+mb.pct+'%'+(mb.amount>0?' (−'+fmtN(mb.amount)+' грн)':'');
-      }).join('<br>');
-    } else if(a.totalPct){
-      calcInfo='−'+a.totalPct+'%'+(a.totalAmount>0?' (−'+fmtN(a.totalAmount)+' грн)':'');
-    }
-    var sheetUrl='';   // v7.109 БЕЗПЕКА: посилання на CRM-таблицю прибрано (не світимо ID)
-    var actions='';
-    if(a.status==='pending'||a.status==='processing'){
-      actions=(sheetUrl?'<a href="'+esc(sheetUrl)+'" target="_blank" class="btn btn-xs btn-secondary" style="text-decoration:none;font-size:11px">📄 Відкрити Sheet</a> ':'')
-        +'<button class="btn btn-xs btn-primary" style="font-size:11px" onclick="markAbsDone('+escAttrJS(cid)+','+escAttrJS(a.id)+',true)">✅ Внесено</button>'
-        +' <button class="btn btn-xs btn-danger" style="font-size:11px" onclick="openRejectForm('+escAttrJS(cid)+','+escAttrJS(a.id)+',true)">❌ Відхилити</button>';
-    } else if(a.status==='done'){
-      var doneBy=(a.statusHistory||[]).filter(function(h){ return h.status==='done'; }).pop()||{};
-      actions='<span style="font-size:11px;color:var(--gray)">'+((doneBy.at||'').slice(0,10)||'')+(doneBy.by?' · '+esc(doneBy.by):'')+'</span>';
-    }
-    var dateStr=(a.createdAt||'').slice(0,10).split('-').reverse().join('.');
-    return '<tr>'
-      +'<td style="font-size:12px;color:var(--gray);white-space:nowrap">'+dateStr+'<br><small>від: '+roleLabel(a.createdBy, a.createdByLoc||c.loc)+'</small></td>'
-      +'<td><b style="cursor:pointer;color:var(--blue2)" onclick="openChildByName('+escAttrJS(c.name||'')+','+escAttrJS(c.loc||'')+')">'+esc(c.name)+'</b><br><span style="color:var(--gray);font-size:12px">'+esc(c.loc||'')+'</span></td>'
-      +'<td>'+typeLabel+'</td>'
-      +'<td style="white-space:nowrap">'+fmtD(a.from)+' — '+fmtD(a.to)+'</td>'
-      +'<td>'+((a.workDays||0))+' / '+(a.weeks||0)+' тиж</td>'
-      +'<td style="font-size:12px">'+calcInfo+'</td>'
-      +'<td>'+(ST_HTML2[a.status]||'')+(a.rejectReason?'<div style="font-size:11px;color:var(--red2);margin-top:2px">'+esc(a.rejectReason)+'</div>':'')+'</td>'
-      +'<td style="white-space:nowrap">'+actions+'</td>'
-      +'</tr>';
-  }
-
-  var THEAD='<thead><tr><th>Заявка</th><th>Дитина · Локація</th><th>Тип</th><th>Період</th>'
-    +'<th>Дн / Тиж</th><th>Перерахунок</th><th>Статус</th><th>Дії</th></tr></thead>';
-
-  var activeReqs=allReqs.filter(function(r){ return r.a.status==='pending'||r.a.status==='processing'; });
-  var historyReqs=allReqs.filter(function(r){ return r.a.status==='done'||r.a.status==='rejected'; });
-
-  if(activeReqs.length){
-    html+='<h3 style="margin:16px 0 8px;color:var(--orange)">🔥 Нові заявки</h3>'
-      +'<div class="card" style="border-left:4px solid var(--orange)"><div class="tbl-wrap"><table class="req-table">'+THEAD+'<tbody>';
-    activeReqs.forEach(function(r){ html+=buildRow(r); });
-    html+='</tbody></table></div></div>';
-  }
-
-  if(historyReqs.length){
-    html+='<h3 style="margin:20px 0 8px;color:var(--gray)">Архів</h3>'
-      +'<div class="card"><div class="tbl-wrap"><table class="req-table">'+THEAD+'<tbody>';
-    historyReqs.forEach(function(r){ html+=buildRow(r); });
-    html+='</tbody></table></div></div>';
-  }
-
+  html+= R.dis.length
+    ? '<h3 style="margin:16px 0 8px;color:var(--orange)">⚠️ Спірні</h3><div class="card" style="border-left:4px solid var(--orange)"><div class="tbl-wrap"><table class="req-table"><thead><tr><th>Дитина · Локація</th><th>Період</th><th>Перерахунок</th><th>Чому спірне</th><th>Рішення</th></tr></thead><tbody>'+R.dis.map(function(r){ return row(r,true); }).join('')+'</tbody></table></div></div>'
+    : (st.att && st.audit && !AM.bad.length && !(st.audit.fail||[]).length && !lone.length ? '<div class="empty"><span class="ei">✅</span><h4>Спірних немає</h4></div>' : '');
+  if(R.ok.length) html+='<details style="margin-top:20px"><summary style="cursor:pointer;font-weight:700;color:var(--gray)">Враховано автоматично: '+R.ok.length+'</summary><div class="card" style="margin-top:8px"><div class="tbl-wrap"><table class="req-table"><thead><tr><th>Дитина · Локація</th><th>Період</th><th>Перерахунок</th><th>Стан</th></tr></thead><tbody>'
+    +R.ok.map(function(r){ return row(r,false); }).join('')+'</tbody></table></div></div></details>';
   main.innerHTML=html;
 }
 
@@ -6349,7 +6379,7 @@ function exportDebtsXlsx(){
 function exportAbsRequestsXlsx(){
   var reqs=S._absReqExport||[];
   if(!reqs.length){ showFloatMsg('❌ Немає заявок для експорту'); return; }
-  var ST={pending:'Очікує',processing:'В роботі',done:'Внесено',rejected:'Відхилено'};
+  var ST={pending:'Враховано',processing:'Враховано',done:'Враховано',rejected:'Відхилено',cancelled:'Скасовано'};
   function rowOf(r){
     var a=r.a,c=r.c;
     return [(a.createdAt||'').slice(0,10),c.name||'',c.loc||'',
@@ -6359,8 +6389,8 @@ function exportAbsRequestsXlsx(){
   }
   var header=['Дата заявки','Дитина','Локація','Тип','Період від','Період до',
     'Робочих днів','Тижнів','% перерахунку','Сума повернення (грн)','Статус','Причина відхилення'];
-  var active=reqs.filter(function(r){ return r.a.status==='pending'||r.a.status==='processing'; });
-  var archive=reqs.filter(function(r){ return r.a.status==='done'||r.a.status==='rejected'; });
+  var active=reqs.filter(function(r){ return _absCounted(r.a); });
+  var archive=reqs.filter(function(r){ return r.a.status==='rejected'||r.a.status==='cancelled'; });
   // Деталізація по місяцях (monthsBreakdown).
   var monthsAoa=[['Дитина','Локація','Тип','Місяць','% знижки','Сума повернення (грн)']];
   reqs.forEach(function(r){
@@ -6371,8 +6401,8 @@ function exportAbsRequestsXlsx(){
     });
   });
   exportXlsx(mkXlsxName('','перерахунки'),[
-    {name:'Активні',aoa:[header].concat(active.map(rowOf))},
-    {name:'Архів',aoa:[header].concat(archive.map(rowOf))},
+    {name:'Враховані',aoa:[header].concat(active.map(rowOf))},
+    {name:'Зняті',aoa:[header].concat(archive.map(rowOf))},
     {name:'По місяцях',aoa:monthsAoa}
   ]);
   showFloatMsg('📥 Excel: '+reqs.length+' заявок');

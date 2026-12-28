@@ -512,7 +512,7 @@ select,input{font-family:inherit}
         <div class="inv-bulk-info" id="invSummary">Завантаження…</div>
         <button class="btn" id="invChkBtn" onclick="invPrecheckShow()">🔎 Перевірка перед розсилкою</button>
         <button class="btn" id="invPrewarmBtn" onclick="invPrewarmAll()">⚡ Підготувати Viber</button>
-        <button class="btn btn-primary" id="invBulkBtn" onclick="invBulkSend()">📬 Надіслати всім</button>
+        <button class="btn btn-primary" id="invBulkBtn" style="display:none" onclick="invBulkSend()">📬 Надіслати всім на email</button>
       </div>
       <div id="invChk" class="inv-chk" hidden></div>
       <div id="invPending" class="inv-chk" hidden></div>   <!-- v7.604: CFO — списки «на перевірку» -->
@@ -1304,13 +1304,12 @@ async function loadInvoiceData(){
 function renderInvoiceList(){
   if (!INV.data) return;
   var children = INV.data.children || [];
-  var total = INV.data.totalClients || 0;
   var shown = INV.data.shownChildren || 0;
 
   var totalPay = 0, totalExt = 0;
   children.forEach(function(c){ totalPay += (c.paymentSum || 0); totalExt += (c.extrasSum || 0); });
   $('invSummary').innerHTML =
-    '<strong>' + shown + '</strong> з ' + total + ' дітей · ' +
+    'Рахунків: <strong>' + shown + '</strong> · ' +
     'Навчання: <strong>' + fmtUah(totalPay) + ' ₴</strong> · ' +
     'Додаткові: <strong>' + fmtUah(totalExt) + ' ₴</strong>';
 
@@ -1507,7 +1506,8 @@ function _invActor(){ return (S.user && S.user.name) || roleLabel(S.user && S.us
 
 // v7.361: локації, де рахунки надсилають ЛИШЕ через Viber — без email (позначка, іконка, кнопка, «Надіслати всім»).
 var INV_NO_EMAIL_LOCS = ['Школа Осокорки'];
-function _invNoEmail(){ return INV_NO_EMAIL_LOCS.indexOf(String(CFG.LOC || '').trim()) !== -1; }
+var INV_EMAIL_ON = false;   // v7.815 (CFO 28.12.2026): рахунки зараз надсилають лише у Viber — email сховано всюди; true — повернути
+function _invNoEmail(){ return !INV_EMAIL_ON || INV_NO_EMAIL_LOCS.indexOf(String(CFG.LOC || '').trim()) !== -1; }
 // v6.50.3: бейджі статусу (📧 email + 💬 viber). hover → дата/час.
 function _invBadge(c){
   var st = (INV.sendStatus && INV.sendStatus.byChild && INV.sendStatus.byChild[c.name]) || {};
@@ -1766,34 +1766,35 @@ async function invPrewarmAll(){
   var done = 0, cached = 0, skipped = 0;
   function paint(){ if (btn) btn.textContent = '⚡ Підготовка ' + done + ' / ' + total; }
   paint();
-  for (var i = 0; i < targets.length; i++){
-    var c = targets[i];
-    var intl = _invNormPhone(c.signerPhone);
-    if (intl.length < 11){ skipped++; done++; paint(); continue; }
+  // v7.815: пачками по 15 дітей, до 3 пачок одночасно — сервер читає дані раз на пачку (раніше — на кожну дитину окремо).
+  var _loc = CFG.LOC, _per = {payMonth: INV.payMonth, payYear: INV.payYear, extMonth: INV.extMonth, extYear: INV.extYear};   // локацію чи місяць можуть змінити під час підготовки
+  var _q = [];
+  targets.forEach(function(c){
+    if (_invNormPhone(c.signerPhone).length < 11){ skipped++; done++; return; }
+    var st = (c.paymentSum || 0) > 0, ex = (c.extrasSum || 0) > 0;
     // КЛЮЧ — точна копія з invSendViber.
-    var sStudies = (c.paymentSum || 0) > 0, sExtras = (c.extrasSum || 0) > 0;
-    var ckey = [c.name, CFG.LOC, sStudies?1:0, sExtras?1:0,
-                INV.payMonth, INV.payYear, INV.extMonth, INV.extYear].join('|');
-    if (_viberMsgCache[ckey] && _viberMsgCache[ckey].length){ cached++; done++; paint(); continue; }
+    var key = [c.name, _loc, st?1:0, ex?1:0, _per.payMonth, _per.payYear, _per.extMonth, _per.extYear].join('|');
+    if (_viberMsgCache[key] && _viberMsgCache[key].length){ cached++; done++; return; }
+    _q.push({key: key, item: {childName: c.name, sendStudies: st, sendExtras: ex}, tries: 0});
+  });
+  paint();
+  async function _batch(part){
+    var again = [];
     try {
-      var res = await invApi({
-        action: 'invoiceViberMessage', bulk: true,   // v7.530
-        childName: c.name, loc: CFG.LOC, actorName: _invActor(),
-        sendStudies: sStudies,
-        sendExtras:  sExtras,
-        payMonth: INV.payMonth, payYear: INV.payYear,
-        extMonth: INV.extMonth, extYear: INV.extYear
+      var res = await invApi(Object.assign({action: 'invoiceViberMessage', bulk: true, loc: _loc, actorName: _invActor(), items: part.map(function(x){ return x.item; })}, _per));
+      var by = {}; (res.results || []).forEach(function(r){ by[r.childName] = r; });
+      part.forEach(function(x){
+        var r = by[String(x.item.childName).trim()];
+        if (r && r.messages && r.messages.length){ _viberMsgCache[x.key] = r.messages; done++; }
+        else if (!r && x.tries++ < 1) again.push(x);   // не встигли за цей запит
+        else { skipped++; done++; }
       });
-      if (res && res.messages && res.messages.length){
-        _viberMsgCache[ckey] = res.messages;
-      } else {
-        skipped++;
-      }
-    } catch(e){
-      skipped++;   // не зупиняємось — рахуємо як пропущену
-    }
-    done++; paint();
+    } catch(e){ part.forEach(function(x){ if (x.tries++ < 1) again.push(x); else { skipped++; done++; } }); }   // не зупиняємось: ще одна спроба, далі — «пропущено»
+    again.forEach(function(x){ _q.push(x); });
+    paint();
   }
+  async function _w(){ while (_q.length) await _batch(_q.splice(0, 15)); }
+  await Promise.all([_w(), _w(), _w()]);
   // v6.87: стійкий видимий стан — кнопка лишається зеленою з підсумком і часом.
   var _d = new Date();
   var at = ('0' + _d.getHours()).slice(-2) + ':' + ('0' + _d.getMinutes()).slice(-2);
@@ -1907,7 +1908,7 @@ async function invPendingLoad(){
   if (!_invIsCfo()){ box.hidden = true; return; }
   try {
     var r = await invApi({action: 'getInvoicePrecheckPending', actorId: (S.user && S.user.id) || ''});
-    var it = r.items || [];
+    var it = (r.items || []).filter(function(x){ return !$('locSel') || x.loc === CFG.LOC; });   // v7.815: лише вибрана локація
     if (!it.length){ box.hidden = true; return; }
     box.innerHTML = '<div class="inv-chk-title">📥 На перевірку фінансисту: ' + it.length + '</div>' + it.map(function(x, i){
       return '<div class="inv-chk-sub" style="margin-top:6px">' + escapeHtml(x.loc) + ' · навчання ' + escapeHtml(x.pay) + ', допи ' + escapeHtml(x.ext) + ' · ' + x.count + ' дітей з ⚠ · розіслав(ла) ' +
@@ -1997,6 +1998,7 @@ function showFatalError(msg){
       CFG.LOC = this.value;
       $('meta').textContent = 'Локація: ' + CFG.LOC;
       loadInvoiceData();
+      $('invPending').hidden = true; invPendingLoad();   // v7.815
     });
   } else if (isDirector()){
     if (!S.user.loc){
