@@ -3889,12 +3889,12 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {any: H._hrVacLeft(vr, 'Коваль Марта', '').left, legal: H._hrVacLeft(vr, 'Коваль Марта', 'ЗО Мандаринка').left, none: H._hrVacLeft(vr, 'Петренко Ія', ''), miss: H._hrVacLeft(vr, 'Сидоренко Ольга', '')},
     {any: 12, legal: 20, none: null, miss: null});
   check('кадри v7.746: ролі, ПІБ, оклад, тип', 'рішення — CFO і hr*; подача — директор/CFO/HR; ПІБ 2–4 слова; оклад > 0',
-    {rv: [H._hrReviewerRole('CFO'), H._hrReviewerRole('hr_trainer'), H._hrReviewerRole('director'), H._hrReviewerRole('cco')],
+    {rv: [H._hrReviewerRole('CFO'), H._hrReviewerRole('hr_trainer'), H._hrReviewerRole('director'), H._hrReviewerRole('cco'), H._hrReviewerRole('Legal'), H._hrSubmitRole('Legal', 7)],
      sub: [H._hrSubmitRole('director', 7), H._hrSubmitRole('nurse', 9), H._hrSubmitRole('ceo', 1)],
      pib: [H._hrPibOk("Шевченко Олена Петрівна"), H._hrPibOk("Ім'я"), H._hrPibOk('Коваль 123')],
      sal: [H._hrSalary('18 000'), H._hrSalary('-5'), H._hrSalary('abc'), H._hrSalary('12500,5')],
      kind: [H._hrKindOf('Відпустка · без збереження ЗП'), H._hrKindOf('Лікарняний'), H._hrKindOf('Інше')]},
-    {rv: [true, true, false, false], sub: [true, false, true], pib: [true, false, false], sal: [18000, 0, 0, 12500.5], kind: ['vac', 'sick', null]});
+    {rv: [true, true, false, false, true, true], sub: [true, false, true], pib: [true, false, false], sal: [18000, 0, 0, 12500.5], kind: ['vac', 'sick', null]});
   const wh = fn('tgHrWebhook'), txt = fn('_hrOnPrivateText'), sub = fn('_hrSubmit'), cb = fn('_hrOnCallback'), bind = fn('_hrOnGroupMessage');
   check('кадри v7.746: безпека', 'секрет перед розбором; антидубль; пароль видаляється і не потрапляє в журнал; запис під замком; кнопки лише hr/CFO; /bind лише CFO і лише з темами',
     {secret: wh.indexOf("String(e.parameter.s) !== secret") > 0 && wh.indexOf("String(e.parameter.s) !== secret") < wh.indexOf('JSON.parse'),
@@ -4032,6 +4032,19 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      pos: ['помічник вихователя', 'помічник вихователя', 'помічник кухаря', 'вихователь'],
      unknown: [false, 'не сформовано: у шаблоні «Наказ — Прийом» невідомі поля: ПІБ', 'card'], empty: [false, 'не сформовано: у заявці немає даних: дата по', 'card'], noPib: [false, 'не сформовано: у шаблоні «Наказ — Прийом» немає поля {{PIB}}', 'card'],
      dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'vac_m', 'sick', 'fire_a', ''], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
+}
+
+// hrbot v1.10: вхід за номером — роль лише з m.kids; чужий контакт, спільний номер, CFO — відмова
+{
+  const H = fnFrom(HSRC), V = varLineFrom(HSRC);
+  const api = new Function('E', [V('_APOSTROPHES'), V('HR_PHONE_KB')].concat(['_nameFold', '_roleKey', '_hrPhoneKey', '_hrPersonKey', '_hrPhoneUser', '_hrReviewerRole', '_hrSubmitRole', '_hrOnContact'].map(H)).join('\n')
+    + `\nfunction _hrE(x){ return x; } function _hrUserByTg(){ return null; } function _hrStateSet(){} function _hrSend(c, t){ E.push(t.slice(0, 9)); } function _hrShowMenu(c, u){ E.push('меню'); } function _hrBindUser(t, u){ E.push('bind ' + u.id + ' ' + u.role); }
+    function _hrPhoneRows(){ return [{last:'Тестова ', first:'Юлия', phone:'670000001'}, {last:'Перша', first:'Анна', phone:'670000002'}, {last:'Друга', first:'Ольга', phone:'670000002'}, {last:'Головна', first:'Ірина', phone:'670000003'}, {last:'Тестова', first:'Юлия', phone:'670000001'}, {last:'Без', first:'Доступу', phone:'670000004'}]; }
+    function _hrActorsLoad(){ return {7:{name:'Тестова Юлія', role:'Legal', loc:''}, 1:{name:'Головна Ірина', role:'CFO', loc:''}, 8:{name:'Перша Анна', role:'director', loc:''}}; }
+    return {u:function(p){ var r = _hrPhoneUser(p, _hrPhoneRows(), _hrActorsLoad()); return r.user ? r.user.id : r.error; }, on:function(id, p){ E.length = 0; _hrOnContact({contact:{user_id:id, phone_number:p}}, 'c', '55'); return E.join('|'); }};`)([]);
+  check('кадри hrbot v1.10: вхід за номером', 'номер працівника → його користувач m.kids; спільний номер, CFO, без користувача, невідомий, порожній чи чужий контакт — без прив\'язки',
+    {ok: api.u('+380 67 000-00-01'), many: api.u('380670000002'), cfo: api.u('0670000003'), none: api.u('0670000004'), unk: api.u('0679999999'), bad: api.u(''), on: api.on(55, '380670000001'), alien: /bind/.test(api.on(56, '380670000001')), noId: /bind/.test(api.on(undefined, '380670000001'))},
+    {ok: 7, many: 'цей номер записано за кількома працівниками', cfo: 'CFO входить лише за логіном', none: 'у вас немає доступу до кадрових заявок', unk: 'цього номера немає серед працівників у кадровій таблиці', bad: 'номер не розпізнано', on: 'bind 7 Legal|✅ Впізнав|меню', alien: false, noId: false});
 }
 
 // hrbot v1.6: реквізити, номер наказу, ПІБ, заповнення шаблонів, діалог звільнення

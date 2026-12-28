@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.9.2';   // v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.10';   // v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -315,7 +315,7 @@ function _hrVacLeft(rows, emp, legal){
   });
   return hit && !isNaN(hit.left) ? hit : null;
 }
-function _hrReviewerRole(role){ var r = String(role || '').trim().toLowerCase(); return r === 'cfo' || /(^|_)hr(_|$)/.test(r); }
+function _hrReviewerRole(role){ var r = String(role || '').trim().toLowerCase(); return r === 'cfo' || r === 'legal' || /(^|_)hr(_|$)/.test(r); }   // v1.9.3: юрист веде кадри — подає й приймає (рішення CFO 28.12.2026)
 function _hrSubmitRole(role, uid){ var r = String(role || '').trim().toLowerCase(); return Number(uid) === 1 || r === 'cfo' || r === 'director' || _hrReviewerRole(r); }
 function _hrPibOk(s){ var p = String(s || '').trim().split(/\s+/); return p.length >= 2 && p.length <= 4 && p.every(function(w){ return /^[A-Za-zА-Яа-яІіЇїЄєҐґ'’ʼ\-]{2,}$/.test(w); }); }
 function _hrSalary(s){ var n = Number(String(s || '').replace(/\s+/g, '').replace(',', '.')); return isFinite(n) && n > 0 && n < 10000000 ? Math.round(n * 100) / 100 : 0; }
@@ -380,6 +380,40 @@ function _hrBindUser(tgId, u){
     sh.getRange(row, 1, 1, rec.length).setNumberFormat('@').setValues([rec.map(String)]);
   } finally { lock.releaseLock(); }
   _hrCacheDrop('tg'); _hrCacheDrop('actors');   // v7.748: нова прив'язка видна одразу
+}
+// v1.10: вхід без пароля — номер, підтверджений Telegram → працівник у кадровій таблиці → його ж користувач m.kids (роль звідти, нових прав немає)
+function _hrPhoneKey(x){ var d = String(x == null ? '' : x).replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+function _hrPersonKey(x){ return _nameFold(x).replace(/['ь]/g, '').replace(/[иіїйы]/g, 'і').replace(/[еєэё]/g, 'е').split(' ').slice(0, 2).join(' '); }   // «Юлия» = «Юлія»
+function _hrPhoneUser(phone, rows, users){
+  var k = _hrPhoneKey(phone), who = {}; if (!k) return {error:'номер не розпізнано'};
+  rows.forEach(function(e){ if (e.phone === k){ var n = _hrPersonKey(String(e.last).trim() + ' ' + String(e.first).trim()); if (n.indexOf(' ') > 0) who[n] = 1; } });
+  var names = Object.keys(who);
+  if (!names.length) return {error:'цього номера немає серед працівників у кадровій таблиці'};
+  if (names.length > 1) return {error:'цей номер записано за кількома працівниками'};
+  var hit = Object.keys(users).filter(function(id){ return _hrPersonKey(users[id].name) === names[0]; });
+  if (hit.length !== 1) return {error:hit.length ? 'у m.kids кілька користувачів із таким іменем' : 'у вас немає доступу до кадрових заявок'};
+  var u = users[hit[0]]; if (_roleKey(u.role) === 'cfo') return {error:'CFO входить лише за логіном'};
+  return {user:{id:Number(hit[0]), name:u.name, role:u.role, loc:u.loc}};
+}
+function _hrPhoneRows(){
+  var sh = _getHrSheet(), n = sh.getLastRow() - 1; if (n < 1) return [];
+  var v = sh.getRange(2, 1, n, 15).getValues(), out = [];
+  v.forEach(function(r){
+    var fired = r[14] instanceof Date ? Utilities.formatDate(r[14], 'Europe/Kiev', 'dd.MM.yyyy') : String(r[14] == null ? '' : r[14]).trim();
+    if (!_hrFiredPast(fired) && !/звільн/i.test(String(r[8]))) out.push({last:r[4], first:r[5], phone:_hrPhoneKey(r[6])});
+  });
+  return out;
+}
+var HR_PHONE_KB = {keyboard:[[{text:'📱 Підтвердити мій номер', request_contact:true}]], resize_keyboard:true, one_time_keyboard:true};
+function _hrOnContact(msg, chat, tgId){
+  var c = msg.contact || {};
+  if (_hrUserByTg(tgId)) return _hrShowMenu(chat, _hrUserByTg(tgId));
+  if (!c.user_id || String(c.user_id) !== String(tgId)) return _hrSend(chat, 'Це чужий контакт. Натисніть кнопку «📱 Підтвердити мій номер».', {reply_markup:HR_PHONE_KB});
+  var a = _hrPhoneUser(c.phone_number, _hrPhoneRows(), _hrActorsLoad());
+  if (a.error){ _hrStateSet(tgId, {tg:tgId, step:'login'}); return _hrSend(chat, '❌ Не впізнав: ' + _hrE(a.error) + '.\nНапишіть у групу «m.kids Кадри» або введіть <b>логін</b> m.kids:'); }
+  _hrStateSet(tgId, null); _hrBindUser(tgId, a.user);
+  _hrSend(chat, '✅ Впізнав: <b>' + _hrE(a.user.name) + '</b>', {reply_markup:{remove_keyboard:true}});
+  return _hrSubmitRole(a.user.role, a.user.id) ? _hrShowMenu(chat, a.user) : _hrSend(chat, 'Подавати кадрові заявки ваша роль не може.');
 }
 function _hrCfoTgIds(){
   var sh = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), v = sh.getDataRange().getValues(), out = [];
@@ -1023,7 +1057,7 @@ function _hrOnPrivateText(msg, chat, tgId){
     if (u0) return _hrShowMenu(chat, u0);
     if (/^\/cancel/.test(text)) return _hrSend(chat, 'Скасовано.');
     _hrStateSet(tgId, {tg:tgId, step:'login'});
-    return _hrSend(chat, '🔐 Прив\'язка до системи m.kids.\nВведіть <b>логін</b>:');
+    return _hrSend(chat, '👋 Натисніть кнопку внизу «📱 Підтвердити мій номер» — впізнаю вас за кадровою таблицею, пароль не потрібен.\n\nНомер інший? Введіть <b>логін</b> m.kids:', {reply_markup:HR_PHONE_KB});
   }
   if (/^\/logout\b/.test(text)){
     var shU = _hrSheet(HR_USERS_SHEET, HR_USERS_HEADER), vU = shU.getDataRange().getValues();
@@ -1368,7 +1402,7 @@ function _hrOnCallback(cq){
   if (chat !== String(_hrProp('HR_GROUP_CHAT_ID'))) return {ok:true, ignored:'chat'};
   var rv = _hrUserByTg(from.id);
   if (!rv || !(_hrReviewerRole(rv.role) || Number(rv.id) === 1)){
-    _hrSend(String(from.id), 'Рішення по заявках — лише HR або CFO, прив\'язані в боті (/start тут).');   // спливне вже відповіли — пояснення в приват (якщо бот у нього є)
+    _hrSend(String(from.id), 'Рішення по заявках — лише HR, юрист або CFO, прив\'язані в боті (/start тут).');   // спливне вже відповіли — пояснення в приват (якщо бот у нього є)
     return {ok:true, denied:true};
   }
   var id = parts[2], r = _hrReqGet(id);
@@ -1416,6 +1450,7 @@ function tgHrWebhook(e){
     if (msg.chat.type === 'private'){
       var tgId = String((msg.from && msg.from.id) || chat);
       if (msg.photo || msg.document) { _hrOnPrivateFile(msg, chat, tgId); return {ok:true, kind:'file'}; }
+      if (msg.contact){ _hrOnContact(msg, chat, tgId); return {ok:true, kind:'contact'}; }
       if (msg.text){ _hrOnPrivateText(msg, chat, tgId); return {ok:true, kind:'text'}; }   // текст (можливо пароль) нікуди не пишемо
       return {ok:true, kind:'ignored'};
     }
