@@ -403,6 +403,14 @@ if (src.indexOf('\nfunction _invCarryCalc(') >= 0){
     check('рахунки v7.630: залишок уже в бюджеті (числом)', 'бюджет 27 500 = ціна 21 500 + борг 6 000 — не додаємо; бюджет 0 = ціна 18 750 − переплата 18 750 — не додаємо; звичайний бюджет — додаємо',
       {debtIn: IB(6000, 27500, [21500]), overIn: IB(-18750, 0, [18750]), normal: IB(-18750, 18750, [18750]), none: IB(0, 18750, [18750])},
       {debtIn: true, overIn: true, normal: false, none: false});
+    const TL = new Function(fn('_invTermsLessDisc') + '\nreturn _invTermsLessDisc;')(), gk = {bs: 19050, fs: 25000, be: 0, fe: 0};
+    check('рахунки v7.816: знижка у формулі бюджету', '«=23800-5950» з відпусткою 5 950 — переплату 5 950 віднімаємо; переплата окремим доданком («-5950-5950») — уже врахована; дві знижки одним доданком; без знижок — як було',
+      [W._invCarryCalc(gk, false, {terms: {n: TL([-5950], [{amount: 5950}])}}).n, W._invCarryCalc(gk, false, {terms: {n: TL([-5950, -5950], [{amount: 5950}])}}).n, TL([-3000], [{amount: 1000}, {amount: 2000}]), TL([-5950], []), W._invCarryCalc(gk, false, {terms: {n: TL([-5950], [])}}).n], [-5950, 0, [], [-5950], 0]);
+    const G = fn('generateInvoicePDF');
+    check('рахунки v7.816: Viber/PDF = список', 'онлайн-сума, бюджет минулого місяця й «без SUMIFS» — в обох шляхах',
+      [/_onlI\) sum = _onlineBudCalc\(sum, _onlI\.sum, _onlI\.fee\)/.test(G), /_onlI\) _stI = \{fee:_onlI\.sum, net:_onlI\.sum, disc:\[\], discSum:0, fs:null\}/.test(G), /_stI\.net, _cyS\.prev\], _stI\.net/.test(G), /!tk\.sm/.test(fn('_invCarryFor')), /!_tk0\.sm/.test(fn('getInvoiceListData')), /_cr\.prev = /.test(fn('_invCarryFor'))], [true, true, true, true, true, true]);
+    check('рахунки v7.816: переплата = розміру знижки', 'бюджет 17 850 = договір 23 800 − відпустка 5 950: переплата 5 950 у нього не входить; без знижки бюджет 17 850 — входить; борг у бюджеті зі знижкою — входить',
+      [IB(-5950, 17850, [23800, 17850, 17850], 17850), IB(-5950, 17850, [23800, 23800], 23800), IB(6000, 23850, [23800, 17850], 17850), IB(-5950, 17850, [23800], null)], [false, true, true, true]);
   }
   check('рахунки v7.629: залишок минулого місяця', 'сплатили грудень у листопаді → −сума; не сплатили листопад → борг; переплата раніших місяців — так, старий борг — ні; відкладені CFO — 0',
     {prepaid: W._invCarryCalc({bs: 18750, fs: 37500, be: 350, fe: 350, overN: 0, overD: 0}), debt: W._invCarryCalc({bs: 21500, fs: 0, be: 370, fe: 0, overN: 0, overD: 0}),

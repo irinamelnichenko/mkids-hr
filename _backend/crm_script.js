@@ -1,5 +1,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.815
+// m.kids CRM — Google Apps Script v7.816
+// v7.816: переплата, що випадково дорівнює знижці місяця, більше не вважається врахованою в бюджеті (_invCarryInBudget), і доданок знижки у формулі бюджету — теж (_invTermsLessDisc).
+//   Текст Viber / PDF = список рахунків: онлайн-сума (_onlineFor), бюджет минулого місяця в _invCarryInBudget, інше написання імені в Payment (_invRowKey).
 // v7.815: без дати договору в картці відпустку й лікарняний не зберігаємо (_absValidateNew + форма clients.html), CFO 28.12.2026.
 //   «Перерахунки»: підтвердження немає, CFO бачить лише спірні (табель, картка, Payment); запізніла відповідь не повертає старі статуси.
 // v7.814: після переходу (EXPORT_OWNER=new) стара не пише «Клієнти» вночі — координати (04:00) і чернетки карток (07:30) веде нова; «Захист CFO» теж звітує лише нова. До переходу — без змін.
@@ -12277,7 +12279,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.815', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.816', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -40447,6 +40449,7 @@ function _invYearBudgets(loc, payYear, payMonth){
         var nm = trim(String(A[i][0] || '')); if (!nm || isGroupHeaderRow([A[i][0], VN[i][0]], 1)) continue;
         var x = out.byName[nm] || (out.byName[nm] = {pay:0, dop:0, tn:[], td:[], err:[]});
         x.pay += Number(VN[i][0]) || 0; x.dop += Number(VD[i][0]) || 0;
+        if (/SUMIFS?\(/i.test(String(FN[i][0] || ''))) x.sm = true;   // v7.816: знижка вже у формулі через SUMIFS — доданки числом це не знижка
         x.tn = x.tn.concat(_invFormulaAddends(FN[i][0])); x.td = x.td.concat(_invFormulaAddends(FD[i][0]));
         var e1 = _invCellErr(VN[i][0]), e2 = _invCellErr(VD[i][0]); if (e1) x.err.push('бюджет навч = «' + e1 + '»'); if (e2) x.err.push('бюджет доп = «' + e2 + '»');
       }
@@ -40458,16 +40461,31 @@ function _invYearBudgets(loc, payYear, payMonth){
 }
 // v7.630: залишок уже в бюджеті, вписаному числом (без формули): бюджет − залишок = звичайна ціна (договір у картці / бюджет минулого місяця).
 //   Абраменко: бюджет 27 500 = 21 500 + борг 6 000; грудень 0 при переплаті 18 750 і ціні 18 750 — залишок не додаємо.
-function _invCarryInBudget(c, budget, regular){
+// v7.816: net — очікуваний бюджет місяця (договір − знижки). Бюджет дорівнює net → залишку в ньому немає: різницю з договором уже пояснює знижка.
+//   Гиндич: бюджет 17 850 = 23 800 − відпустка 5 950, переплата грудня теж 5 950 → раніше її вважали врахованою й не віднімали.
+function _invCarryInBudget(c, budget, regular, net){
   c = Number(c) || 0; if (Math.abs(c) < 0.5) return false;
   var b = Number(budget) || 0;
+  if (Number(net) > 0 && Math.abs(b - Number(net)) < 0.5) return false;
   return (regular || []).some(function(r){ r = Number(r) || 0; return r > 0 && Math.abs(b - c - r) < 0.5; });
 }
 // Строк оплати минулого місяця (5-те) минув?
 function _invDebtDue(payYear, payMonth, todayISO){ var pm = _prevYM(payYear, payMonth); return String(todayISO || '') >= pm.y + '-' + ('0' + pm.m).slice(-2) + '-06'; }
 // Доданки формул бюджету по ключу дитини (для _invBankView): {ключ: {n:[], d:[]}}
+// v7.816: доданки формули бюджету без знижок місяця (disc [{amount}]): «=23800-5950» — це відпустка, а не врахована переплата
+// v7.816: ключ дитини в «Оплати-Рік»: за карткою, а якщо в Payment записано інакше — за рядком Payment (так само рахує PDF / Viber)
+function _invRowKey(kids, name, payName){
+  var k = _dopAnKid(name); return (!(kids || {})[k] && payName && (kids || {})[_dopAnKid(payName)]) ? _dopAnKid(payName) : k;
+}
+function _invTermsLessDisc(terms, disc){
+  var t = (terms || []).slice(), am = (disc || []).map(function(d){ return Number(d.amount) || 0; }).filter(function(x){ return x > 0; });
+  var cut = function(x){ for (var i = 0; i < t.length; i++) if (Math.abs(t[i] + x) < 0.5){ t.splice(i, 1); return true; } return false; };
+  var hit = false; am.forEach(function(x){ if (cut(x)) hit = true; });
+  if (!hit && am.length > 1) cut(am.reduce(function(a, x){ return a + x; }, 0));   // кілька знижок одним доданком
+  return t;
+}
 function _invTermsByKid(yb){
-  var out = {}; Object.keys((yb && yb.byName) || {}).forEach(function(n){ var x = yb.byName[n], k = _dopAnKid(n), o = out[k] || (out[k] = {n:[], d:[]}); o.n = o.n.concat(x.tn); o.d = o.d.concat(x.td); });
+  var out = {}; Object.keys((yb && yb.byName) || {}).forEach(function(n){ var x = yb.byName[n], k = _dopAnKid(n), o = out[k] || (out[k] = {n:[], d:[]}); o.n = o.n.concat(x.tn); o.d = o.d.concat(x.td); if (x.sm) o.sm = true; });
   return out;
 }
 // v7.629: рядки рахунку за навчання. fee — договір у картці (0 — немає), disc [{name, amount}] — знижки місяця, budget — «Бюджет навч» місяця,
@@ -40498,10 +40516,10 @@ function _invStudyLines(fee, disc, budget, carry, prevMonth, monthName){
 }
 function _invBankView(loc, rows, M, Y, cards, todayISO, hold, entryAdj, carryOpts, entryNotes){
   var KF = _bankKidsFromRows(rows || [], M, Y), kids = Object.keys(KF.by).map(function(k){ return KF.by[k]; });
-  var key = function(n){ return _dopAnKid(n); }, out = {debt:{}, entry:{}, suspect:{}, hold:{}, carry:{}, prevBud:{}};
+  var key = function(n){ return _dopAnKid(n); }, out = {debt:{}, entry:{}, suspect:{}, hold:{}, carry:{}, prevBud:{}, kid:{}};
   (hold || []).forEach(function(n){ out.hold[key(n)] = 1; });
   var co = carryOpts || null;   // v7.630: null — залишок не рахуємо (рік зведення ≠ рік минулого місяця)
-  kids.forEach(function(k){ var kk = key(k.name); out.carry[kk] = co ? _invCarryCalc(k, out.hold[kk], {terms:(co.terms || {})[kk], debtDue:co.debtDue, closed:co.closed}) : {n:0, d:0}; out.prevBud[kk] = Number(k.bs) || 0; });   // v7.629
+  kids.forEach(function(k){ var kk = key(k.name); out.carry[kk] = co ? _invCarryCalc(k, out.hold[kk], {terms:(co.terms || {})[kk], debtDue:co.debtDue, closed:co.closed}) : {n:0, d:0}; out.kid[kk] = k; out.prevBud[kk] = Number(k.bs) || 0; });   // v7.629
   _bankHoldFilter(_bankDebtorsCalc(kids, {}), hold).forEach(function(d){ out.debt[key(d.name)] = {navch:d.navch, dop:d.dop, total:d.total}; });
   _bankHoldFilter(_bankEntryCalc(cards || [], KF.facts, Y, todayISO, entryAdj || {}, entryNotes), hold).forEach(function(e){ var en = out.entry[key(e.name)] = {fee:e.fee, paid:e.paid, debt:_invR2(e.fee - e.paid), contract:e.contract}; if (e.note){ en.note = true; en.due = e.due || ''; } });
   _bankHoldFilter(_bankSuspectDebts(kids), hold).forEach(function(x){ out.suspect[key(x.name)] = x.items; });
@@ -40523,7 +40541,7 @@ function _invVerifyDiff(children, live){
   return out;
 }
 // v7.629: залишок минулих місяців для однієї дитини (PDF / Viber) — з «Оплати-Рік», як у getInvoiceListData.
-function _invCarryFor(loc, childName, clientId, payMonth, payYear){
+function _invCarryFor(loc, childName, clientId, payMonth, payYear, disc){   // disc — знижки місяця (v7.816)
   var pm = _prevYM(Number(payYear) || PAY_BASE_YEAR, Number(payMonth)); if (pm.y !== PAY_BASE_YEAR) return {n:0, d:0};   // v7.630: «Оплати-Рік» — рік реєстру
   if (_cfoClosed(loc, pm.y, pm.m)) return {n:0, d:0};   // v7.648: місяць закрито CFO
   var sh = getCRMSpreadsheet().getSheetByName(SHEET_YEARLY); if (!sh) return {n:0, d:0};
@@ -40533,7 +40551,10 @@ function _invCarryFor(loc, childName, clientId, payMonth, payYear){
     Object.keys(lk).forEach(function(n){ if (lk[n].card === childName){ k = KF.by[_dopAnKid(n)]; rowName = n; } }); } catch(_lk){} }
   var held = _bankHold(loc).some(function(n){ return _dopAnKid(n) === _dopAnKid(childName); });
   var tk = _invTermsByKid(_invYearBudgets(loc, Number(payYear) || PAY_BASE_YEAR, Number(payMonth)))[_dopAnKid(rowName || childName)];
-  return _invCarryCalc(k, held, {terms:tk, debtDue:_invDebtDue(Number(payYear) || PAY_BASE_YEAR, Number(payMonth), Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'))});
+  if (tk && !tk.sm && disc && disc.length) tk = {n:_invTermsLessDisc(tk.n, disc), d:tk.d};
+  var _cr = _invCarryCalc(k, held, {terms:tk, debtDue:_invDebtDue(Number(payYear) || PAY_BASE_YEAR, Number(payMonth), Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd'))});
+  _cr.prev = k ? Number(k.bs) || 0 : 0;   // v7.816: бюджет минулого місяця — для _invCarryInBudget, як у списку
+  return _cr;
 }
 function _invEntryDueFor(loc, childName, client){
   var _nt = _entryNoteDebts(loc, Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy')));   // v7.648: борг з примітки CFO — і без вступного в картці
@@ -40933,13 +40954,13 @@ function getInvoiceListData(params){
     // v7.606: борг / переплата, вступний, «потрібно звірити» — ТІ САМІ функції, що й боржники груп «Банк» (_bankKidsFromRows →
     //   _bankDebtorsCalc / _bankEntryCalc / _bankSuspectDebts, відкладені CFO — _bankHoldFilter). Поточний місяць = місяць перед місяцем
     //   рахунку: бюджет − факт ЦЬОГО місяця, навч і доп окремо; минулі місяці не тягнемо (CFO переносить борги в бюджет сама).
-    var _bv = {debt:{}, entry:{}, suspect:{}, hold:{}};
+    var _co = null, _bv = {debt:{}, entry:{}, suspect:{}, hold:{}};
     try {
       var _cm = _prevYM(payYear, payMonth), _today = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy-MM-dd');
       var _cards = clients.filter(function(c){ var st = String(c['Статус'] || '').trim(); return st === 'active' || st === 'adaptation'; }).map(function(c){
         var d = c['Дата договору']; return {name:String(c['ПІБ дитини'] || '').trim(), fee:Number(c['Вступний внесок']) || 0,
                                              contract:(d instanceof Date ? Utilities.formatDate(d, 'Europe/Kiev', 'yyyy-MM-dd') : (_toISO(d) || ''))}; });
-      var _co = (_cm.y === PAY_BASE_YEAR) ? {terms:_invTermsByKid(_invYearBudgets(loc, payYear, payMonth)), debtDue:_invDebtDue(payYear, payMonth, _today), closed:_cfoClosed(loc, _cm.y, _cm.m)} : null;   // v7.630; v7.648 закрито CFO
+      _co = (_cm.y === PAY_BASE_YEAR) ? {terms:_invTermsByKid(_invYearBudgets(loc, payYear, payMonth)), debtDue:_invDebtDue(payYear, payMonth, _today), closed:_cfoClosed(loc, _cm.y, _cm.m)} : null;   // v7.630; v7.648 закрито CFO
       _bv = _invBankView(loc, locRows, _cm.m, _cm.y, _cards, _today, _bankHold(loc), _bankEntryAdj(loc), _co, _entryNoteDebts(loc, _cm.y));
     } catch(_bvE){ Logger.log('[invoice] спільна логіка боргів: %s', _bvE && _bvE.message); }
 
@@ -40962,7 +40983,7 @@ function getInvoiceListData(params){
       // Fix A: graduated (випускник) показуємо ЛИШЕ якщо є додаткові за extMonth;
       // "голі" випускники без занять — не показуємо (рахунок тільки на гуртки).
       if (String(c['Статус'] || '').trim() === 'graduated' && extrasBreakdownSum <= 0) return;
-      var _term = String(c['Статус'] || '').trim() === 'terminated', _kk0 = _dopAnKid(name), _cy = (_bv.carry && _bv.carry[_kk0]) ? _bv.carry[_kk0] : {n:0, d:0};   // v7.629; v7.630 — січень теж (грудень минулого року)
+      var _term = String(c['Статус'] || '').trim() === 'terminated', _kk0 = _invRowKey(_bv.kid, name, _payNameOf[name]), _cy = (_bv.carry && _bv.carry[_kk0]) ? _bv.carry[_kk0] : {n:0, d:0};   // v7.629; v7.630 — січень теж (грудень минулого року)
       if (_term && !(extrasSum > 0 || extrasBreakdownSum > 0 || paymentSum > 0 || Math.abs(_cy.d) >= 1)) return;   // розірваний без сум — не показуємо
       // фільтр НЕ змінено: показуємо matched у Платежах АБО з реальними відмічаннями
       if (!inPayments && extrasBreakdownSum <= 0 && !(_ml && _ml.marks > 0)) return;
@@ -40983,8 +41004,11 @@ function getInvoiceListData(params){
       var _onl = (typeof _onlineFor === 'function') ? (_onlineFor(loc, name, payYear, payMonth) || (_payNameOf[name] ? _onlineFor(loc, _payNameOf[name], payYear, payMonth) : null)) : null;   // v7.695
       if (_onl){ studyBudget = _onlineBudCalc(studyBudget, _onl.sum, _onl.fee); paymentSum = studyBudget; _stC = {net:_onl.sum, discSum:0}; }
       var _covL = _coverFor(payYear + '-' + ('0' + payMonth).slice(-2), String(c['ID'] || ''), name, loc);   // v7.415
+      var _tk0 = _co && _co.terms ? _co.terms[_kk0] : null, _kd0 = (_bv.kid || {})[_kk0];
+      if (_tk0 && !_tk0.sm && _kd0 && _stC.disc && _stC.disc.length)   // v7.816: знижка місяця у формулі бюджету — не врахований залишок
+        _cy = {n:_invCarryCalc(_kd0, _bv.hold[_kk0], {terms:{n:_invTermsLessDisc(_tk0.n, _stC.disc), d:_tk0.d}, debtDue:_co.debtDue, closed:_co.closed}).n, d:_cy.d};
       var _cN = _covL ? 0 : _cy.n, _cD = _cy.d;   // v7.629: залишок минулих місяців (навч / допи)
-      if (_invCarryInBudget(_cN, studyBudget, [Number(c['Сума договору']) || 0, _stC.net, (_bv.prevBud || {})[_kk0]])) _cN = 0;   // v7.630: уже в бюджеті
+      if (_invCarryInBudget(_cN, studyBudget, [Number(c['Сума договору']) || 0, _stC.net, (_bv.prevBud || {})[_kk0]], _stC.net)) _cN = 0;   // v7.630: уже в бюджеті
       paymentSum = (_covL || _term) ? 0 : Math.max(0, _invR2(paymentSum + _cN));   // навчання покрито передоплатою — рахунку немає; інакше бюджет + залишок; v7.635: розірваний — лише допи
       var extrasDue = Math.max(0, _invR2(extrasSum + _cD));
       var _kk = _dopAnKid(name);
@@ -41333,6 +41357,8 @@ function generateInvoicePDF(opts){
     // попереднього періоду» (директор підняв бюджет, щоб зібрати недоплату). Total НЕ
     // змінюється (= sum), затверджений текст/заголовок недоторкані — лише розбивка рядка.
     // monthlyFee=0/порожній → рахунок як раніше (одна сума) + прапорець needsContract.
+    var _onlI = _onlineFor(loc, childName, year, month);   // v7.816: онлайн — та сама сума, що у списку рахунків
+    if (_onlI) sum = _onlineBudCalc(sum, _onlI.sum, _onlI.fee);
     var _mf = Number(client.monthlyFee) || 0, _budI = sum;
     // v7.414 ЗНИЖКИ ОКРЕМИМИ РЯДКАМИ. «Бюджет навч» уже зі знижками (реєстр «Знижки»), тож різницю
     // Бюджет↔договір більше не можна читати як борг/переплату: спершу «Оплата за навчання» (договір),
@@ -41341,11 +41367,12 @@ function generateInvoicePDF(opts){
     // Total НЕ змінюється (= sum, тобто Бюджет місяця).
     // v7.606: сума = «Бюджет навч» з Payment; рядки — договір і знижки, різниця з бюджетом — одним рядком (без підрахунку минулих місяців)
     var _stI = _invStudyCharge({id:client.id, name:childName, fee:_mf, feeHist:client.feeHist || [], regFrom:client.regFrom}, loc, year, month, _vm('stc', function(){ return {}; }));
+    if (_onlI) _stI = {fee:_onlI.sum, net:_onlI.sum, disc:[], discSum:0, fs:null};   // v7.816
     var _discL = _stI.disc, _fs = _stI.fs;
     _mf = _stI.fee;
     // v7.629: «Борг» — лише справжній залишок минулого місяця (_invCarryFor), різниця «бюджет − договір у картці» — ціна, не борг
-    var _cyS = _invCarryFor(loc, childName, client.id, month, year), _pmS = String(MONTHS_CAL[(month + 10) % 12] || '').toLowerCase(), _mnS = (MONTHS_CAL[month - 1] || '').toLowerCase();
-    if (_invCarryInBudget(_cyS.n, _budI, [_mf, _stI.net])) _cyS.n = 0;   // v7.630: залишок уже в бюджеті (вписано числом)
+    var _cyS = _invCarryFor(loc, childName, client.id, month, year, _discL), _pmS = String(MONTHS_CAL[(month + 10) % 12] || '').toLowerCase(), _mnS = (MONTHS_CAL[month - 1] || '').toLowerCase();
+    if (_invCarryInBudget(_cyS.n, _budI, [Number(client.monthlyFee) || 0, _stI.net, _cyS.prev], _stI.net)) _cyS.n = 0;   // v7.630: залишок уже в бюджеті (вписано числом)
     var _sl = _invStudyLines(_mf, _discL, _budI, _cyS.n, _pmS, _mnS);
     if (_mf > 0 && _fs && _fs.prorated && _invR2(_budI + _stI.discSum) <= _mf + 0.5){   // пропорційна сума — сегменти замість одного рядка «Оплата за навчання»
       _sl.lines.shift();
