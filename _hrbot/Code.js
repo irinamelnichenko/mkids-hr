@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.14';   // v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.15';   // v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -187,10 +187,12 @@ var HR_KINDS = {
 var HR_TOPIC_ORDER = ['hire','fire','vac','sick'];
 var HR_HIRE_DOCS = [
   {k:'pass', n:'Паспорт/ID'}, {k:'ipn', n:'ІПН'}, {k:'app', n:'Заява про прийом'}, {k:'dipl', n:'Диплом', skip:true},
-  {k:'pol', n:'Довідка з поліції'}, {k:'crim', n:'Витяг про несудимість'}, {k:'psy', n:'Довідка від психіатра'},
-  {k:'med', n:'Медична книжка'}, {k:'card', n:'Реквізити картки'}
+  {k:'pol', n:'Довідка з поліції', guard:true, h:'про відсутність стягнень за домашнє насильство чи булінг; не потрібна лише охоронцю'}, {k:'crim', n:'Витяг про несудимість', h:'витяг з Дії'}, {k:'psy', n:'Довідка від психіатра', h:'форма 100-2/2о'},
+  {k:'med', n:'Медична книжка'}, {k:'card', n:'Реквізити картки'},
+  {k:'vpo', n:'Довідка ВПО', skip:true, h:'якщо є'}, {k:'inv', n:'Довідка про інвалідність', skip:true, h:'якщо є'}
 ];
-var HR_EMP_DOCS = HR_HIRE_DOCS.map(function(d){ return d.n; }).concat(['Трудовий договір', 'Згода на обробку даних', 'Наказ про прийом', 'Посадова інструкція', 'Особовий листок', 'Автобіографія', 'Військовий облік', 'Підвищення кваліфікації', 'Свідоцтво про шлюб', 'Свідоцтво про народження дитини', 'Документи на пільги', 'Переведення / зміна даних', 'Картка П-2', 'Внутрішній опис', 'Заява про відпустку', 'Заява про звільнення', 'Заява на податкову пільгу', 'Інше']);
+function _hrDocSkip(d, st){ return !!(d.skip || (d.guard && /охорон/i.test(String(st.pos || '')))); }   // v1.15: перелік юриста 28.12.2026
+var HR_EMP_DOCS = HR_HIRE_DOCS.map(function(d){ return d.n; }).concat(['Трудовий договір', 'Згода на обробку даних', 'Наказ про прийом', 'Посадова інструкція', 'Особовий листок', 'Автобіографія', 'Військовий облік', 'Підвищення кваліфікації', 'Свідоцтво про шлюб', 'Свідоцтво про народження дитини', 'Документи на пільги', 'Переведення / зміна даних', 'Картка П-2', 'Внутрішній опис', 'Заява про відпустку', 'Заява про звільнення', 'Інше']);
 var HR_VAC_TYPES = {a:'щорічна', u:'без збереження ЗП', m:'без збереження ЗП, воєнний стан'};
 var HR_FIRE_TYPES = {v:'за власним бажанням', a:'за угодою сторін'};   // v1.6
 var HR_DPS_WARN = '⚠️ Повідомлення про прийом у ДПС має бути подане ДО першого робочого дня';
@@ -629,7 +631,7 @@ function _hrTrashFiles(st){ ((st && st.docs) || []).concat((st && st.app) || [])
 // Скоуп drive.file: бот бачить лише СВОЇ файли, тому бланки створює сам (hrTplSetup), а люди вставляють у них текст.
 // Готовий = без позначки HR_TPL_STUB і з полем {{PIB}}. Не готовий, поле порожнє чи невідоме → документа немає, причина в «Наказ» і в картці; повідомлень не шлемо.
 var HR_DOC_WAIT = 'очікує шаблон', HR_TPL_STUB = 'ШАБЛОН НЕ ЗАПОВНЕНО', HR_DOC_MIME = 'application/vnd.google-apps.document';
-var HR_TPL_NAMES = {hire:'Наказ — Прийом', fire_v:'Наказ — Звільнення за власним бажанням', fire_a:'Наказ — Звільнення за угодою сторін', vac_a:'Наказ — Відпустка щорічна', vac_u:'Наказ — Відпустка без збереження ЗП', vac_m:'Наказ — Відпустка без збереження ЗП (воєнний стан)', sick:'Наказ — Лікарняний', app_fire_v:'Заява — Звільнення за власним бажанням', app_fire_a:'Заява — Звільнення за угодою сторін', app_vac_a:'Заява — Відпустка щорічна', app_vac_u:'Заява — Відпустка без збереження ЗП', app_vac_m:'Заява — Відпустка без збереження ЗП (воєнний стан)', pk_opys:'Бланк — Внутрішній опис', pk_dog:'Бланк — Трудовий договір', pk_list:'Бланк — Особовий листок', pk_p2:'Бланк — Картка П-2', pk_zgoda:'Бланк — Згода на обробку даних', pk_psp:'Бланк — Заява на податкову пільгу'};   // v1.8: заява про прийом — від руки
+var HR_TPL_NAMES = {hire:'Наказ — Прийом', fire_v:'Наказ — Звільнення за власним бажанням', fire_a:'Наказ — Звільнення за угодою сторін', vac_a:'Наказ — Відпустка щорічна', vac_u:'Наказ — Відпустка без збереження ЗП', vac_m:'Наказ — Відпустка без збереження ЗП (воєнний стан)', sick:'Наказ — Лікарняний', app_fire_v:'Заява — Звільнення за власним бажанням', app_fire_a:'Заява — Звільнення за угодою сторін', app_vac_a:'Заява — Відпустка щорічна', app_vac_u:'Заява — Відпустка без збереження ЗП', app_vac_m:'Заява — Відпустка без збереження ЗП (воєнний стан)', pk_opys:'Бланк — Внутрішній опис', pk_dog:'Бланк — Трудовий договір', pk_list:'Бланк — Особовий листок', pk_p2:'Бланк — Картка П-2', pk_zgoda:'Бланк — Згода на обробку даних', pk_dogf:'Бланк — Трудовий договір (ФОП)'};   // v1.8: заява про прийом — від руки
 var HR_TPL_FIELDS = {PIB:'ПІБ працівника повністю', SURNAME:'прізвище', NAME:'ім\'я', PATR:'по батькові', POSADA:'посада', LEGAL:'юрособа (як у системі)', ORG:'повна назва юрособи', CODE:'код ЄДРПОУ або РНОКПП', NUM:'номер наказу', SIGN_POS:'хто підписує (Директор / ФОП)', SIGN_NAME:'ПІБ підписанта або лінія', LOC:'локація', DATE_FROM:'дата з / виходу / останній робочий день', DATE_TO:'дата по', DAYS:'календарних днів', OKLAD:'оклад, грн', DATE_DOC:'дата наказу', ID:'номер заявки в боті'};
 var HR_TPL_USE = {hire:'POSADA DATE_FROM OKLAD', fire_v:'DATE_FROM', fire_a:'DATE_FROM', vac_a:'DATE_FROM DATE_TO DAYS', vac_u:'POSADA DATE_FROM DATE_TO DAYS', vac_m:'DATE_FROM DATE_TO DAYS', sick:'DATE_FROM DATE_TO DAYS'};
 var HR_TPL_COMMON = 'PIB ORG CODE NUM DATE_DOC SIGN_POS SIGN_NAME LEGAL LOC ID';
@@ -684,7 +686,7 @@ function _hrTplPick(files, key, legal){
   var nm = HR_TPL_NAMES[key]; if (!nm) return {error:'у заявці не вказано вид'};
   var by = function(n){ return files.filter(function(f){ return _hrTplNorm(f.name) === _hrTplNorm(n); }); };
   var own = legal ? by(nm + ' — ' + legal) : [], hit = own.length ? own : by(nm);
-  if (key === 'pk_dog' && !own.length && /^ФОП\s/i.test(legal)) return {error:'текст трудового договору для ФОП ще не дав юрист'};   // зразок — лише для компаній (статут, директор)
+  if (key === 'pk_dog' && !own.length && /^ФОП\s/i.test(legal)){ nm = HR_TPL_NAMES.pk_dogf; hit = by(nm); }   // v1.15: той самий текст, але без статуту
   if (!hit.length) return {error:'немає шаблону «' + nm + '» у «Шаблони»'};
   if (hit.length > 1) return {error:'у «Шаблони» кілька файлів «' + hit[0].name + '» — лишіть один'};
   return {id:hit[0].id, name:hit[0].name};
@@ -814,6 +816,10 @@ function _hrDocMake(id){
 // {legal?} — створює бланки, яких бракує (наявні не чіпає)
 function hrTplSetup(p){
   var legal = String((p && p.legal) || '').trim(), have = _hrTplFiles(), made = [];
+  if (p && p.drop){   // зайвий бланк — у кошик Диска; чинні шаблони не чіпає
+    var z = have.filter(function(f){ return f.name === p.drop; }); if (z.length !== 1 || Object.keys(HR_TPL_NAMES).some(function(k){ return _hrTplNorm(p.drop).indexOf(_hrTplNorm(HR_TPL_NAMES[k])) === 0; })) return {ok:false, error:'не зайвий бланк'};
+    _hrDrive('patch', 'https://www.googleapis.com/drive/v3/files/' + z[0].id + '?fields=id', JSON.stringify({trashed:true})); return {ok:true, dropped:p.drop};
+  }
   Object.keys(HR_TPL_NAMES).forEach(function(k){
     var nm = HR_TPL_NAMES[k] + (legal ? ' — ' + legal : ''); if (have.some(function(f){ return _hrTplNorm(f.name) === _hrTplNorm(nm); })) return;
     var txt = HR_TPL_STUB + '\nВставте сюди затверджений текст і видаліть УСЕ, що написано в цьому бланку зараз. Назву файлу не змінюйте.\nПоля, які бот підставить сам (пишіть саме так, у подвійних дужках):\n'
@@ -1171,8 +1177,8 @@ function _hrNextDoc(chat, st){
   var have = (st.docs || []).length;
   if (have >= HR_HIRE_DOCS.length) return _hrSummary(chat, st);
   var d = HR_HIRE_DOCS[have]; st.step = 'doc'; _hrStateSet(st.tg, st);
-  return _hrAsk(chat, '📎 Документ ' + (have + 1) + '/' + HR_HIRE_DOCS.length + ': надішліть фото або файл — <b>' + _hrE(d.n) + '</b>',
-    d.skip ? [[{text:'⏭ пропустити (не потрібно)', callback_data:'h|k|'}]] : []);
+  return _hrAsk(chat, '📎 Документ ' + (have + 1) + '/' + HR_HIRE_DOCS.length + ': надішліть фото або файл — <b>' + _hrE(d.n) + '</b>' + (d.h ? '\n<i>' + _hrE(d.h) + '</i>' : ''),
+    _hrDocSkip(d, st) ? [[{text:'⏭ пропустити (не потрібно)', callback_data:'h|k|'}]] : []);
 }
 function _hrVacChecks(st){
   var warns = [], rows = _hrReqRows();
@@ -1299,8 +1305,8 @@ function _hrOnPrivateFile(msg, chat, tgId){
   return _hrNextDoc(chat, st);
 }
 // ── v1.5: документи працівника, який уже працює ───────────────────────────
-var HR_FORMS = {pk_opys:'Внутрішній опис', pk_dog:'Трудовий договір', pk_list:'Особовий листок', pk_p2:'Картка П-2', pk_zgoda:'Згода на обробку даних', pk_psp:'Заява на податкову пільгу'};
-var HR_FORM_SET = ['pk_opys', 'pk_dog', 'pk_list', 'pk_p2', 'pk_zgoda'];   // заява на пільгу — лише за підстав, тому окремо
+var HR_FORMS = {pk_opys:'Внутрішній опис', pk_dog:'Трудовий договір', pk_list:'Особовий листок', pk_p2:'Картка П-2', pk_zgoda:'Згода на обробку даних'};
+var HR_FORM_SET = ['pk_opys', 'pk_dog', 'pk_list', 'pk_p2', 'pk_zgoda'];
 var HR_FORM_BTN = {text:'🖨 Бланки на підпис (PDF)', callback_data:'h|dp|'};
 // v1.9: бланки особової справи. Юрособу, якої немає в HR, питає лише для бланків — в HR нічого не пише
 function _hrAskForms(chat, st){
@@ -1439,7 +1445,7 @@ function _hrOnPrivateCb(cq, chat, tgId, parts){
     return _hrAsk(chat, 'Дата <b>виходу</b> на роботу (ДД.ММ.РРРР, не раніше ніж завтра):\n\n' + HR_DPS_WARN);
   }
   if (a === 'k' && st.step === 'doc'){
-    var d = HR_HIRE_DOCS[(st.docs || []).length]; if (!d || !d.skip) return _hrSend(chat, 'Цей документ обов\'язковий.');
+    var d = HR_HIRE_DOCS[(st.docs || []).length]; if (!d || !_hrDocSkip(d, st)) return _hrSend(chat, 'Цей документ обов\'язковий.');
     st.docs.push({n:d.n, skip:true}); return _hrNextDoc(chat, st);
   }
   if (a === 'c' && st.step === 'sickpick'){
@@ -1449,7 +1455,7 @@ function _hrOnPrivateCb(cq, chat, tgId, parts){
   }
   if (a === 's' && st.step === 'confirm'){
     if (st.kind === 'hire'){
-      var miss = HR_HIRE_DOCS.filter(function(d, i){ return !d.skip && !(st.docs[i] && st.docs[i].fid); });
+      var miss = HR_HIRE_DOCS.filter(function(d, i){ return !_hrDocSkip(d, st) && !(st.docs[i] && st.docs[i].fid); });
       if (miss.length) return _hrSend(chat, '⛔ Бракує документів: ' + _hrE(miss.map(function(d){ return d.n; }).join(', ')));
       if (st.from <= _hrToday()) return _hrSend(chat, '⛔ Дата виходу вже не пізніше сьогодні — почніть заново /menu');
     }
@@ -1742,7 +1748,7 @@ function hrSelfTest(p){
     cb(['m', 'sickc']); cb(['c', idS]); tx('12.06.2027'); log('закриття лікарняного');
     // 3. прийом
     cb(['m', 'hire']); pickLoc(); tx('Тестовий Кандидат Іванович'); cb(['o', '0']); cb(['j', '0']); tx('15.06.2027'); tx('18000');
-    for (var d = 0; d < HR_HIRE_DOCS.length; d++){ if (HR_HIRE_DOCS[d].skip) cb(['k', '']); else file(); }
+    for (var d = 0; d < HR_HIRE_DOCS.length; d++){ if (_hrDocSkip(HR_HIRE_DOCS[d], st())) cb(['k', '']); else file(); }
     log('прийом'); var hst = st(); (hst.docs || []).forEach(function(x){ if (x.fid) out.files.push(x.fid); }); cb(['s', '']); var idH = lastId(); out.ids.push(idH);
     // 4. звільнення
     cb(['m', 'fire']); pickLoc(); cb(['e', String(e2.rowNum)]); cb(['fr', 'v']); tx('20.06.2027'); file(); log('звільнення'); var fst = st(); (fst.docs || []).forEach(function(x){ if (x.fid) out.files.push(x.fid); }); cb(['s', '']); var idF = lastId(); out.ids.push(idF);

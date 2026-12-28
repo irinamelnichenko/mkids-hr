@@ -4072,7 +4072,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const names = fs.readdirSync(dir).filter((f) => /\.html$/.test(f)).sort();
   check('кадри hrbot v1.6: тексти наказів', 'шість наказів, п’ять заяв і шість бланків, усі поля відомі; у наказі є номер, дата, код і підпис, у заяві — кому, від кого, посада; роду «ознайомлена / отримала» немає',
     names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), (/^pk_/.test(f) ? ['PIB', 'ORG'].concat(/list/.test(f) ? ['SURNAME', 'PATR'] : []).filter((k) => !(k === 'ORG' && /list/.test(f))) : /^app_/.test(f) ? ['PIB', 'ORG', 'POSADA', 'DATE_FROM'] : ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME']).every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
-    ['app_fire_a', 'app_fire_v', 'app_vac_a', 'app_vac_m', 'app_vac_u', 'fire_a', 'fire_v', 'hire', 'pk_dog', 'pk_list', 'pk_opys', 'pk_p2', 'pk_psp', 'pk_zgoda', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
+    ['app_fire_a', 'app_fire_v', 'app_vac_a', 'app_vac_m', 'app_vac_u', 'fire_a', 'fire_v', 'hire', 'pk_dog', 'pk_dogf', 'pk_list', 'pk_opys', 'pk_p2', 'pk_zgoda', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
 
   const E = {st: null, sent: [], saved: [], full: ''};
   const D = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST'), V('_APOSTROPHES'), V('HR_ORG_COMMON')].concat([V('HR_APP_BTN')].concat(['_nameFold', '_nameFoldTight', '_hrAddDays', '_hrFindEmp', '_hrByName', '_hrPickEmp', '_hrChoose', '_hrFireNext', '_hrAppIssues', '_hrDatesIn', '_hrPosMiss', '_hrPosFull', '_hrLev', '_hrReadApp', '_hrOnPrivateFile', '_hrSubmitRole', '_hrReviewerRole', '_hrAppParse', '_hrAppDate', '_hrEmpName', '_hrAfterEmp', '_hrOnPrivateCb', '_hrOnPrivateText'].map(H))).join('\n')
@@ -4139,22 +4139,24 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const out = {};
   go({}, {full: ''}, [['dp', '']]); out.patr = E.st.step; api('t', ['np', '']); out.legal = E.st.step; api('t', ['fj', '7']); out.badLegal = E.st.step; api('t', ['fj', '0']); out.form = [E.st.step, E.st.legal, E.st.legalHr];
   out.all = go({legal: 'ЮО-1', step: 'form'}, {bad: 'pk_dog'}, [['df', 'all']]).filter((x) => /^build|❌/.test(x));
-  out.twice = go({legal: 'ЮО-1', step: 'form'}, {}, [['df', 'pk_psp'], ['df', 'pk_psp'], ['df', 'zzz']]).filter((x) => /^build|^pdf/.test(x));
+  out.twice = go({legal: 'ЮО-1', step: 'form'}, {}, [['df', 'pk_p2'], ['df', 'pk_p2'], ['df', 'pk_psp']]).filter((x) => /^build|^pdf/.test(x));
   out.busy = go({legal: 'ЮО-1', step: 'form'}, {c: {hrform_t: 1}}, [['df', 'all']]).filter((x) => /^build/.test(x)).length;
   go({legal: 'ЮО-1', step: 'form'}, {gone: true}, [['df', 'pk_p2']]); out.gone = E.st;
   go(null, {}, [['hf', 'K-1']]); out.req = [E.st.step, E.st.legal, E.st.pos, E.st.kind];
   out.deny = [['K-1', 'x'], ['K-2', 't'], ['K-3', 't'], ['K-9', 't']].map(([id, tg]) => { go(null, {}, [['hf', id]], tg); return E.st; }); go(null, {role: 'teacher'}, [['hf', 'K-1']]); out.deny.push(E.st);
-  check('кадри hrbot v1.9: бланки', 'по батькові й юрособа — якщо бракує; «усі» = п’ять без заяви на пільгу, помилка одного решти не спиняє; повторно — той самий файл; одночасно не формує; закриту сесію не відновлює; за заявкою — лише прийом, свій, не відхилений', out,
-    {patr: 'patr', legal: 'flegal', badLegal: 'flegal', form: ['form', 'ЮО-1', 'ЮО-1'], all: ['build pk_opys ЮО-1', 'build pk_dog ЮО-1', 'build pk_list ЮО-1', 'build pk_p2 ЮО-1', 'build pk_zgoda ЮО-1', 'T ❌ Не сформовано:'], twice: ['build pk_psp ЮО-1', 'pdf Ppk_psp', 'pdf Ppk_psp'], busy: 0, gone: null,
+  check('кадри hrbot v1.9: бланки', 'по батькові й юрособа — якщо бракує; «усі» = п’ять, помилка одного решти не спиняє; повторно — той самий файл; одночасно не формує; закриту сесію не відновлює; за заявкою — лише прийом, свій, не відхилений', out,
+    {patr: 'patr', legal: 'flegal', badLegal: 'flegal', form: ['form', 'ЮО-1', 'ЮО-1'], all: ['build pk_opys ЮО-1', 'build pk_dog ЮО-1', 'build pk_list ЮО-1', 'build pk_p2 ЮО-1', 'build pk_zgoda ЮО-1', 'T ❌ Не сформовано:'], twice: ['build pk_p2 ЮО-1', 'pdf Ppk_p2', 'pdf Ppk_p2'], busy: 0, gone: null,
      req: ['form', 'ЮО-1', 'няня', 'docs'], deny: [null, null, null, null, null]});
 
   const a4 = new Function(H('_hrA4') + '\nreturn _hrA4;')(), sec = (h, w, l) => `<w:sectPr><w:pgSz w:h="${h}" w:w="${w}" w:orient="portrait"/><w:pgMar w:bottom="1440" w:top="1440" w:left="${l}" w:right="1440" w:header="720" w:footer="720"/></w:sectPr>`;
   const df = new Function([V('HR_TPL_FIELDS'), H('_hrDocxFill'), 'return _hrDocxFill;'].join('\n'))();
   check('кадри hrbot v1.9: нова сторінка', 'позначка зникає, абзац отримує розрив; інші абзаци не змінені', [df('<w:p><w:pPr><w:pageBreakBefore w:val="0"/><w:jc/></w:pPr><w:r><w:t>[[нова сторінка]]13. {{PIB}}</w:t></w:r></w:p><w:p><w:r><w:t>а</w:t></w:r></w:p>', {PIB: 'Тест'}), df('<w:p><w:r><w:t>[[нова сторінка]]а</w:t></w:r></w:p>', {})],
     ['<w:p><w:pPr><w:pageBreakBefore w:val="1"/><w:jc/></w:pPr><w:r><w:t xml:space="preserve">13. Тест</w:t></w:r></w:p><w:p><w:r><w:t>а</w:t></w:r></w:p>', '<w:p><w:pPr><w:pageBreakBefore w:val="1"/></w:pPr><w:r><w:t>а</w:t></w:r></w:p>']);
+  const need = new Function([B('HR_HIRE_DOCS'), H('_hrDocSkip'), 'return function(pos){ return HR_HIRE_DOCS.filter(function(d){ return !_hrDocSkip(d, {pos:pos}); }).map(function(d){ return d.k; }).join(" "); };'].join('\n'))();
+  check('кадри hrbot v1.15: документи при прийомі', 'довідка з поліції — всі, крім охоронця; ВПО та інвалідність — лише за наявності', [need('вихователь'), need('Охоронець'), need('')], ['pass ipn app pol crim psy med card', 'pass ipn app crim psy med card', 'pass ipn app pol crim psy med card']);
   const pick = new Function([V('HR_TPL_NAMES'), H('_hrTplNorm'), H('_hrTplPick'), 'return _hrTplPick;'].join('\n'))(), F = [{id: 'c', name: 'Бланк — Трудовий договір'}], F2 = F.concat([{id: 'f', name: 'Бланк — Трудовий договір — ФОП Х'}]);
-  check('кадри hrbot v1.9: A4 і договір ФОП', 'Letter стає A4, інший розмір не чіпає; для ФОП договору компаній не дає, лише власний', {a: a4(sec(15840, 12240, 1440)), same: a4(sec(16838, 11906, 1440)) === sec(16838, 11906, 1440), co: pick(F, 'pk_dog', 'ТОВ').id, fop: !!pick(F, 'pk_dog', 'ФОП Х').error, own: pick(F2, 'pk_dog', 'ФОП Х').id},
-    {a: '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:bottom="1000" w:top="1000" w:left="1300" w:right="1000" w:header="720" w:footer="720"/></w:sectPr>', same: true, co: 'c', fop: true, own: 'f'});
+  check('кадри hrbot v1.9: A4 і договір ФОП', 'Letter стає A4, інший розмір не чіпає; для ФОП договору компаній не дає, лише власний', {a: a4(sec(15840, 12240, 1440)), same: a4(sec(16838, 11906, 1440)) === sec(16838, 11906, 1440), co: pick(F, 'pk_dog', 'ТОВ').id, fop: !!pick(F, 'pk_dog', 'ФОП Х').error, fopT: pick(F.concat([{id: 'g', name: 'Бланк — Трудовий договір (ФОП)'}]), 'pk_dog', 'ФОП Х').id, own: pick(F2, 'pk_dog', 'ФОП Х').id},
+    {a: '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:bottom="1000" w:top="1000" w:left="1300" w:right="1000" w:header="720" w:footer="720"/></w:sectPr>', same: true, co: 'c', fop: true, fopT: 'g', own: 'f'});
 }
 
 // hrbot v1.7: заміна ключа
