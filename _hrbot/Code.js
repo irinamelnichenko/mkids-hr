@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.6';   // v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.7';   // v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -48,6 +48,7 @@ function doPost(e){
     else if (b.action === 'hrFileTest')     r = hrFileTest(b);
     else if (b.action === 'hrPdfTest')      r = hrPdfTest();
     else if (b.action === 'hrTplSetup')     r = hrTplSetup(b);
+    else if (b.action === 'hrRotateKey')    r = hrRotateKey(b);
     else if (b.action === 'hrTplFill')      r = hrTplFill(b);
     else if (b.action === 'hrDocTest')      r = hrDocTest(b);
     else if (b.action === 'hrTplStatus')    r = {ok:true, templates:_hrTplStatus()};
@@ -76,6 +77,11 @@ function hrBootstrap(b){
   var key = 'hra_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
   P.setProperty('HR_BOT_TOKEN', tok); P.setProperty('HR_ADMIN_KEY', key);
   return {ok:true, bot:'@' + me.result.username, tokenLen:tok.length, tokenHead4:tok.slice(0, 4), adminKey:key};
+}
+// {newKey} — заміна ключа (старий уже перевірено в doPost); значення у відповідь не повертаємо
+function hrRotateKey(b){
+  var k = String(b.newKey || ''); if (!/^hra_[0-9a-f]{40}$/.test(k) || k === String(b.key)) return {ok:false, error:'формат нового ключа'};
+  PropertiesService.getScriptProperties().setProperty('HR_ADMIN_KEY', k); _HR_PROPS = null; return {ok:true};
 }
 // несекретні налаштування (група, гілки, URL релею і CRM) — білий список
 function hrSetConfig(b){

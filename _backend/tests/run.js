@@ -4074,6 +4074,15 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     {fire: ['patr', 'patr', 'ftype', 'h|fr|v,h|fr|a', 'ftype', 'last', 'a', 'fdoc'], vac: ['patr', 'vtype', 'h|t|a,h|t|u,h|t|m', 'from', 'm'], sick: 'start', known: 'ftype', saved: ['Тест Особа Іванівна', 'Тест Особа']});
 }
 
+// hrbot v1.7: заміна ключа
+{
+  const H = fnFrom(HSRC), set = [], f = new Function('PropertiesService', 'var _HR_PROPS = {};\n' + H('hrRotateKey') + '\nreturn hrRotateKey;')({getScriptProperties: () => ({setProperty: (k, v) => set.push(k + v.length)})});
+  const k = 'hra_' + 'a1'.repeat(20), good = f({key: 'old', newKey: k});
+  check('кадри hrbot v1.7: заміна ключа', 'лише правильний формат і не той самий; значення не повертається; виклик — після перевірки старого ключа',
+    {good, bad: [f({key: 'old', newKey: 'x'}).ok, f({key: k, newKey: k}).ok, f({key: 'old'}).ok], set, order: HSRC.indexOf("'PERM_DENIED'") < HSRC.indexOf("b.action === 'hrRotateKey'")},
+    {good: {ok: true}, bad: [false, false, false], set: ['HR_ADMIN_KEY44'], order: true});
+}
+
 // hrbot v1.5: документи працівника, який уже працює
 {
   const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC);
