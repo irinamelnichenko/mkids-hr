@@ -4014,21 +4014,48 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     function _hrIsoToDmy(x){ return x; } function _hrToday(){ return '24.12.2026'; } function _hrEmpFolder(){ return 'F'; } function _hrTplFiles(){ return E.tpl ? E.tpl.files || [{id:'T', name:E.tpl.name}] : []; }
     function _hrDocText(id){ return id === 'T' ? E.tpl.text : E.text; } function _hrDrive(m, u){ E.calls.push(m + (/copy/.test(u) ? ' copy' : ' trash')); return {id:'C', webViewLink:'https://d/C'}; }
     function _hrReqGet(){ return {row:2, status:E.row['Статус'], H:[]}; } function _hrReqObj(){ return Object.assign({}, E.row); } function _hrReqSet(a, b, p){ Object.assign(E.row, p); } function _hrRefreshGroupMsg(){ E.calls.push('card'); }
+    function _hrPdfSave(){ E.calls.push('pdf'); if (E.row.badPdf) throw new Error('PDF не сформовано'); return {id:'P', webViewLink:'https://d/P.pdf'}; } function _hrSendPdf(to, id){ E.calls.push('приват ' + to + ' ' + id); } function _hrLogErr(){}
     function _hrSend(){ E.calls.push('SEND'); } return {fill:_hrDocxFill, make:_hrDocMake, kb:_hrReqKb, key:_hrTplKey};`)({tpl, row, calls});
-  const base = (x) => Object.assign({ID: 'K-1', 'Тип': 'Прийом', 'Працівник': 'Тест Особа', 'Юрособа': 'ТЕСТ ЮО', 'Посада': 'вихователь', 'Дата з': '01.02.2027', 'Дата по': '', 'Днів': '', 'Оклад': '1', 'Статус': 'прийнято', 'Наказ': 'очікує шаблон'}, x);
+  const base = (x) => Object.assign({ID: 'K-1', 'Тип': 'Прийом', 'Працівник': 'Тест Особа', 'Юрособа': 'ТЕСТ ЮО', 'Посада': 'вихователь', 'Дата з': '01.02.2027', 'Дата по': '', 'Днів': '', 'Оклад': '1', 'Статус': 'прийнято', 'Наказ': 'очікує шаблон', DirTgId: '77'}, x);
   const run = (tpl, x) => { const row = base(x), calls = [], m = mk(tpl, row, calls), r = m.make('K-1'); return [r.ok, row['Наказ'], calls.join(',')]; };
   const T = (text, name) => ({name: name || 'Наказ — Прийом', text});
   const row2 = base(), c2 = [], m2 = mk(T('{{PIB}}'), row2, c2); m2.make('K-1'); const again = m2.make('K-1');
   check('кадри hrbot v1.4: наказ із шаблону', 'є готовий шаблон → копія й посилання; немає, порожній бланк, невідоме чи порожнє поле → відмова з причиною без копії; надсилань немає; двічі не створює; кнопка — лише прийнятим без наказу',
-    {none: run(null), stub: run(T('ШАБЛОН НЕ ЗАПОВНЕНО\n{{PIB}}')), ok: run(T('{{PIB}} з {{DATE_FROM}}', 'наказ - прийом')), unknown: run(T('{{PIB}} {{ПІБ}}')), empty: run(T('{{PIB}} по {{DATE_TO}}')), noPib: run(T('текст')),
+    {none: run(null), stub: run(T('ШАБЛОН НЕ ЗАПОВНЕНО\n{{PIB}}')), ok: run(T('{{PIB}} з {{DATE_FROM}}', 'наказ - прийом')), badPdf: run(T('{{PIB}}'), {badPdf: 1}), unknown: run(T('{{PIB}} {{ПІБ}}')), empty: run(T('{{PIB}} по {{DATE_TO}}')), noPib: run(T('текст')),
      dup: run({text: '{{PIB}}', files: [{id: 'T', name: 'Наказ — Прийом'}, {id: 'U', name: 'Наказ — Прийом'}]})[0], legal: run(T('{{PIB}}'), {'Юрособа': 'не внесено'})[1], notOk: run(T('{{PIB}}'), {'Статус': 'нова'}),
      again: [again.already, c2.filter((x) => x === 'create').length], keys: ['Відпустка · щорічна', 'Відпустка · без збереження ЗП', 'Лікарняний', 'Звільнення'].map((t) => m2.key({'Тип': t})),
      kb: [['нова', ''], ['прийнято', 'не сформовано: x'], ['прийнято', 'https://d/C'], ['відхилено', '']].map((x) => m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard.length && m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard[0].length),
      split: m2.fill('<w:p a="1"><w:r><w:t>Я {{P</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">IB}} з </w:t></w:r><w:r><w:t>{{ID}}.</w:t></w:r></w:p><w:p><w:pPr/><w:r><w:t>без</w:t></w:r></w:p>', {PIB: 'А & Б', ID: 'K-1'}).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|'),
      noSend: !/_hrSend\(|_hrPost\(|_hrNotifyCfo\(/.test(['_hrDocMake', '_hrDocBuild', 'hrTplSetup'].map(H).join('\n'))},
-    {none: [false, 'не сформовано: немає шаблону «Наказ — Прийом» у «Шаблони»', 'card'], stub: [false, 'не сформовано: шаблон «Наказ — Прийом» ще не заповнено', 'card'], ok: [true, 'https://d/C', 'create,card'],
+    {none: [false, 'не сформовано: немає шаблону «Наказ — Прийом» у «Шаблони»', 'card'], stub: [false, 'не сформовано: шаблон «Наказ — Прийом» ще не заповнено', 'card'], ok: [true, 'https://d/P.pdf', 'create,pdf,card,приват 77 P'], badPdf: [false, 'не сформовано: PDF не сформовано', 'create,pdf,patch trash,card'],
      unknown: [false, 'не сформовано: у шаблоні «Наказ — Прийом» невідомі поля: ПІБ', 'card'], empty: [false, 'не сформовано: у заявці немає даних: дата по', 'card'], noPib: [false, 'не сформовано: у шаблоні «Наказ — Прийом» немає поля {{PIB}}', 'card'],
      dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'sick', 'fire'], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
+}
+
+// hrbot v1.5: документи працівника, який уже працює
+{
+  const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC);
+  const E = {st: null, rows: [], sent: [], trash: 0, saveErr: '', sheetErr: false, role: 'director'};
+  const api = new Function('E', [B('HR_KINDS'), B('HR_HIRE_DOCS'), V('HR_EMP_DOCS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_DOCS_KB'), V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrEmpName', '_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrDocsHave', '_hrAskEmpDoc', '_hrOnEmpDocFile', '_hrOnPrivateFile', '_hrOnPrivateCb'].map(H)).join('\n')
+    + `\nvar HR_DOCS_SHEET = 'D', HR_DOCS_HEADER = ['Коли','Локація','Юрособа','Працівник','Документ','Файл','Хто додав','ID файлу'], SpreadsheetApp = {flush:function(){}}, LockService = {getScriptLock:function(){ return {waitLock:function(){}, releaseLock:function(){}}; }};
+    function _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrNow(){ return '28.12.2026 12:00'; } function _hrLogErr(){} function _hrMenuKb(){ return {menu:1}; }
+    function _hrSend(c, t, x){ E.sent.push(t); E.kb = x && x.reply_markup; } function _hrUserByTg(){ return {id:9, name:'Директор', role:E.role}; } function _hrEmpFolder(l, p){ E.folder = p; return 'F'; } function _hrTrashFiles(s){ E.trash += ((s && s.docs) || []).length; }
+    function _hrEmployees(){ return [{rowNum:5, last:'Тест', first:'Особа', loc:'Пуща', legal:'', pos:''}, {rowNum:6, last:'Чужа', first:'Особа', loc:'Оранж', legal:'', pos:''}]; }
+    function _hrSaveTgFile(f, e, d, l, p){ return E.saveErr ? {error:E.saveErr} : {id:'f' + E.rows.length, url:'https://d/' + d}; }
+    function _hrSheet(){ return {getDataRange:function(){ return {getValues:function(){ return [HR_DOCS_HEADER].concat(E.rows); }}; }, getLastRow:function(){ return E.rows.length + 1; }, getRange:function(){ return {setNumberFormat:function(){ return this; }, setValues:function(v){ if (E.sheetErr) throw new Error('x'); E.rows.push(v[0]); }}; }}; }
+    return {cb:function(){ return _hrOnPrivateCb({}, 'c', 't', ['h'].concat([].slice.call(arguments))); }, file:function(){ return _hrOnPrivateFile({photo:[{file_id:'x'}]}, 'c', 't'); }};`)(E);
+  const start = () => { E.st = {tg: 't', kind: 'docs', loc: 'Пуща', step: 'emp'}; };
+  const out = {};
+  start(); api.cb('e', '6'); out.foreign = [E.st.step, E.st.emp || ''];
+  start(); api.cb('e', '5'); out.pick = E.st.step; api.cb('dt', '0'); out.file = [E.st.step, E.st.dn, E.folder];
+  api.file(); api.file(); out.rows = E.rows.map((r) => [r[1], r[3], r[4], r[6]].join('/')); out.still = E.st.step;
+  api.cb('dl', ''); out.tick = E.kb.inline_keyboard[0].map((b) => b.text);
+  api.cb('dt', '1'); E.saveErr = 'Диск'; api.file(); E.saveErr = ''; E.sheetErr = true; api.file(); E.sheetErr = false; out.failed = [E.rows.length, E.trash];
+  E.role = 'teacher'; api.file(); out.noRole = [E.rows.length, E.st]; E.role = 'director';
+  start(); api.cb('e', '5'); api.cb('dt', '1'); api.file(); api.cb('x', ''); out.cancelKeeps = [E.rows.length, E.trash, E.st];
+  check('кадри hrbot v1.5: документи працівника', 'лише працівник обраної локації; кілька фото; галочка, коли документ є; збій Диска чи аркуша → не записано, файл прибрано; без ролі — ні; «Скасувати» збереженого не видаляє', out,
+    {foreign: ['emp', ''], pick: 'dpick', file: ['dfile', 'Паспорт/ID', 'Тест Особа'], rows: ['Пуща/Тест Особа/Паспорт/ID/Директор', 'Пуща/Тест Особа/Паспорт/ID/Директор'], still: 'dfile', tick: ['✅ Паспорт/ID', '▫️ ІПН'],
+     failed: [2, 1], noRole: [2, null], cancelKeeps: [3, 1, null]});
 }
 
 // v7.750: прибирання старих ключів бота «Кадри» в CRM
