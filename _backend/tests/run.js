@@ -4007,7 +4007,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const H = fnFrom(HSRC), V = varLineFrom(HSRC);
   const names = ['_hrDocDone', '_hrTplKey', '_hrTplNorm', '_hrTplVars', '_hrTplPick', '_hrTplProblem', '_hrDocxFill', '_hrDocBuild', '_hrDocMake', '_hrKindOf', '_hrReqKb'];
-  const mk = (tpl, row, calls) => new Function('E', [varBlockFrom(HSRC)('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_DOC_WAIT'), V('HR_TPL_NAMES'), V('HR_TPL_FIELDS')].concat(names.map(H)).join('\n')
+  const mk = (tpl, row, calls) => new Function('E', [varBlockFrom(HSRC)('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST'), V('HR_DOC_WAIT'), V('HR_TPL_NAMES'), V('HR_TPL_FIELDS')].concat(names.map(H)).join('\n')
     + `\nvar LockService = {getScriptLock:function(){ return {tryLock:function(){ return true; }, releaseLock:function(){}}; }}, HR_DOCX_MIME = 'docx', Utilities = {unzip:function(b){ return b; }, zip:function(p){ return {getBytes:function(){ return p[0].x; }}; }, newBlob:function(x){ return {x:x}; }};
     function _hrExport(id){ var b = {getName:function(){ return 'word/document.xml'; }, getDataAsString:function(){ return '<w:p><w:r><w:t>' + E.tpl.text + '</w:t></w:r></w:p>'; }, setContentType:function(){ return [b]; }}; return {getBlob:function(){ return b; }}; }
     function _hrUploadDoc(n, x){ E.calls.push('create'); E.text = x; return {id:'C', webViewLink:'https://d/C'}; }
@@ -4015,6 +4015,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     function _hrDocText(id){ return id === 'T' ? E.tpl.text : E.text; } function _hrDrive(m, u){ E.calls.push(m + (/copy/.test(u) ? ' copy' : ' trash')); return {id:'C', webViewLink:'https://d/C'}; }
     function _hrReqGet(){ return {row:2, status:E.row['Статус'], H:[]}; } function _hrReqObj(){ return Object.assign({}, E.row); } function _hrReqSet(a, b, p){ Object.assign(E.row, p); } function _hrRefreshGroupMsg(){ E.calls.push('card'); }
     function _hrPdfSave(){ E.calls.push('pdf'); if (E.row.badPdf) throw new Error('PDF не сформовано'); return {id:'P', webViewLink:'https://d/P.pdf'}; } function _hrSendPdf(to, id){ E.calls.push('приват ' + to + ' ' + id); } function _hrLogErr(){}
+    function _hrOrg(){ return {}; } function _hrFullName(l, e){ return e; } function _hrReqRows(){ return []; } function _hrNextNum(){ return '1-кб/2026'; }
     function _hrSend(){ E.calls.push('SEND'); } return {fill:_hrDocxFill, make:_hrDocMake, kb:_hrReqKb, key:_hrTplKey};`)({tpl, row, calls});
   const base = (x) => Object.assign({ID: 'K-1', 'Тип': 'Прийом', 'Працівник': 'Тест Особа', 'Юрособа': 'ТЕСТ ЮО', 'Посада': 'вихователь', 'Дата з': '01.02.2027', 'Дата по': '', 'Днів': '', 'Оклад': '1', 'Статус': 'прийнято', 'Наказ': 'очікує шаблон', DirTgId: '77'}, x);
   const run = (tpl, x) => { const row = base(x), calls = [], m = mk(tpl, row, calls), r = m.make('K-1'); return [r.ok, row['Наказ'], calls.join(',')]; };
@@ -4023,13 +4024,54 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   check('кадри hrbot v1.4: наказ із шаблону', 'є готовий шаблон → копія й посилання; немає, порожній бланк, невідоме чи порожнє поле → відмова з причиною без копії; надсилань немає; двічі не створює; кнопка — лише прийнятим без наказу',
     {none: run(null), stub: run(T('ШАБЛОН НЕ ЗАПОВНЕНО\n{{PIB}}')), ok: run(T('{{PIB}} з {{DATE_FROM}}', 'наказ - прийом')), badPdf: run(T('{{PIB}}'), {badPdf: 1}), unknown: run(T('{{PIB}} {{ПІБ}}')), empty: run(T('{{PIB}} по {{DATE_TO}}')), noPib: run(T('текст')),
      dup: run({text: '{{PIB}}', files: [{id: 'T', name: 'Наказ — Прийом'}, {id: 'U', name: 'Наказ — Прийом'}]})[0], legal: run(T('{{PIB}}'), {'Юрособа': 'не внесено'})[1], notOk: run(T('{{PIB}}'), {'Статус': 'нова'}),
-     again: [again.already, c2.filter((x) => x === 'create').length], keys: ['Відпустка · щорічна', 'Відпустка · без збереження ЗП', 'Лікарняний', 'Звільнення'].map((t) => m2.key({'Тип': t})),
+     again: [again.already, c2.filter((x) => x === 'create').length], keys: ['Відпустка · щорічна', 'Відпустка · без збереження ЗП', 'Відпустка · без збереження ЗП, воєнний стан', 'Лікарняний', 'Звільнення · за угодою сторін', 'Звільнення'].map((t) => m2.key({'Тип': t})),
      kb: [['нова', ''], ['прийнято', 'не сформовано: x'], ['прийнято', 'https://d/C'], ['відхилено', '']].map((x) => m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard.length && m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard[0].length),
      split: m2.fill('<w:p a="1"><w:r><w:t>Я {{P</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">IB}} з </w:t></w:r><w:r><w:t>{{ID}}.</w:t></w:r></w:p><w:p><w:pPr/><w:r><w:t>без</w:t></w:r></w:p>', {PIB: 'А & Б', ID: 'K-1'}).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|'),
      noSend: !/_hrSend\(|_hrPost\(|_hrNotifyCfo\(/.test(['_hrDocMake', '_hrDocBuild', 'hrTplSetup'].map(H).join('\n'))},
     {none: [false, 'не сформовано: немає шаблону «Наказ — Прийом» у «Шаблони»', 'card'], stub: [false, 'не сформовано: шаблон «Наказ — Прийом» ще не заповнено', 'card'], ok: [true, 'https://d/P.pdf', 'create,pdf,card,приват 77 P'], badPdf: [false, 'не сформовано: PDF не сформовано', 'create,pdf,patch trash,card'],
      unknown: [false, 'не сформовано: у шаблоні «Наказ — Прийом» невідомі поля: ПІБ', 'card'], empty: [false, 'не сформовано: у заявці немає даних: дата по', 'card'], noPib: [false, 'не сформовано: у шаблоні «Наказ — Прийом» немає поля {{PIB}}', 'card'],
-     dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'sick', 'fire'], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
+     dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'vac_m', 'sick', 'fire_a', ''], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
+}
+
+// hrbot v1.6: реквізити, номер наказу, ПІБ, заповнення шаблонів, діалог звільнення
+{
+  const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC);
+  const P = new Function([V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrOrgFrom', '_hrNextNum', '_hrFullNameFrom'].map(H)).join('\n') + '\nreturn {org:_hrOrgFrom, num:_hrNextNum, full:_hrFullNameFrom};')();
+  const codes = [['ТЕСТ  Садок ', '12345678'], ['ФОП Тест Особа Іванівна', '1234567890'], ['Без коду', '']], sets = [['HR_LEGAL_NAME_12345678', 'ПЗДО «Тест»']];
+  const HD = ['Юрособа', 'Номер наказу'], q = (l, n) => ({H: HD, raw: [l, n]});
+  const rows = [q('А', '1-кб/2026'), q('А ', '12-кб/2026'), q('Б', '40-кб/2026'), q('А', '99-кб/2025'), q('А', '')];
+  check('кадри hrbot v1.6: реквізити й номер', 'код і підпис — за юрособою, ФОП підписує сам; без коду — порожньо (наказ не сформується); номер — свій ряд у юрособи й року; по батькові — лише внесене',
+    {org: P.org('ТЕСТ Садок', codes, sets), fop: P.org('ФОП Тест Особа Іванівна', codes, sets), none: P.org('Без коду', codes, sets).CODE, num: [P.num(rows, 'А', '2026'), P.num(rows, 'Б', '2026'), P.num(rows, 'В', '2026'), P.num(rows, 'А', '2027')],
+     full: [P.full([['Пуща', 'Тест Особа', 'Тест Особа Іванівна']], 'Пуща', 'Тест Особа'), P.full([['Пуща', 'Тест Особа', 'Тест Особа Іванівна']], 'Оранж', 'Тест Особа'), P.full([], 'Пуща', 'Тест Особа Іванівна')]},
+    {org: {ORG: 'ПЗДО «Тест»', CODE: 'Код ЄДРПОУ 12345678', SIGN_POS: 'Директор', SIGN_NAME: '______________________'}, fop: {ORG: 'Фізична особа-підприємець Тест Особа Іванівна', CODE: 'РНОКПП 1234567890', SIGN_POS: 'Фізична особа-підприємець', SIGN_NAME: 'Тест Особа Іванівна'}, none: '',
+     num: ['13-кб/2026', '41-кб/2026', '1-кб/2026', '1-кб/2027'], full: ['Тест Особа Іванівна', '', 'Тест Особа Іванівна']});
+
+  const fill = (files, text, p) => { const c = []; const f = new Function('E', [V('HR_TPL_NAMES'), V('HR_TPL_FIELDS'), "var HR_TPL_STUB = 'ШАБЛОН НЕ ЗАПОВНЕНО', Utilities = {newBlob:function(x){ return {getBytes:function(){ return x; }}; }};", H('_hrTplNorm'), H('_hrTplProblem'), H('hrTplFill')].join('\n')
+    + '\nfunction _hrTplFiles(){ return E.files; } function _hrDocText(){ return E.text; } function _hrFolderId(){ return "T"; } function _hrUploadDoc(n){ E.c.push("new " + n); return {id:"N"}; } function _hrDrive(m, u, b){ E.c.push(/upload/.test(u) ? "text" : b); return {}; } return hrTplFill;')({files, text, c})(p); return [f.ok, c.join('|')]; };
+  const F = [{id: 'x', name: 'Наказ — Прийом'}], G = '<p>{{PIB}}</p>';
+  check('кадри hrbot v1.6: заповнення шаблону', 'порожній бланк заповнює; правлений людьми не чіпає без force; стару назву міняє лише в порожнього; помилковий текст не приймає',
+    {stub: fill(F, 'ШАБЛОН НЕ ЗАПОВНЕНО', {tpl: 'hire', html: G}), edited: fill(F, 'текст', {tpl: 'hire', html: G}), force: fill(F, 'текст', {tpl: 'hire', html: G, force: 1}), made: fill([], '', {tpl: 'hire', html: G}),
+     ren: fill([{id: 'x', name: 'Наказ — Звільнення'}], 'ШАБЛОН НЕ ЗАПОВНЕНО', {tpl: 'fire_v', html: G, from: 'Наказ — Звільнення'}), renEdited: fill([{id: 'x', name: 'Наказ — Звільнення'}], 'текст', {tpl: 'fire_v', html: G, from: 'Наказ — Звільнення', force: 1}), bad: fill(F, 'ШАБЛОН НЕ ЗАПОВНЕНО', {tpl: 'hire', html: '<p>{{PIB}} {{ХТО}}</p>'}), key: fill(F, '', {tpl: 'fire', html: G}), noLeak: !/p\.key/.test(H('hrTplFill').replace(/\/\/.*/g, ''))},
+    {stub: [true, 'text'], edited: [false, ''], force: [true, 'text'], made: [true, 'new Наказ — Прийом'], ren: [true, 'text|{"name":"Наказ — Звільнення за власним бажанням"}'], renEdited: [false, ''], bad: [false, ''], key: [false, ''], noLeak: true});
+
+  const dir = path.join(__dirname, '..', '..', '_hrbot_tpl'), prob = new Function([V('HR_TPL_FIELDS'), V('HR_TPL_NAMES'), "var HR_TPL_STUB = 'ШАБЛОН НЕ ЗАПОВНЕНО';", H('_hrTplProblem'), 'return {p:_hrTplProblem, n:HR_TPL_NAMES};'].join('\n'))();
+  const names = fs.readdirSync(dir).filter((f) => /\.html$/.test(f)).sort();
+  check('кадри hrbot v1.6: тексти наказів', 'шість текстів, усі поля відомі, є номер, дата, код і підпис; роду «ознайомлена / отримала» немає',
+    names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME'].every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
+    ['fire_a', 'fire_v', 'hire', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
+
+  const E = {st: null, sent: [], saved: [], full: ''};
+  const D = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST')].concat(['_hrEmpName', '_hrAfterEmp', '_hrOnPrivateCb', '_hrOnPrivateText'].map(H)).join('\n')
+    + `\nfunction _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrUserByTg(){ return {id:9, name:'Директор', role:'director'}; }
+    function _hrSend(c, t){ E.sent.push(t); } function _hrAsk(c, t, k){ E.kb = (k || []).map(function(r){ return r[0].callback_data; }); } function _hrToday(){ return '2026-12-28'; } function _hrParseDate(){ return '2027-01-15'; } function _hrIsoToDmy(x){ return x; }
+    function _hrEmployees(){ return [{rowNum:5, last:'Тест', first:'Особа', loc:'Пуща', legal:'ЮО', pos:'няня'}]; } function _hrFullName(){ return E.full; } function _hrFullNameSave(l, e, f){ E.saved.push(f); return true; }
+    return {cb:function(){ return _hrOnPrivateCb({}, 'c', 't', ['h'].concat([].slice.call(arguments))); }, tx:function(t){ return _hrOnPrivateText({text:t}, 'c', 't'); }};`)(E);
+  const go = (kind) => { E.st = {tg: 't', kind, loc: 'Пуща', step: 'emp'}; D.cb('e', '5'); return E.st.step; }, o = {};
+  o.fire = [go('fire')]; D.tx('два слова'); o.fire.push(E.st.step); D.tx('іванівна'); o.fire.push(E.st.step, E.kb.join()); D.cb('fr', 'zzz'); o.fire.push(E.st.step); D.cb('fr', 'a'); o.fire.push(E.st.step, E.st.ftype); D.tx('15.01.2027'); o.fire.push(E.st.step);
+  o.vac = [go('vac')]; D.cb('np', ''); o.vac.push(E.st.step, E.kb.join()); D.cb('t', 'm'); o.vac.push(E.st.step, E.st.vtype);
+  o.sick = go('sick'); E.full = 'Тест Особа Іванівна'; o.known = go('fire'); o.saved = E.saved;
+  check('кадри hrbot v1.6: діалог', 'по батькові питає раз і лише для наказу; звільнення — з підставою; відпустка має третій вид', o,
+    {fire: ['patr', 'patr', 'ftype', 'h|fr|v,h|fr|a', 'ftype', 'last', 'a', 'fdoc'], vac: ['patr', 'vtype', 'h|t|a,h|t|u,h|t|m', 'from', 'm'], sick: 'start', known: 'ftype', saved: ['Тест Особа Іванівна', 'Тест Особа']});
 }
 
 // hrbot v1.5: документи працівника, який уже працює
