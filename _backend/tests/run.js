@@ -4006,7 +4006,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 // hrbot v1.4: наказ лише з готового шаблону; без нього — причина, без жодного повідомлення
 {
   const H = fnFrom(HSRC), V = varLineFrom(HSRC);
-  const names = ['_hrDocDone', '_hrTplKey', '_hrTplNorm', '_hrTplVars', '_hrTplPick', '_hrTplProblem', '_hrDocxFill', '_hrDocBuild', '_hrDocMake', '_hrKindOf', '_hrReqKb'];
+  const names = ['_hrDocDone', '_hrTplKey', '_hrTplNorm', '_hrTplVars', '_hrTplPick', '_hrTplProblem', '_hrDocxFill', '_hrA4', '_hrDocBuild', '_hrDocMake', '_hrKindOf', '_hrReqKb'];
   const mk = (tpl, row, calls) => new Function('E', [varBlockFrom(HSRC)('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST'), V('HR_DOC_WAIT'), V('HR_TPL_NAMES'), V('HR_TPL_FIELDS')].concat(names.map(H)).join('\n')
     + `\nvar LockService = {getScriptLock:function(){ return {tryLock:function(){ return true; }, releaseLock:function(){}}; }}, HR_DOCX_MIME = 'docx', Utilities = {unzip:function(b){ return b; }, zip:function(p){ return {getBytes:function(){ return p[0].x; }}; }, newBlob:function(x){ return {x:x}; }};
     function _hrExport(id){ var b = {getName:function(){ return 'word/document.xml'; }, getDataAsString:function(){ return '<w:p><w:r><w:t>' + E.tpl.text + '</w:t></w:r></w:p>'; }, setContentType:function(){ return [b]; }}; return {getBlob:function(){ return b; }}; }
@@ -4027,7 +4027,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      again: [again.already, c2.filter((x) => x === 'create').length], keys: ['Відпустка · щорічна', 'Відпустка · без збереження ЗП', 'Відпустка · без збереження ЗП, воєнний стан', 'Лікарняний', 'Звільнення · за угодою сторін', 'Звільнення'].map((t) => m2.key({'Тип': t})),
      kb: [['нова', ''], ['прийнято', 'не сформовано: x'], ['прийнято', 'https://d/C'], ['відхилено', '']].map((x) => m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard.length && m2.kb({ID: 'K-1', 'Статус': x[0], 'Наказ': x[1]}).inline_keyboard[0].length),
      split: m2.fill('<w:p a="1"><w:r><w:t>Я {{P</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">IB}} з </w:t></w:r><w:r><w:t>{{ID}}.</w:t></w:r></w:p><w:p><w:pPr/><w:r><w:t>без</w:t></w:r></w:p>', {PIB: 'А & Б', ID: 'K-1'}).replace(/<[^>]*>/g, '|').replace(/\|+/g, '|'),
-     noSend: !/_hrSend\(|_hrPost\(|_hrNotifyCfo\(/.test(['_hrDocMake', '_hrDocBuild', 'hrTplSetup'].map(H).join('\n'))},
+     noSend: !/_hrSend\(|_hrPost\(|_hrNotifyCfo\(/.test(['_hrDocMake', '_hrA4', '_hrDocBuild', 'hrTplSetup'].map(H).join('\n'))},
     {none: [false, 'не сформовано: немає шаблону «Наказ — Прийом» у «Шаблони»', 'card'], stub: [false, 'не сформовано: шаблон «Наказ — Прийом» ще не заповнено', 'card'], ok: [true, 'https://d/P.pdf', 'create,pdf,card,приват 77 P'], badPdf: [false, 'не сформовано: PDF не сформовано', 'create,pdf,patch trash,card'],
      unknown: [false, 'не сформовано: у шаблоні «Наказ — Прийом» невідомі поля: ПІБ', 'card'], empty: [false, 'не сформовано: у заявці немає даних: дата по', 'card'], noPib: [false, 'не сформовано: у шаблоні «Наказ — Прийом» немає поля {{PIB}}', 'card'],
      dup: false, legal: 'не сформовано: у заявці не внесено юрособу', notOk: [false, 'очікує шаблон', ''], again: [true, 1], keys: ['vac_a', 'vac_u', 'vac_m', 'sick', 'fire_a', ''], kb: [2, 1, 0, 0], split: '|Я А &amp; Б| з |K-1.|без|', noSend: true});
@@ -4056,9 +4056,9 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 
   const dir = path.join(__dirname, '..', '..', '_hrbot_tpl'), prob = new Function([V('HR_TPL_FIELDS'), V('HR_TPL_NAMES'), "var HR_TPL_STUB = 'ШАБЛОН НЕ ЗАПОВНЕНО';", H('_hrTplProblem'), 'return {p:_hrTplProblem, n:HR_TPL_NAMES};'].join('\n'))();
   const names = fs.readdirSync(dir).filter((f) => /\.html$/.test(f)).sort();
-  check('кадри hrbot v1.6: тексти наказів', 'шість наказів і п’ять заяв, усі поля відомі; у наказі є номер, дата, код і підпис, у заяві — кому, від кого, посада; роду «ознайомлена / отримала» немає',
-    names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), (/^app_/.test(f) ? ['PIB', 'ORG', 'POSADA', 'DATE_FROM'] : ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME']).every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
-    ['app_fire_a', 'app_fire_v', 'app_vac_a', 'app_vac_m', 'app_vac_u', 'fire_a', 'fire_v', 'hire', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
+  check('кадри hrbot v1.6: тексти наказів', 'шість наказів, п’ять заяв і шість бланків, усі поля відомі; у наказі є номер, дата, код і підпис, у заяві — кому, від кого, посада; роду «ознайомлена / отримала» немає',
+    names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), (/^pk_/.test(f) ? ['PIB', 'ORG'].concat(/list/.test(f) ? ['SURNAME', 'PATR'] : []).filter((k) => !(k === 'ORG' && /list/.test(f))) : /^app_/.test(f) ? ['PIB', 'ORG', 'POSADA', 'DATE_FROM'] : ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME']).every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
+    ['app_fire_a', 'app_fire_v', 'app_vac_a', 'app_vac_m', 'app_vac_u', 'fire_a', 'fire_v', 'hire', 'pk_dog', 'pk_list', 'pk_opys', 'pk_p2', 'pk_psp', 'pk_zgoda', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
 
   const E = {st: null, sent: [], saved: [], full: ''};
   const D = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST')].concat([V('HR_APP_BTN')].concat(['_hrEmpName', '_hrAfterEmp', '_hrOnPrivateCb', '_hrOnPrivateText'].map(H))).join('\n')
@@ -4091,6 +4091,39 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
      noTg: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'text 📝 Заява · Тест'], wrong: 1, gone: null, cancel: ['кошик PDF,кошик DOC,text Скасовано. /menu — нова заявка.', null]});
 }
 
+// hrbot v1.9: бланки особової справи
+{
+  const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC), E = {};
+  const api = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST'), V('HR_FORMS'), V('HR_FORM_SET'), V('HR_FORM_BTN')].concat(['_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrKindOf', '_hrReqObj', '_hrAfterEmp', '_hrAskForms', '_hrSendForms', '_hrFormsByReq', '_hrOnPrivateCb'].map(H)).join('\n')
+    + `\nvar CacheService = {getScriptCache:function(){ return {get:function(k){ return E.c[k]; }, put:function(k){ E.c[k] = 1; }, remove:function(k){ delete E.c[k]; }}; }};
+    function _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrLogErr(){} function _hrIsoToDmy(x){ return x; } function _hrToday(){ return 'D'; }
+    function _hrUserByTg(){ return {id:9, name:'Д', role:E.role || 'director'}; } function _hrSend(c, t){ E.log.push('T ' + t.split('\\n')[0].slice(0, 40)); } function _hrAsk(c, t){ E.log.push('A ' + t.split('\\n')[0].slice(0, 40)); } function _hrTrashFiles(){ E.log.push('кошик'); }
+    function _hrFullName(){ return E.full; } function _hrFullNameSave(l, e){ E.full = e; return true; } function _hrLegalsForLoc(){ return ['ЮО-1', 'ФОП Х']; }
+    function _hrReqGet(id){ return id === 'K-1' || id === 'K-2' || id === 'K-3' ? {H:['Тип','DirTgId','Статус','Юрособа','Посада','Локація','Працівник'], raw:[id === 'K-2' ? 'Лікарняний' : 'Прийом', 't', id === 'K-3' ? 'відхилено' : 'нова', 'ЮО-1', 'няня', 'Пуща', 'Нова Особа Іванівна'], row:2} : null; }
+    function _hrDocBuild(o, k){ E.log.push('build ' + k + ' ' + o['Юрособа']); if (E.gone) E.st = null; return E.bad === k ? {error:'причина'} : {url:'u', id:'D' + k, pdf:'P' + k, name:'n'}; } function _hrSendPdf(c, f){ E.log.push('pdf ' + f); return true; }
+    return function(tg, a){ return _hrOnPrivateCb({}, 'c', tg, ['h'].concat(a)); };`)(E);
+  const go = (st, x, acts, tg) => { Object.assign(E, {log: [], c: {}, bad: '', gone: false, role: '', full: 'Тест Особа Іванівна'}, x); E.st = st && Object.assign({tg: 't', kind: 'docs', emp: 'Тест Особа', loc: 'Пуща', legal: 'не внесено', step: 'dpick'}, st); acts.forEach((a) => api(tg || 't', a)); return E.log.slice(); };
+  const out = {};
+  go({}, {full: ''}, [['dp', '']]); out.patr = E.st.step; api('t', ['np', '']); out.legal = E.st.step; api('t', ['fj', '7']); out.badLegal = E.st.step; api('t', ['fj', '0']); out.form = [E.st.step, E.st.legal, E.st.legalHr];
+  out.all = go({legal: 'ЮО-1', step: 'form'}, {bad: 'pk_dog'}, [['df', 'all']]).filter((x) => /^build|❌/.test(x));
+  out.twice = go({legal: 'ЮО-1', step: 'form'}, {}, [['df', 'pk_psp'], ['df', 'pk_psp'], ['df', 'zzz']]).filter((x) => /^build|^pdf/.test(x));
+  out.busy = go({legal: 'ЮО-1', step: 'form'}, {c: {hrform_t: 1}}, [['df', 'all']]).filter((x) => /^build/.test(x)).length;
+  go({legal: 'ЮО-1', step: 'form'}, {gone: true}, [['df', 'pk_p2']]); out.gone = E.st;
+  go(null, {}, [['hf', 'K-1']]); out.req = [E.st.step, E.st.legal, E.st.pos, E.st.kind];
+  out.deny = [['K-1', 'x'], ['K-2', 't'], ['K-3', 't'], ['K-9', 't']].map(([id, tg]) => { go(null, {}, [['hf', id]], tg); return E.st; }); go(null, {role: 'teacher'}, [['hf', 'K-1']]); out.deny.push(E.st);
+  check('кадри hrbot v1.9: бланки', 'по батькові й юрособа — якщо бракує; «усі» = п’ять без заяви на пільгу, помилка одного решти не спиняє; повторно — той самий файл; одночасно не формує; закриту сесію не відновлює; за заявкою — лише прийом, свій, не відхилений', out,
+    {patr: 'patr', legal: 'flegal', badLegal: 'flegal', form: ['form', 'ЮО-1', 'ЮО-1'], all: ['build pk_opys ЮО-1', 'build pk_dog ЮО-1', 'build pk_list ЮО-1', 'build pk_p2 ЮО-1', 'build pk_zgoda ЮО-1', 'T ❌ Не сформовано:'], twice: ['build pk_psp ЮО-1', 'pdf Ppk_psp', 'pdf Ppk_psp'], busy: 0, gone: null,
+     req: ['form', 'ЮО-1', 'няня', 'docs'], deny: [null, null, null, null, null]});
+
+  const a4 = new Function(H('_hrA4') + '\nreturn _hrA4;')(), sec = (h, w, l) => `<w:sectPr><w:pgSz w:h="${h}" w:w="${w}" w:orient="portrait"/><w:pgMar w:bottom="1440" w:top="1440" w:left="${l}" w:right="1440" w:header="720" w:footer="720"/></w:sectPr>`;
+  const df = new Function([V('HR_TPL_FIELDS'), H('_hrDocxFill'), 'return _hrDocxFill;'].join('\n'))();
+  check('кадри hrbot v1.9: нова сторінка', 'позначка зникає, абзац отримує розрив; інші абзаци не змінені', [df('<w:p><w:pPr><w:pageBreakBefore w:val="0"/><w:jc/></w:pPr><w:r><w:t>[[нова сторінка]]13. {{PIB}}</w:t></w:r></w:p><w:p><w:r><w:t>а</w:t></w:r></w:p>', {PIB: 'Тест'}), df('<w:p><w:r><w:t>[[нова сторінка]]а</w:t></w:r></w:p>', {})],
+    ['<w:p><w:pPr><w:pageBreakBefore w:val="1"/><w:jc/></w:pPr><w:r><w:t xml:space="preserve">13. Тест</w:t></w:r></w:p><w:p><w:r><w:t>а</w:t></w:r></w:p>', '<w:p><w:pPr><w:pageBreakBefore w:val="1"/></w:pPr><w:r><w:t>а</w:t></w:r></w:p>']);
+  const pick = new Function([V('HR_TPL_NAMES'), H('_hrTplNorm'), H('_hrTplPick'), 'return _hrTplPick;'].join('\n'))(), F = [{id: 'c', name: 'Бланк — Трудовий договір'}], F2 = F.concat([{id: 'f', name: 'Бланк — Трудовий договір — ФОП Х'}]);
+  check('кадри hrbot v1.9: A4 і договір ФОП', 'Letter стає A4, інший розмір не чіпає; для ФОП договору компаній не дає, лише власний', {a: a4(sec(15840, 12240, 1440)), same: a4(sec(16838, 11906, 1440)) === sec(16838, 11906, 1440), co: pick(F, 'pk_dog', 'ТОВ').id, fop: !!pick(F, 'pk_dog', 'ФОП Х').error, own: pick(F2, 'pk_dog', 'ФОП Х').id},
+    {a: '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:bottom="1000" w:top="1000" w:left="1300" w:right="1000" w:header="720" w:footer="720"/></w:sectPr>', same: true, co: 'c', fop: true, own: 'f'});
+}
+
 // hrbot v1.7: заміна ключа
 {
   const H = fnFrom(HSRC), set = [], f = new Function('PropertiesService', 'var _HR_PROPS = {};\n' + H('hrRotateKey') + '\nreturn hrRotateKey;')({getScriptProperties: () => ({setProperty: (k, v) => set.push(k + v.length)})});
@@ -4104,7 +4137,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC);
   const E = {st: null, rows: [], sent: [], trash: 0, saveErr: '', sheetErr: false, role: 'director'};
-  const api = new Function('E', [B('HR_KINDS'), B('HR_HIRE_DOCS'), V('HR_EMP_DOCS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_DOCS_KB'), V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrEmpName', '_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrDocsHave', '_hrAskEmpDoc', '_hrOnEmpDocFile', '_hrOnPrivateFile', '_hrOnPrivateCb'].map(H)).join('\n')
+  const api = new Function('E', [B('HR_KINDS'), B('HR_HIRE_DOCS'), V('HR_EMP_DOCS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_FORM_BTN'), V('HR_DOCS_KB'), V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrEmpName', '_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrDocsHave', '_hrAskEmpDoc', '_hrOnEmpDocFile', '_hrOnPrivateFile', '_hrOnPrivateCb'].map(H)).join('\n')
     + `\nvar HR_DOCS_SHEET = 'D', HR_DOCS_HEADER = ['Коли','Локація','Юрособа','Працівник','Документ','Файл','Хто додав','ID файлу'], SpreadsheetApp = {flush:function(){}}, LockService = {getScriptLock:function(){ return {waitLock:function(){}, releaseLock:function(){}}; }};
     function _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrNow(){ return '28.12.2026 12:00'; } function _hrLogErr(){} function _hrMenuKb(){ return {menu:1}; }
     function _hrSend(c, t, x){ E.sent.push(t); E.kb = x && x.reply_markup; } function _hrUserByTg(){ return {id:9, name:'Директор', role:E.role}; } function _hrEmpFolder(l, p){ E.folder = p; return 'F'; } function _hrTrashFiles(s){ E.trash += ((s && s.docs) || []).length; }
@@ -4117,7 +4150,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   start(); api.cb('e', '6'); out.foreign = [E.st.step, E.st.emp || ''];
   start(); api.cb('e', '5'); out.pick = E.st.step; api.cb('dt', '0'); out.file = [E.st.step, E.st.dn, E.folder];
   api.file(); api.file(); out.rows = E.rows.map((r) => [r[1], r[3], r[4], r[6]].join('/')); out.still = E.st.step;
-  api.cb('dl', ''); out.tick = E.kb.inline_keyboard[0].map((b) => b.text);
+  api.cb('dl', ''); out.tick = E.kb.inline_keyboard[1].map((b) => b.text);
   api.cb('dt', '1'); E.saveErr = 'Диск'; api.file(); E.saveErr = ''; E.sheetErr = true; api.file(); E.sheetErr = false; out.failed = [E.rows.length, E.trash];
   E.role = 'teacher'; api.file(); out.noRole = [E.rows.length, E.st]; E.role = 'director';
   start(); api.cb('e', '5'); api.cb('dt', '1'); api.file(); api.cb('x', ''); out.cancelKeeps = [E.rows.length, E.trash, E.st];
