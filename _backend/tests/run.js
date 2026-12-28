@@ -4056,12 +4056,12 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 
   const dir = path.join(__dirname, '..', '..', '_hrbot_tpl'), prob = new Function([V('HR_TPL_FIELDS'), V('HR_TPL_NAMES'), "var HR_TPL_STUB = 'ШАБЛОН НЕ ЗАПОВНЕНО';", H('_hrTplProblem'), 'return {p:_hrTplProblem, n:HR_TPL_NAMES};'].join('\n'))();
   const names = fs.readdirSync(dir).filter((f) => /\.html$/.test(f)).sort();
-  check('кадри hrbot v1.6: тексти наказів', 'шість текстів, усі поля відомі, є номер, дата, код і підпис; роду «ознайомлена / отримала» немає',
-    names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME'].every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
-    ['fire_a', 'fire_v', 'hire', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
+  check('кадри hrbot v1.6: тексти наказів', 'шість наказів і п’ять заяв, усі поля відомі; у наказі є номер, дата, код і підпис, у заяві — кому, від кого, посада; роду «ознайомлена / отримала» немає',
+    names.map((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8'); return [f, !!prob.n[f.replace('.html', '')], prob.p(t, f, null), (/^app_/.test(f) ? ['PIB', 'ORG', 'POSADA', 'DATE_FROM'] : ['PIB', 'ORG', 'CODE', 'NUM', 'DATE_DOC', 'SIGN_POS', 'SIGN_NAME']).every((k) => t.indexOf('{{' + k + '}}') >= 0), /ознайомлена|отримала/.test(t)]; }),
+    ['app_fire_a', 'app_fire_v', 'app_vac_a', 'app_vac_m', 'app_vac_u', 'fire_a', 'fire_v', 'hire', 'vac_a', 'vac_m', 'vac_u'].map((k) => [k + '.html', true, '', true, false]));
 
   const E = {st: null, sent: [], saved: [], full: ''};
-  const D = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST')].concat(['_hrEmpName', '_hrAfterEmp', '_hrOnPrivateCb', '_hrOnPrivateText'].map(H)).join('\n')
+  const D = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST')].concat([V('HR_APP_BTN')].concat(['_hrEmpName', '_hrAfterEmp', '_hrOnPrivateCb', '_hrOnPrivateText'].map(H))).join('\n')
     + `\nfunction _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrUserByTg(){ return {id:9, name:'Директор', role:'director'}; }
     function _hrSend(c, t){ E.sent.push(t); } function _hrAsk(c, t, k){ E.kb = (k || []).map(function(r){ return r[0].callback_data; }); } function _hrToday(){ return '2026-12-28'; } function _hrParseDate(){ return '2027-01-15'; } function _hrIsoToDmy(x){ return x; }
     function _hrEmployees(){ return [{rowNum:5, last:'Тест', first:'Особа', loc:'Пуща', legal:'ЮО', pos:'няня'}]; } function _hrFullName(){ return E.full; } function _hrFullNameSave(l, e, f){ E.saved.push(f); return true; }
@@ -4072,6 +4072,23 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   o.sick = go('sick'); E.full = 'Тест Особа Іванівна'; o.known = go('fire'); o.saved = E.saved;
   check('кадри hrbot v1.6: діалог', 'по батькові питає раз і лише для наказу; звільнення — з підставою; відпустка має третій вид', o,
     {fire: ['patr', 'patr', 'ftype', 'h|fr|v,h|fr|a', 'ftype', 'last', 'a', 'fdoc'], vac: ['patr', 'vtype', 'h|t|a,h|t|u,h|t|m', 'from', 'm'], sick: 'start', known: 'ftype', saved: ['Тест Особа Іванівна', 'Тест Особа']});
+}
+
+// hrbot v1.8: заява на підпис
+{
+  const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC), E = {};
+  const api = new Function('E', [B('HR_KINDS'), V('HR_VAC_TYPES'), V('HR_FIRE_TYPES'), V('HR_ST'), V('HR_APP_BTN')].concat(['_hrSendApp', '_hrOnPrivateCb', '_hrTrashFiles'].map(H)).join('\n')
+    + `\nfunction _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrLogErr(){} function _hrIsoToDmy(x){ return x; } function _hrDays(){ return 5; }
+    function _hrUserByTg(){ return {id:9, name:'Д', role:'director'}; } function _hrSend(c, t){ E.log.push('text ' + t.split('\\n')[0]); } function _hrDrive(m, u){ E.log.push('кошик ' + /files.([A-Z]+)/.exec(u)[1]); }
+    function _hrDocBuild(o, app){ E.log.push('build ' + app + ' ' + o['Тип'] + ' ' + o['Днів']); if (E.gone) E.st = null; return E.err ? {error:E.err} : {url:'https://d/P', id:'DOC', pdf:'PDF', name:'n'}; } function _hrSendPdf(c, f){ E.log.push('pdf ' + f); return !E.noTg; }
+    return function(){ return _hrOnPrivateCb({}, 'c', 't', ['h'].concat([].slice.call(arguments))); };`)(E);
+  const run = (st, x, twice) => { Object.assign(E, {log: [], err: '', gone: false, noTg: false}, x); E.st = Object.assign({tg: 't', emp: 'Тест', loc: 'Пуща', legal: 'ЮО', from: 'A'}, st); api('ap', ''); if (twice) api('ap', ''); return E.log.slice(); };
+  const vac = {kind: 'vac', step: 'confirm', vtype: 'u', to: 'B'}, fire = {kind: 'fire', step: 'fdoc', ftype: 'v'};
+  const out = {vac: run(vac, {}, true), fire: run(fire, {}), err: run(vac, {err: 'посада'}), noTg: run(vac, {noTg: true}), wrong: run({kind: 'vac', step: 'to', vtype: 'u'}, {}).length};
+  run(vac, {gone: true}); out.gone = E.st; run(fire, {}); E.log = []; api('x', ''); out.cancel = [E.log.join(), E.st];
+  check('кадри hrbot v1.8: заява на підпис', 'формує раз і вдруге шле той самий файл; помилка — причина й порада від руки; без Telegram — посилання; надіслану чи скасовану чернетку не відновлює; «Скасувати» прибирає заяву', out,
+    {vac: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'pdf PDF'], fire: ['build true Звільнення · за власним бажанням ', 'pdf PDF'], err: ['build true Відпустка · без збереження ЗП 5', 'text ❌ Заяву не сформовано: посада'],
+     noTg: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'text 📝 Заява · Тест'], wrong: 1, gone: null, cancel: ['кошик PDF,кошик DOC,text Скасовано. /menu — нова заявка.', null]});
 }
 
 // hrbot v1.7: заміна ключа
