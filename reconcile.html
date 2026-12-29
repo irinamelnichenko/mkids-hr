@@ -1619,7 +1619,7 @@ async function rcBankTokenAdd(){
   var r = null;
   try {
     var resp = await fetch(CFG.SCRIPT_URL, {method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify({action:'bankTokenSet', actorId:S.user.id, label:label, token:tok})});
+      body:JSON.stringify({action:'bankTokenSet', actorId:S.user.id, label:label, bankToken:tok})});
     var txt = await resp.text(); try { r = JSON.parse(txt); } catch(_){ r = null; }   // POST з Apps Script інколи віддає HTML
   } catch(e){ r = {ok:false, error:String(e.message || e)}; }
   tokEl.value = '';   // токен не лишаємо в полі

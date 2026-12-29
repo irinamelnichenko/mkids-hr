@@ -7,33 +7,24 @@ h1{font-size:24px;margin:0 0 6px}.m{color:#5f6673}textarea{width:100%;box-sizing
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 18px;background:#15803d;color:#fff;cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible{outline:3px solid #f26c30;outline-offset:2px}
 .p{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin:12px 0;overflow-wrap:anywhere}.p b{font-size:18px}.s{margin-top:8px;font-weight:700}.ok{color:#15803d}.bad{color:#b91c1c}
 </style></head><body><main>
-<h1>Платежі в Приват24</h1><p class="m">Платежі зберігаються без підпису. Проводять їх у Приват24.</p>
+<h1>Платежі в Приват24</h1><p class="m">Рахунок із бота зберігається сам, без підпису. Проводять його в Приват24.</p>
 <div id="need" hidden><p><b>Спершу увійдіть як CFO.</b></p><p><a href="index.html">Відкрити вхід</a>, а потім поверніться на цю сторінку.</p></div>
-<div id="app" hidden><label for="t">Вставте список платежів (Cmd+V)</label><textarea id="t"></textarea><div id="l" aria-live="polite"></div><p id="sum"></p><button id="go" disabled>Зберегти в Приват24</button></div>
+<div id="app" hidden><p id="on" class="s" aria-live="polite">Завантажую…</p><button id="sw" hidden></button><div id="l"></div></div>
 <script>
 var API='https://script.google.com/macros/s/AKfycbyTSUVlaN4-PpXe47zCSmhVs0Qxy1FDXG_XsB4zcKNpqBxdhDtS9ibM4YFGkGjmPQDFWQ/exec';
-var $=function(i){return document.getElementById(i)},list=[],run=0,busy=false;
+var $=function(i){return document.getElementById(i)};
 function ses(){try{return JSON.parse(localStorage.getItem('mkids_session')||'null')||{}}catch(e){return {}}}
-$(ses().token?'app':'need').hidden=false;
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e}
-function say(p,x,bad){p.out.textContent=x;p.out.className='s '+(bad?'bad':'ok')}
-async function call(p,dry){
-  var b={action:'bankPaymentSave',token:ses().token,dryRun:dry};['payerAccount','recipientAccount','recipientCode','recipientName','amount','purpose','docNumber'].forEach(function(k){b[k]=p.d[k]});
-  var c=new AbortController(),t=setTimeout(function(){c.abort()},60000);
-  try{var r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(b),signal:c.signal});return await r.json()}
-  catch(e){return {ok:false,state:dry?'':'невідомо',error:dry?'немає зв’язку, оновіть сторінку':'немає відповіді — перевірте в Приват24, чи платіж не зберігся'}}finally{clearTimeout(t)}
+async function go(x){
+  $('sw').disabled=true;var r;
+  try{r=await(await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action:'bankPaymentAuto',token:ses().token},x||{}))})).json()}catch(e){r={ok:false,error:'немає зв’язку, оновіть сторінку'}}
+  $('sw').disabled=false;
+  if(!r.ok){$('on').className='s bad';$('on').textContent=r.code==='PERM_DENIED'?'Немає доступу: увійдіть заново як CFO':(r.error||'Помилка');return}
+  $('on').className='s '+(r.on?'ok':'bad');$('on').textContent=r.on?'Автозбереження працює':'Автозбереження вимкнено';
+  $('sw').hidden=false;$('sw').textContent=r.on?'Вимкнути':'Увімкнути';$('sw').onclick=function(){go({set:r.on?'off':'on'})};
+  $('l').textContent='';if(!r.items.length)$('l').appendChild(el('p','m','Нових рахунків ще не було.'));
+  r.items.forEach(function(p){var c=el('div','p','');c.append(el('b','','Рахунок у боті № '+p.id),el('div','s '+(p.state==='збережено'?'ok':p.state==='пропуск'||p.state==='читання'?'':'bad'),p.state==='стоїть'?'Не збережено':p.state==='збережено'?'Збережено в Приваті':p.state==='пропуск'?'Не рахунок':p.state==='читання'?'Читаю':'Банк не відповів: перевірте в Приват24'));if(p.why)c.append(el('div','m',p.why));
+    if(p.state==='стоїть'){var b=el('button','','Спробувати ще раз');b.onclick=function(){b.disabled=true;go({retry:p.id,notDup:!!p.same})};if(p.same)b.textContent='Це не дубль, зберегти';c.append(b)}$('l').append(c)});
 }
-$('t').addEventListener('input',async function(){
-  if(busy)return;var my=++run;$('l').textContent='';$('sum').textContent='';$('go').disabled=true;list=[];if(!this.value.trim())return;
-  var a;try{a=JSON.parse(this.value);if(!Array.isArray(a)||!a.length)throw 0}catch(e){$('l').appendChild(el('p','bad','Це не список платежів. Скопіюйте його ще раз повністю.'));return}
-  list=a.map(function(d){var c=el('div','p',''),p={d:d,out:el('div','s','Перевіряю…')};c.append(el('b','',d.amount+' грн — '+d.recipientName),el('div','','Платить: '+(d.payerName||'')+', '+d.payerAccount),el('div','','Кому: '+d.recipientAccount+', код '+d.recipientCode),el('div','m',d.purpose),p.out);$('l').appendChild(c);return p});
-  for(var p of list){var r=await call(p,true);if(my!==run)return;p.ready=!!(r.ok&&r.dryRun&&!r.was);say(p,p.ready?'Перевірено, платить '+r.payer:r.was?'Вже надсилали в банк':(r.code==='PERM_DENIED'?'Немає доступу: увійдіть заново як CFO':r.error||'Помилка'),!p.ready)}
-  var ok=list.filter(function(p){return p.ready}),k=ok.reduce(function(s,p){return s+Math.round(Number(p.d.amount)*100)},0);
-  $('sum').textContent='До збереження: '+ok.length+' із '+list.length+', разом '+(k/100).toFixed(2)+' грн';$('go').disabled=!ok.length;
-});
-$('go').onclick=async function(){
-  if(busy)return;busy=true;this.disabled=true;$('t').disabled=true;
-  for(var p of list){if(!p.ready)continue;p.ready=false;say(p,'Зберігаю…');var r=await call(p,false);say(p,r.state==='збережено'?'✓ Збережено в Приват24, номер документа '+r.docNumber:(r.state==='відмова'?'Банк відмовив: ':'')+(r.error||'Помилка'),r.state!=='збережено')}
-  busy=false;$('t').disabled=false;
-};
+$(ses().token?'app':'need').hidden=false;if(ses().token)go();
 </script></main></body></html>
