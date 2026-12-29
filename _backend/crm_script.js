@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.823
+// m.kids CRM — Google Apps Script v7.824
+// v7.824: повідомлення про платежі — лише в групі рахунків, для бухгалтера; CFO в особисті не пишемо.
 // v7.823: список о 15:45 — надійшло / набрано / під питанням / набрано, але у виписці ще немає.
 // v7.822: позначка «набрано» / «під питанням» під кожним рахунком у групі рахунків; окреме посилання (v7.821) прибрано.
 // v7.821: «під питанням» замість «не збережено»; список за день о 15:45 — CFO.
@@ -12291,7 +12292,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.823', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.824', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -25123,11 +25124,10 @@ function _payTell(sh, H, rowNum, st, o){
   o.warn = (o.warn || []).concat(o.again && st === 'збережено' ? ['Якщо вже набрали вручну, цей видаліть'] : []);
   try { _payMark(sh.getRange(rowNum, 1, 1, H.length).getValues()[0], H, o.id, {st:st, name:o.name, sum:o.sum, why:o.why, pay:o.pay, rest:o.rest, warn:o.warn}); } catch(e0){ _tgErr('pay:mark', e0); }
   try { var c = H.indexOf('лог') + 1; if (c > 0){ var cell = sh.getRange(rowNum, c); cell.setValue((String(cell.getValue() || '') + ' · Приват: ' + st + (o.pay ? ' ' + o.pay.docNumber + ', ' + o.pay.amount + ', з …' + o.pay.payerAccount.slice(-6) + ' на …' + o.pay.recipientAccount.slice(-6) + (o.rest ? ' + ' + o.rest.docNumber + ', ' + o.rest.amount + ', з …' + o.rest.payerAccount.slice(-6) : '') : '') + (o.why ? ' — ' + o.why : '')).slice(0, 900)); } } catch(e){ _tgErr('pay:log', e); }
-  _paySend(_payText(st, o));
 }
-// Повний текст (рахунки, призначення) — лише CFO в особисті; у групу «Рахунки» — коротка позначка під рахунком (_payMark).
+// CFO 29.12.2026: «список мені не треба, по платежах контролює бухгалтер» — усе про платежі лише в групі рахунків, їй в особисті нічого.
 function _paySend(text){
-  var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (!to) return 0;
+  var to = _invChatResolve(_invChatId()); if (!to) return 0;
   try { var r = _invSend(to, text); if (r && r.ok) return 1; _tgErr('pay:tell', String((r && r.description) || 'не надіслано')); } catch(e){ _tgErr('pay:tell', e); }
   return 0;
 }
