@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.19.1';   // v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.20.1';   // v1.20: прийом, відпустки, лікарняні — дати за КЗпП, заяви читаються й звіряються; v1.19: v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -39,6 +39,7 @@ function doPost(e){
     var r;
     if      (b.action === 'hrBotSetup')     r = hrBotSetup();
     else if (b.action === 'hrBotStatus')    r = hrBotStatus();
+    else if (b.action === 'hrReadDiag')     r = hrReadDiag(b);
     else if (b.action === 'hrPurgeRequest') r = hrPurgeRequest(b);
     else if (b.action === 'hrBotBench')     r = hrBotBench(b);
     else if (b.action === 'hrSetConfig')    r = hrSetConfig(b);
@@ -679,9 +680,11 @@ function _hrOrgFrom(legal, codes, sets){
   return {ORG:(ok && m['HR_LEGAL_NAME_' + code]) || (fop ? 'Фізична особа-підприємець ' + who : L), CODE:ok ? (fop ? 'РНОКПП ' : 'Код ЄДРПОУ ') + code : '',
     SIGN_POS:fop ? 'Фізична особа-підприємець' : 'Директор', SIGN_NAME:(ok && m['HR_SIGN_' + code]) || (fop ? who : '______________________')};
 }
+function _hrCodes(){
+  return _hrCached('codes', function(){ var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'); return !sh || sh.getLastRow() < 2 ? [] : sh.getRange(2, 3, sh.getLastRow() - 1, 2).getValues().map(function(r){ return r.map(String); }); });
+}
 function _hrOrg(legal){
-  var codes = _hrCached('codes', function(){ var sh = SpreadsheetApp.openById(CONFIG_SHEET_ID).getSheetByName('Реквізити_Локацій'); return !sh || sh.getLastRow() < 2 ? [] : sh.getRange(2, 3, sh.getLastRow() - 1, 2).getValues().map(function(r){ return r.map(String); }); });
-  return _hrOrgFrom(legal, codes, _hrSheet(HR_SET_SHEET, HR_SET_HEADER).getDataRange().getValues().slice(1));
+  return _hrOrgFrom(legal, _hrCodes(), _hrSheet(HR_SET_SHEET, HR_SET_HEADER).getDataRange().getValues().slice(1));
 }
 // ПІБ для наказу: '' — по батькові ще не внесено
 function _hrFullNameFrom(rows, loc, emp){
@@ -995,7 +998,7 @@ function _hrSubmit(st, u, tgId){
   var o, sh, rowNum;
   try {
     if (kind === 'vac' || kind === 'sick'){   // повторна перевірка перетину під замком
-      var cf = _hrConflicts(_hrReqRows(), st.loc, st.emp, st.from, kind === 'vac' ? st.to : '', '');
+      var cf = _hrConflicts(_hrReqRows(), st.loc, st.emp, st.from, kind === 'vac' ? st.to : '', ''); if (kind === 'sick') cf = cf.filter(function(r){ return !_hrIsVac(r); });
       if (cf.length) return {ok:false, error:'перетин із заявкою #' + cf[0].id + ' (' + cf[0].type + ', ' + _hrIsoToDmy(cf[0].from) + (cf[0].to ? '–' + _hrIsoToDmy(cf[0].to) : ', відкритий') + ')'};
     }
     sh = _hrSheet(HR_REQ_SHEET, HR_REQ_HEADER);
@@ -1056,7 +1059,7 @@ function _hrAskEmp(chat, st, page){
 var HR_APP_BTN = [{text:'📝 Заява в PDF — на підпис', callback_data:'h|ap|'}];
 // v1.8: заява на підпис за даними чернетки; PDF — у приват і в папку працівника; повторне натискання шле той самий файл
 function _hrSendApp(chat, st){
-  var K = HR_KINDS[st.kind], cap = '📝 Заява · ' + st.emp + '\nРоздрукуйте й дайте працівнику підписати. ' + (st.kind === 'fire' ? 'Фото підписаної надішліть сюди.' : 'Фото підписаної: меню → «Документи працівника» → «Заява про відпустку».');
+  var K = HR_KINDS[st.kind], cap = '📝 Заява · ' + st.emp + '\nРоздрукуйте й дайте працівнику підписати. ' + (st.kind === 'fire' ? 'Фото підписаної надішліть сюди.' : 'Фото підписаної надішліть сюди.');
   var f = (st.app || [])[0], url = st.appUrl;
   if (!f){
     var type = K.title + ' · ' + (st.kind === 'vac' ? HR_VAC_TYPES[st.vtype] : HR_FIRE_TYPES[st.ftype]);
@@ -1114,14 +1117,17 @@ function _hrAppParse(text, emps, today){
   var t = _nameFold(String(text || '').replace(/[«»"„“”]/g, ' ')), i = t.indexOf('звільни'), body = i >= 0 ? t.slice(i) : '', cut = t.search(/(^|[^а-яіїєґ])від( кого)?[: ]/), head = (cut >= 0 ? t.slice(cut) : t).slice(0, 400);
   var z = head.search(/заява|прошу/); if (z > 0) head = head.slice(0, z);
   var words = function(x){ return x.split(/[^а-яіїєґ'-]+/).filter(function(w){ return w.length >= 4; }); }, me = /(^|[^а-яіїєґ])я[, ]+([а-яіїєґ'-]{4,})/.exec(t), ws = words(head).slice(0, 5).concat(me ? [me[2]] : []);
+  // v1.20: «від» немає — заявник стоїть останнім перед «Заява»; керівника в шапці (давальний: «Петренко Марії Іванівні», «директору Петренко М. І.») пропускаємо
+  if (cut < 0) ws = words(head.replace(/[а-яіїєґ'-]+ [а-яіїєґ'-]+ [а-яіїєґ'-]+(івні|ївні|овичу|йовичу|ьовичу)(?![а-яіїєґ'-])/g, ' ').replace(/директор[а-яіїєґ]* [а-яіїєґ'-]+ [а-яіїєґ]\. ?([а-яіїєґ]\.)?/g, ' ')).slice(-7).concat(me ? [me[2]] : []);
+  var nmHit = function(e){ var y = function(x){ return x.replace(/и/g, 'і'); }, f = y(_nameFold(e.first)); return f.length > 2 && (cut < 0 ? ws : words(t)).some(function(w){ return _hrLev(y(w), f) <= 1; }); };   // без «від» — лише слова заявника, не керівника; «Юлия» в таблиці = «Юлії» в заяві
   var best = 99, hit = [];
   if (i >= 0) emps.forEach(function(e){
     var s = _nameFold(e.last); if (s.length < 4) return;
     var m = Math.min.apply(null, ws.map(function(w){ return _hrLev(w, s); }).concat([99])); if (m > (s.length >= 9 ? 3 : s.length >= 7 ? 2 : s.length >= 5 ? 1 : 0)) return;
     if (m < best){ best = m; hit = []; } if (m === best) hit.push(e);
   });
-  if (hit.length > 1){ var nm = hit.filter(function(e){ var f = _nameFold(e.first); return f.length > 2 && words(t).some(function(w){ return _hrLev(w, f) <= 1; }); }); if (nm.length) hit = nm; }
-  var sure = hit.length === 1 && (function(f){ return f.length > 2 && words(t).some(function(w){ return _hrLev(w, f) <= 1; }); })(_nameFold(hit[0].first));   // збіг — за прізвищем та ім'ям; інакше питає людину
+  if (hit.length > 1){ var nm = hit.filter(nmHit); if (nm.length) hit = nm; }
+  var sure = hit.length === 1 && nmHit(hit[0]);   // збіг — за прізвищем та ім'ям; інакше питає людину
   // v1.19: перша дата — дата звільнення, лише якщо стоїть у самому проханні; остання — коли заяву написано
   var from = _hrAppDate(body, today), ds = _hrDatesIn(body, today), wr = '';
   if (ds.length < 2 && from && from <= today){ var p1 = body.search(/\d[\d .]{0,4}[ .,«»"]*(січ|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|лист|груд)|\d{1,2}[.\/]\d{1,2}[.\/]\d{4}/); if (!/(^|[^а-яіїєґ])(з|із|мене|посади [а-яіїєґ' -]{3,60})[ :.,]*$/.test(body.slice(0, p1)) && !/^[\d .,\/а-яіїєґ]{4,30}(сторін|бажан)/.test(body.slice(p1))) from = ''; }
@@ -1155,12 +1161,71 @@ function _hrFireLaw(ftype, from, wr, text, today){
   return {bad:bad, eye:eye};
 }
 // відпустка: оплата до початку (Закон «Про відпустки», ст. 21); без збереження за згодою сторін — до 30 днів на рік (ст. 26), понад — лише воєнний стан
-function _hrVacLaw(vtype, from, to, today){
-  var w = [], D = _hrIsoToDmy, n = _hrDays(from, to);
-  if (from < today) w.push('⚠️ дата: початок відпустки вже минув (' + D(from) + ')');
-  if (vtype === 'a') w.push(from <= today ? '⚠️ дата: відпускні мають бути виплачені до початку відпустки' : 'Відпускні виплатити не пізніше ' + D(_hrAddDays(from, -1)));
-  if (vtype === 'u' && n > 30) w.push('⚠️ ' + n + ' дн. без збереження — понад 30 на рік лише видом «воєнний стан»');
+function _hrVacLaw(vtype, from, to, today, used){   // used — дні «без збереження» за згодою сторін, вже внесені цього року
+  var w = [], D = _hrIsoToDmy, n = _hrDays(from, to), all = n + (Number(used) || 0);
+  if (from < today) w.push('⚠️ дата: початок відпустки вже минув (' + D(from) + '), наказ має бути до початку');
+  if (vtype === 'a') w.push(from <= today ? '⚠️ дата: відпускні мають бути виплачені до початку відпустки (ст. 21 Закону «Про відпустки»)' : 'Відпускні виплатити не пізніше ' + D(_hrAddDays(from, -1)));
+  if (vtype === 'u' && all > 30) w.push('⚠️ без збереження за рік виходить ' + all + ' дн. — понад 30 лише видом «воєнний стан» (ст. 26 Закону «Про відпустки»)');
   return w;
+}
+// v1.20: лікарняний (Закон № 1105, ст. 15, 16; КЗпП, ст. 80). Збіг зі щорічною відпусткою — її продовжують або переносять, а не забороняють лікарняний
+function _hrSickLaw(from, to, today, vacs){
+  var w = [], D = _hrIsoToDmy, E = '9999-12-31';
+  if (from > today) w.push('⚠️ дата: початок лікарняного ще не настав (' + D(from) + ')');
+  if (to && to > _hrAddDays(today, 30)) w.push('⚠️ дата: закінчення надто далеко (' + D(to) + ')');
+  if (to){ var n = _hrDays(from, to); w.push('Якщо хворіє працівник: ' + (n <= 5 ? n + ' дн. платить роботодавець' : 'перші 5 дн. платить роботодавець, ' + (n - 5) + ' дн. — Пенсійний фонд')); }
+  (vacs || []).forEach(function(v){
+    var a = v.from > from ? v.from : from, b = !to ? '' : (v.to || E) < to ? v.to : to, n = b ? _hrDays(a, b) : 0;
+    w.push(/щорічна/.test(v.type) ? '⚠️ збіг із відпусткою #' + v.id + (n ? ' на ' + n + ' дн.' : '') + ': її продовжити або перенести (КЗпП, ст. 80)' : '⚠️ збіг із відпусткою без збереження #' + v.id + (n ? ' на ' + n + ' дн.' : '') + ': ці дні лікарняним не оплачуються (Закон № 1105, ст. 16)');
+  });
+  return w;
+}
+function _hrIsVac(r){ return String(r.type).indexOf(HR_KINDS.vac.title) === 0; }
+// прийом: наказ, договір і повідомлення в ДПС — до початку роботи (КЗпП, ст. 24; постанова КМУ № 413)
+function _hrHireLaw(from, today){
+  return from <= today ? ['⚠️ дата виходу ' + _hrIsoToDmy(from) + ': до роботи допускають лише після наказу й повідомлення в ДПС'] : ['⚠️ До ' + _hrIsoToDmy(from) + ': договір, наказ і повідомлення в ДПС. Без них до роботи не допускати (КЗпП, ст. 24)'];
+}
+// v1.20: заява про відпустку чи прийом → {ok, from, to, wr, days, vt}; дати — із самого прохання, остання — коли написано
+function _hrAskParse(text, kind, today){
+  var MN = '(січ|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|лист|груд)', t = _nameFold(String(text || '').replace(/[«»"„“”]/g, ' ')), i = t.search(/прошу/), body = i >= 0 ? t.slice(i) : '';
+  body = body.replace(new RegExp('(\\d{1,2}) ?(по|до|-) ?(\\d{1,2}) ' + MN + '([а-яіїєґ]*)( ?\\d{4})?', 'g'), '$1 $4$5$6 $2 $3 $4$5$6').replace(/(\d{1,2})\.(\d{1,2}) ?(по|до|-) ?(\d{1,2})\.(\d{1,2})\.(\d{4})/g, function(m, d, mo, w, d2, mo2, y){ return d + '.' + mo + '.' + (Number(mo) > Number(mo2) ? y - 1 : y) + ' ' + w + ' ' + d2 + '.' + mo2 + '.' + y; });   // «з 28.12 по 10.01.2027» — початок торік
+  body = body.replace(/((?:за|період)[а-яіїєґ ]{0,30}(?:період[а-яіїєґ]* роботи|робоч[а-яіїєґ]* (?:рік|року|період[а-яіїєґ]*))|період[а-яіїєґ]* роботи|робоч[а-яіїєґ]* (?:рік|року|період[а-яіїєґ]*))[ :(]*(?:з|із)? *\d{1,2}[ .][\d.а-яіїєґ ]{3,20}?\d{4} *(?:р\.|року|р)? *(?:по|до|-) *\d{1,2}[ .][\d.а-яіїєґ ]{3,20}?\d{4}/g, function(m, g, off, all){ return /(^|[^а-яіїєґ])(з|із) *\d/.test(all.slice(0, off) + ' ' + all.slice(off + m.length)) ? ' ' : m; });   // робочий рік — не дати відпустки
+  body = body.replace(new RegExp('(\\d{1,2}) +' + MN + '([а-яіїєґ]*)([ .,]*\\d{4})?', 'g'), function(m, d, mon, tail, y, off, all){   // без року: рік наступної дати, інакше найближчий
+    if (y) return m; var nx = /^[ ,.]*(?:року|р\.?)? *(?:по|до|-) *\d{1,2}[ .]+[а-яіїєґ\d]{2,10}[ .]*(\d{4})/.exec(all.slice(off + m.length)), iso = _hrDatesIn(m, today)[0];
+    if (nx){ var e = _hrDatesIn(nx[0], today)[0] || ''; return m + ' ' + (iso && e && iso.slice(5) > e.slice(5) ? nx[1] - 1 : nx[1]); }   // «з 28 грудня по 10 січня 2027» — початок торік
+    return m + ' ' + (iso && iso < _hrAddDays(today, -60) ? Number(today.slice(0, 4)) + 1 : today.slice(0, 4));
+  });
+  var ok = kind === 'vac' ? /відпустк/.test(body) : /прийн[яі]|прийом|зарахув/.test(body), ds = _hrDatesIn(body, today), dn = /(\d{1,3}) *(?:\([^)]*\) *)?(?:календарн|к\.? ?д|дн)|календарних днів:? *(\d{1,3})/.exec(body), n = dn ? Number(dn[1] || dn[2]) : 0, need = kind === 'vac' ? 2 : 1; if (dn) ds = _hrDatesIn(body.replace(dn[0], ' днів '), today);   // «днів: 14. 29 грудня» не склеювати
+  var out = {ok:ok, from:'', to:'', wr:'', days:n, vt:'', text:t.slice(0, 900)};
+  if (kind === 'vac') out.vt = /без збереж/.test(body) ? (/воєнн/.test(body) ? 'm' : 'u') : /щорічн|основн|оплачуван/.test(body) ? 'a' : '';
+  if (kind === 'vac' && n && (ds.length > 1 || ds[0] > today) && !/(^|[^а-яіїєґ])(по|до) +(\d|включ)/.test(body)) ds.splice(1, 0, _hrAddDays(ds[0], n - 1));   // «на 14 днів з 11.01»
+  if (ds.length > need || (ds.length === need && (kind === 'vac' || ds[0] > today))){ out.from = ds[0]; if (kind === 'vac') out.to = ds[1]; }
+  if (ds.length > need) out.wr = ds[ds.length - 1];
+  if (kind === 'vac' && out.to && out.to < out.from){ out.wr = out.wr || out.to; out.to = ''; }   // кінець не розібрано — друга дата це дата написання
+  return out;
+}
+// що в заяві не так, як у заявці: ['⚠️ заява: …'] і ['👀 …']
+function _hrAskIssues(p, st, full, today){
+  var D = _hrIsoToDmy, bad = [], eye = [], K = st.kind === 'vac' ? 'про відпустку' : 'про прийом';
+  if (!p) return ['👀 заяву не прочитано, звірте на фото дати й підпис'];
+  if (!p.ok) return ['⚠️ заява: на фото не видно заяви ' + K + ' — перевірте, чи той документ'];
+  var tw = p.text.split(/[^а-яіїєґ'-]+/), w = String(full || st.emp || '').trim().split(/\s+/), has = function(x, d){ x = _nameFold(x); return tw.some(function(y){ return _hrLev(y, x) <= d; }); };
+  if (!has(w[0], w[0].length >= 7 ? 2 : 1)) eye.push('прізвище'); else if (w[1] && !has(w[1], 2)) eye.push('ім\'я повністю');
+  if (!p.from) eye.push('дата початку'); else if (p.from !== st.from) bad.push('дата початку ' + D(p.from) + ' → у заявці ' + D(st.from));
+  if (st.kind === 'vac'){
+    if (!p.to) eye.push('дата закінчення'); else if (p.to !== st.to) bad.push('дата закінчення ' + D(p.to) + ' → у заявці ' + D(st.to));
+    if (p.days && p.days !== _hrDays(st.from, st.to)) bad.push('днів ' + p.days + ' → за датами заявки ' + _hrDays(st.from, st.to));
+    if (!p.vt) eye.push('вид відпустки'); else if (p.vt !== st.vtype) bad.push('вид «' + HR_VAC_TYPES[p.vt] + '» → у заявці «' + HR_VAC_TYPES[st.vtype] + '»');
+  }
+  if (!p.wr) eye.push('дата написання');
+  else { if (p.wr > today) bad.push('дата написання ' + D(p.wr) + ' ще не настала'); if (p.wr > st.from) bad.push('дата написання ' + D(p.wr) + ' пізніша за початок ' + D(st.from) + ' → заяву пишуть до початку'); }
+  return bad.map(function(x){ return '⚠️ заява: ' + x; }).concat(eye.length ? ['👀 почерк не розібрано, звірити очима: ' + eye.join(', ')] : []);
+}
+function _hrReadAsk(fid, ext, kind){
+  if (!/^(jpe?g|png|webp|pdf)$/.test(ext)) return null;
+  try { var b = _hrTgBlob(fid); if (!b) return null; var td = _hrToday();
+    return _hrReadText(b.getBytes(), ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg').map(function(x){ return _hrAskParse(x, kind, td); })[0] || null;
+  } catch(e){ _hrLogErr('читання заяви: ' + String(e && e.message || e).slice(0, 150)); return null; }
 }
 // v1.13: розбіжності заяви з даними — «що не так → як має бути»
 var HR_ORG_COMMON = /^(приватн|заклад|освіт|ступен|фізичн|особа|підприєм|товарист|обмежен|відповідал|дошкільн)/;   // слова, спільні для всіх назв: рукопис читається неточно, тож звіряємо відмінні
@@ -1225,8 +1290,21 @@ function _hrReadApp(chat, tgId, st, u, fid, ext, auto, old, pic){
   _hrStateSet(tgId, st); return _hrAsk(chat, (seen ? 'Прізвища із заяви немає серед працівників ваших локацій.' : 'Фото є, але прізвище не розібрав.') + ' Напишіть <b>прізвище</b> працівника:');
 }
 // звільнення: питає лише те, чого немає в заяві
+// v1.20: юрособи в HR немає — за кодом ЄДРПОУ із заяви; лише якщо код один і є в «Реквізити_Локацій»
+function _hrLegalByCode(text, codes){
+  var ds = String(text || '').match(/(^|[^\d])\d{8}(?!\d)/g) || [], out = [];
+  ds.forEach(function(d){ d = d.replace(/\D/g, ''); codes.forEach(function(r){ var n = String(r[0] || '').replace(/\s+/g, ' ').trim(); if (n && String(r[1]).replace(/\D/g, '') === d && out.indexOf(n) < 0) out.push(n); }); });
+  return out.length === 1 ? out[0] : '';
+}
 function _hrFireNext(chat, st){
   var tgId = st.tg;
+  if (!st.legalHr && st.ph && (!st.legal || st.legal === 'не внесено')){ var lg = _hrLegalByCode(st.ph.text, _hrCodes()); if (lg){ st.legal = lg; st.legalApp = 1;
+    if ((st.docs || []).length) try {   // фото вже збережено в «Юрособа не внесено» — перенести до папки юрособи
+      var api = 'https://www.googleapis.com/drive/v3/files/', to = _hrEmpFolder(lg, st.emp); _hrDraftUnlink(st);
+      st.docs.forEach(function(d){ if (!d.fid) return; var ps = (_hrDrive('get', api + d.fid + '?fields=parents').parents || []).join(','); _hrDrive('patch', api + d.fid + '?addParents=' + to + (ps ? '&removeParents=' + ps : '') + '&fields=id', '{}'); });
+      st.folderUrl = _hrFolderUrl(to); _hrDraftLink(st);
+    } catch(e){ _hrLogErr('перенесення заяви: ' + String(e && e.message || e).slice(0, 150)); }
+  } }
   if (st.ph && !(st.docs || []).length){
     var s = _hrSaveTgFile(st.ph.fid, st.ph.ext, 'Заява про звільнення', st.legal && st.legal !== 'не внесено' ? st.legal : '', st.emp);
     if (s.error){ delete st.ph; _hrSend(chat, '❌ Фото не збережено: ' + _hrE(s.error)); } else { st.folderUrl = s.folderUrl; st.docs = [{n:'Заява про звільнення', fid:s.id}]; _hrDraftLink(st); }
@@ -1239,13 +1317,15 @@ function _hrFireNext(chat, st){
     return _hrAsk(chat, '<b>Останній робочий день</b> — натисніть або напишіть іншу дату (ДД.ММ.РРРР):', [[{text:'Сьогодні · ' + _hrIsoToDmy(td), callback_data:'h|ld|' + td}, {text:'Завтра · ' + _hrIsoToDmy(tm), callback_data:'h|ld|' + tm}]]);
   }
   if (!(st.docs || []).length){ st.step = 'fdoc'; _hrStateSet(tgId, st); return _hrAsk(chat, '📎 Останній робочий день: <b>' + _hrIsoToDmy(st.from) + '</b>.\nНадішліть фото або файл підписаної <b>заяви про звільнення</b>.\nНемає заяви — натисніть кнопку, бот її підготує:', [HR_APP_BTN]); }
-  st.warns = st.legalHr ? [] : ['⚠️ юрособу працівника не внесено в HR'];
+  st.warns = st.legalHr ? [] : [st.legalApp ? '⚠️ юрособи в HR немає — взято із заяви за кодом: ' + st.legal : '⚠️ юрособу працівника не внесено в HR'];
   var ai = _hrAppIssues(st, _hrFullName(st.loc, st.emp), st.legalHr ? _hrOrg(st.legal) : {}, _hrToday()); st.bad = ai.bad.length; st.badT = ai.bad.filter(function(x){ return !/^дата/.test(x); }).length; st.fd = st.ph && (st.ph.read || st.ph.from) && (st.ph.read || st.ph.from) !== st.from ? (st.ph.read || st.ph.from) : ''; st.eye = ai.eye; ai.bad.forEach(function(x){ st.warns.push('⚠️ заява: ' + x); });
+  st.warns.push('Розрахунок, компенсація відпустки й копія наказу — у день звільнення, ' + _hrIsoToDmy(st.from) + ' (КЗпП, ст. 47, 83, 116)');
   if (ai.eye.length) st.warns.push('👀 почерк не розібрано, звірити очима: ' + ai.eye.map(function(x){ return x.split(':')[0]; }).join(', '));
   return _hrSummary(chat, st);
 }
 function hrOcrTest(p){
   if (p.drive) p.b64 = Utilities.base64Encode(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(p.drive) + '?alt=media', {headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}}).getContent());
+  if (p.kind){ var tx = _hrReadText(Utilities.base64Decode(p.b64), p.mime || 'image/jpeg')[0], ap = _hrAskParse(tx, p.kind, _hrToday()), s1 = p.st || {}; s1.kind = p.kind; return {ok:true, text:tx, found:ap, issues:_hrAskIssues(ap, s1, s1.emp, _hrToday())}; }   // відпустка, прийом
   var t0 = Date.now(), ts = p.langs ? _hrOcr(Utilities.base64Decode(p.b64), p.mime || 'image/jpeg', p.langs) : _hrReadText(Utilities.base64Decode(p.b64), p.mime || 'image/jpeg'), ms = Date.now() - t0, td = _hrToday(), em = _hrEmployees(), d = _hrAppMerge(ts.map(function(x){ return _hrAppParse(x, em, td); }), td);
   var e = p.row ? em.filter(function(x){ return x.rowNum === p.row; })[0] : d.emps[0], out = {fire:d.fire, emps:d.emps, ftype:d.ftype, from:d.from, read:d.read, wr:d.wr, sure:d.sure, days:d.days};
   out.issues = e ? _hrAppIssues({ph:d, pos:e.pos, legal:e.legal, from:p.from || d.from || td, ftype:p.ftype || d.ftype || 'a'}, _hrFullName(e.loc, _hrEmpName(e)), e.legal ? _hrOrg(e.legal) : {}, td) : null;
@@ -1269,7 +1349,7 @@ function _hrChoose(chat, tgId, st, hit){
   return _hrAsk(chat, hit.length === 1 ? 'Прізвище схоже, але ім\'я в заяві не збіглося. Якщо це ця людина, натисніть, якщо ні — напишіть прізвище:' : 'Знайшов кількох — оберіть:', hit.map(function(e){ return [{text:_hrEmpName(e) + ' · ' + e.loc + (e.pos ? ' · ' + e.pos : ''), callback_data:'h|e|' + e.rowNum}]; }));
 }
 function _hrPickEmp(chat, tgId, st, e){
-  st.loc = e.loc; delete st.found; st.emp = _hrEmpName(e); st.legalHr = e.legal; st.legal = e.legal || 'не внесено'; st.pos = e.pos;
+  st.loc = e.loc; delete st.found; delete st.legalApp; st.emp = _hrEmpName(e); st.legalHr = e.legal; st.legal = e.legal || 'не внесено'; st.pos = e.pos;
   if (st.kind === 'docs') return _hrAskEmpDoc(chat, st, '');
   if (st.kind !== 'sick' && !_hrFullName(st.loc, st.emp)){ st.step = 'patr'; _hrStateSet(tgId, st); return _hrAsk(chat, _hrE(st.emp) + ' · ' + _hrE(st.loc) + '\nНапишіть <b>по батькові</b> — для наказу (питаю один раз):', [[{text:'немає по батькові', callback_data:'h|np|'}]]); }
   return _hrAfterEmp(chat, st);
@@ -1292,7 +1372,12 @@ function _hrAfterEmp(chat, st){
   if (st.kind === 'docs') return _hrAskForms(chat, st);
   return null;
 }
+function _hrHireApp(st){   // що бот прочитав у заяві про прийом
+  var ha = null; try { ha = JSON.parse(_hrProp('HRAPP_' + st.tg) || 'null'); } catch(_h){}
+  if (ha && (st.docs || []).some(function(d){ return d.fid === ha.fid; })){ st.warns = (st.warns || []).filter(function(x){ return !/^(⚠️ заява|👀)/.test(x); }).concat(ha.w); _hrDelProp('HRAPP_' + st.tg); }
+}
 function _hrSummary(chat, st){
+  if (st.kind === 'hire') _hrHireApp(st);
   var K = HR_KINDS[st.kind], L = ['<b>Перевірте заявку</b>', K.icon + ' ' + K.title + ' · ' + _hrE(st.loc), 'Юрособа: ' + _hrE(st.legal || 'не внесено'), 'Працівник: ' + _hrE(st.emp)];
   if (st.kind === 'vac') L.push('Вид: ' + HR_VAC_TYPES[st.vtype], 'Дати: ' + _hrIsoToDmy(st.from) + ' – ' + _hrIsoToDmy(st.to) + ' (' + _hrDays(st.from, st.to) + ' кал. дн.)');
   if (st.kind === 'sick') L.push('Початок: ' + _hrIsoToDmy(st.from));
@@ -1300,7 +1385,9 @@ function _hrSummary(chat, st){
   if (st.kind === 'fire') L.push('Підстава: ' + HR_FIRE_TYPES[st.ftype], 'Останній робочий день: ' + _hrIsoToDmy(st.from), 'Заява: ✓');
   if (st.kind === 'fire' && st.ph && st.auto) L.push('🔎 Прочитано із заяви — звірте.');
   if (st.kind === 'fire' && st.bad) L.push('\n⛔ <b>Заява не відповідає даним:</b>');
-  (st.warns || []).filter(function(w){ return w.indexOf('👀') !== 0; }).forEach(function(w){ L.push(_hrE(w.replace(/^⚠️ заява: /, '• '))); });
+  (st.warns || []).filter(function(w){ return st.kind !== 'fire' || !/^(👀|Розрахунок)/.test(w); }).forEach(function(w){ L.push(_hrE(st.kind === 'fire' ? w.replace(/^⚠️ заява: /, '• ') : w)); });
+  if (st.kind === 'vac') L.push((st.docs || []).length ? 'Заява: ✓' : '\n📎 Надішліть сюди фото підписаної заяви: бот звірить дати. Немає — натисніть «Заява в PDF».');
+  if (st.kind === 'fire') (st.warns || []).filter(function(w){ return /^Розрахунок/.test(w); }).forEach(function(w){ L.push('\n' + _hrE(w)); });
   if (st.kind === 'fire' && (st.eye || []).length) L.push('\n👀 <b>Почерк не розібрав. Звірте на фото, чи там так:</b>\n' + st.eye.map(function(x){ return '• ' + _hrE(x); }).join('\n'));
   if (st.kind === 'fire' && st.fd) L.push('\nДата в заявці має бути така сама, як у заяві. Натисніть «Взяти дату із заяви».');
   else if (st.kind === 'fire' && st.bad > (st.badT || 0)) L.push('\nЯкщо дату вибрано помилково, натисніть «Змінити дату або підставу». Якщо помилка в самій заяві, працівник має написати нову.');
@@ -1319,10 +1406,13 @@ function _hrNextDoc(chat, st){
 }
 function _hrVacChecks(st){
   var warns = [], rows = _hrReqRows();
-  var cf = _hrConflicts(rows, st.loc, st.emp, st.from, st.kind === 'vac' ? st.to : '', '');
+  var cf = _hrConflicts(rows, st.loc, st.emp, st.from, st.kind === 'vac' ? st.to : '', ''), over = st.kind === 'sick' ? cf.filter(_hrIsVac) : [];
+  if (over.length) cf = cf.filter(function(r){ return !_hrIsVac(r); });
   if (cf.length) return {block:'Перетин із заявкою #' + cf[0].id + ' (' + cf[0].type + ', ' + _hrIsoToDmy(cf[0].from) + (cf[0].to ? ' – ' + _hrIsoToDmy(cf[0].to) : ', не закрито') + '). Змініть дати.'};
   if (!st.legalHr) warns.push('⚠️ юрособу працівника не внесено в HR');
-  if (st.kind === 'vac') warns = warns.concat(_hrVacLaw(st.vtype, st.from, st.to, _hrToday()));
+  if (st.kind === 'vac') warns = warns.concat(_hrVacLaw(st.vtype, st.from, st.to, _hrToday(), rows.filter(function(r){
+    return r.status !== HR_ST.NO && r.type === HR_KINDS.vac.title + ' · ' + HR_VAC_TYPES.u && r.loc === st.loc && _nameFoldTight(r.emp) === _nameFoldTight(st.emp) && r.from.slice(0, 4) === st.from.slice(0, 4); }).reduce(function(a, r){ return a + _hrDays(r.from, r.to); }, 0)));
+  if (st.kind === 'sick') warns = warns.concat(_hrSickLaw(st.from, '', _hrToday(), over));
   if (st.kind === 'vac' && st.vtype === 'a'){
     var sh = _hrSheet(HR_VAC_SHEET, HR_VAC_HEADER), left = _hrVacLeft(sh.getDataRange().getValues().slice(1), st.emp, st.legal);
     var days = _hrDays(st.from, st.to);
@@ -1415,7 +1505,7 @@ function _hrOnPrivateText(msg, chat, tgId){
   }
   if (st.step === 'salary'){
     var sal = _hrSalary(text); if (!sal) return _hrSend(chat, 'Оклад — додатне число, напр. 18000. Ще раз:');
-    st.salary = sal; st.docs = []; st.warns = [HR_DPS_WARN]; if (!st.legal || st.legal === 'не внесено') st.warns.push('⚠️ юрособу не внесено');
+    st.salary = sal; st.docs = []; st.warns = _hrHireLaw(st.from, today); if (!st.legal || st.legal === 'не внесено') st.warns.push('⚠️ юрособу не внесено');
     return _hrNextDoc(chat, st);
   }
   if (st.step === 'doc' || st.step === 'fdoc' || st.step === 'dfile') return _hrSend(chat, 'Потрібне фото або файл документа (або «Скасувати»).');
@@ -1429,24 +1519,38 @@ function _hrOnPrivateFile(msg, chat, tgId){
     var pd = msg.document, pf = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1].file_id : pd ? pd.file_id : '', pe = pd ? (/\.([A-Za-z0-9]{2,5})$/.exec(String(pd.file_name || '')) || ['', ''])[1].toLowerCase() : 'jpg';
     return _hrReadApp(chat, tgId, st && !redo ? st : {tg:tgId, kind:'fire', step:'loc', locs:_hrUserLocs(pu, _hrEmployees())}, pu, pf, pe, !st || redo, redo ? st : null, !pd);
   }
-  if ((st.step !== 'doc' && st.step !== 'fdoc' && st.step !== 'dfile')) return _hrSend(chat, 'Зараз документ не очікується. /menu');
+  if (st.step === 'read' && Date.now() - (st.rt || 0) > 180000) st.step = st.kind === 'vac' ? 'confirm' : 'fdoc';   // читання обірвалось — приймаємо фото знову
+  var vacApp = st.kind === 'vac' && st.step === 'confirm';
+  if ((st.step !== 'doc' && st.step !== 'fdoc' && st.step !== 'dfile') && !vacApp) return _hrSend(chat, 'Зараз документ не очікується. /menu');
   var fid = '', ext = '';
   if (msg.photo && msg.photo.length){ fid = msg.photo[msg.photo.length - 1].file_id; ext = 'jpg'; }
   else if (msg.document){ fid = msg.document.file_id; var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(msg.document.file_name || '')); ext = m ? m[1].toLowerCase() : ''; }
   if (!fid) return _hrSend(chat, 'Не бачу файлу — надішліть фото або документ.');
   if (st.step === 'dfile') return _hrOnEmpDocFile(chat, tgId, st, fid, ext);
-  var dn = st.step === 'fdoc' ? 'Заява про звільнення' : HR_HIRE_DOCS[(st.docs || []).length].n;
+  var dn = vacApp ? 'Заява про відпустку' : st.step === 'fdoc' ? 'Заява про звільнення' : HR_HIRE_DOCS[(st.docs || []).length].n;
   var s = _hrSaveTgFile(fid, ext, dn, st.legal && st.legal !== 'не внесено' ? st.legal : '', st.emp);
   if (s.error) return _hrSend(chat, '❌ Не збережено: ' + _hrE(s.error) + '\nСпробуйте ще раз.');
+  if ((vacApp || st.step === 'fdoc') && st.docs && st.docs.length){ _hrTrashFiles({docs:st.docs}); st.docs = []; }   // нове фото замість попереднього
   st.folderUrl = s.folderUrl; st.docs = st.docs || [];
   st.docs.push({n:dn, fid:s.id});
   if (st.step === 'fdoc'){   // v1.19: заяву, надіслану через меню, теж читаємо й звіряємо
-    _hrDraftLink(st); st.step = 'read'; _hrStateSet(tgId, st);   // поки читає: друге фото не приймаємо, «Скасувати» бачить файл
+    _hrDraftLink(st); st.step = 'read'; st.rt = Date.now(); _hrStateSet(tgId, st);   // поки читає: друге фото не приймаємо, «Скасувати» бачить файл
     var rd = null; if (/^(jpe?g|png|webp|pdf)$/.test(ext)){ _hrSend(chat, '🔎 Читаю заяву…'); rd = _hrReadFire(fid, ext, [st.loc]); }
     var nw = _hrState(tgId); if (!nw || nw.step !== 'read' || !(nw.docs && nw.docs[0] && nw.docs[0].fid === s.id)) return null;
     st.ph = _hrPh(rd, fid, ext, msg.photo && msg.photo.length); return _hrFireNext(chat, st);
   }
-  return _hrNextDoc(chat, st);
+  if (vacApp){
+    _hrDraftLink(st); st.step = 'read'; st.rt = Date.now(); _hrStateSet(tgId, st); _hrSend(chat, '🔎 Читаю заяву…');
+    var rv = _hrReadAsk(fid, ext, 'vac'), nv = _hrState(tgId); if (!nv || nv.step !== 'read' || !(nv.docs && nv.docs[0] && nv.docs[0].fid === s.id)) return null;
+    st.warns = (st.warns || []).filter(function(x){ return !/^(⚠️ заява|👀)/.test(x); }).concat(_hrAskIssues(rv, st, _hrFullName(st.loc, st.emp), _hrToday()));
+    return _hrSummary(chat, st);
+  }
+  var isApp = dn === 'Заява про прийом', next = _hrNextDoc(chat, st);
+  if (isApp){   // читаємо після запитання про наступний документ; результат — окремо від стану, щоб не затерти нові фото
+    var iss = _hrAskIssues(_hrReadAsk(fid, ext, 'hire'), st, st.emp, _hrToday()); _hrSetProp('HRAPP_' + tgId, JSON.stringify({fid:s.id, w:iss}));
+    if (iss.length) _hrSend(chat, _hrE('Заява про прийом:\n' + iss.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).join('\n')));
+  }
+  return next;
 }
 // ── v1.5: документи працівника, який уже працює ───────────────────────────
 var HR_FORMS = {pk_opys:'Внутрішній опис', pk_dog:'Трудовий договір', pk_list:'Особовий листок', pk_p2:'Картка П-2', pk_zgoda:'Згода на обробку даних'};
@@ -1520,7 +1624,7 @@ function _hrOnEmpDocFile(chat, tgId, st, fid, ext){
 function _hrCloseSick(chat, tgId, u, r, iso){
   var o = _hrReqObj(r), lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return _hrSend(chat, 'Система зайнята — спробуйте ще раз.');
   try {
-    var cf = _hrConflicts(_hrReqRows(), r.loc, r.emp, r.from, iso, r.id);
+    var cf = _hrConflicts(_hrReqRows(), r.loc, r.emp, r.from, iso, r.id), law = _hrSickLaw(r.from, iso, _hrToday(), cf.filter(_hrIsVac)); cf = cf.filter(function(x){ return !_hrIsVac(x); });
     if (cf.length){ return _hrSend(chat, '⛔ Перетин із #' + _hrE(cf[0].id) + ' (' + _hrE(cf[0].type) + '). Вкажіть іншу дату закінчення:'); }
     var days = _hrDays(r.from, iso);
     _hrReqSet(r.row, r.H, {'Дата по':_hrIsoToDmy(iso), 'Днів':days});
@@ -1528,8 +1632,8 @@ function _hrCloseSick(chat, tgId, u, r, iso){
   } finally { lock.releaseLock(); }
   _hrStateSet(tgId, null);
   _hrRefreshGroupMsg(o);
-  var p = _hrPost('sick', '🤒 Лікарняний #' + _hrE(o['ID']) + ' <b>закрито</b>: ' + _hrE(o['Працівник']) + ' · ' + _hrE(o['Дата з']) + ' – ' + _hrIsoToDmy(iso) + ' (' + days + ' дн.)\nЗакрив(ла): ' + _hrE(u.name) + ', ' + _hrNow(), null, o['TgMessageId']);
-  return _hrSend(chat, '✅ Лікарняний #' + _hrE(o['ID']) + ' закрито: ' + days + ' дн.' + (p.ok ? '' : '\n⚠️ у групу не опубліковано: ' + _hrE(p.error)));
+  var p = _hrPost('sick', '🤒 Лікарняний #' + _hrE(o['ID']) + ' <b>закрито</b>: ' + _hrE(o['Працівник']) + ' · ' + _hrE(o['Дата з']) + ' – ' + _hrIsoToDmy(iso) + ' (' + days + ' дн.)' + (law.length ? '\n' + _hrE(law.join('\n')) : '') + '\nЗакрив(ла): ' + _hrE(u.name) + ', ' + _hrNow(), null, o['TgMessageId']);
+  return _hrSend(chat, '✅ Лікарняний #' + _hrE(o['ID']) + ' закрито: ' + days + ' дн.' + (law.length ? '\n' + _hrE(law.join('\n')) : '') + (p.ok ? '' : '\n⚠️ у групу не опубліковано: ' + _hrE(p.error)));
 }
 
 // кнопки в приваті
@@ -1607,6 +1711,8 @@ function _hrOnPrivateCb(cq, chat, tgId, parts){
       if (st.from <= _hrToday()) return _hrSend(chat, '⛔ Дата виходу вже не пізніше сьогодні — почніть заново /menu');
     }
     if (st.kind === 'fire' && !(st.docs && st.docs[0] && st.docs[0].fid)) return _hrSend(chat, '⛔ Немає заяви.');
+    if (st.kind === 'hire'){ _hrHireApp(st); _hrStateSet(tgId, st); }
+    if (st.kind === 'vac' && !(st.docs || []).length) st.warns = (st.warns || []).concat('⚠️ немає підписаної заяви працівника');
     var kb = _hrMenuKb(), res = _hrSubmit(st, u, tgId); if (st.kind === 'hire' && res.ok) kb.inline_keyboard.unshift([{text:'🖨 Бланки особової справи: ' + st.emp, callback_data:'h|hf|' + res.id}]);
     if (!res.ok) return _hrSend(chat, '⛔ Не подано: ' + _hrE(res.error));
     _hrDraftEnd(st, '✅ подано, заявка #' + res.id + ' нижче');
@@ -1683,6 +1789,8 @@ function _hrDecide(id, rv, status, reason, chat, thread){
     o = _hrReqObj(r);
     var patch = {'Статус':status, 'Ким опрацьовано':rv.name, 'Коли опрацьовано':_hrNow()};
     if (status === HR_ST.NO) patch['Причина відхилення'] = reason || '';
+    var evd = _hrDmyToIso(o['Дата з']), kd = _hrKindOf(o['Тип']), late = status === HR_ST.OK && evd && (kd === 'hire' ? _hrToday() >= evd : kd !== 'sick' && _hrToday() > evd);
+    if (late) patch['Попередження'] = [String(o['Попередження'] || ''), '⚠️ наказ датовано ' + _hrIsoToDmy(_hrToday()) + ', а подія ' + o['Дата з'] + ': наказ має бути ' + (kd === 'hire' ? 'до початку роботи' : 'не пізніше цієї дати')].filter(Boolean).join('\n');
     _hrReqSet(r.row, r.H, patch); for (var k in patch) o[k] = patch[k];
   } finally { lock.releaseLock(); }
   _hrRefreshGroupMsg(o);
@@ -1865,6 +1973,13 @@ function hrBotBench(p){
   return {ok:true, ms:res};
 }
 // POST {action:'hrBotStatus', actorId} (CFO)
+// v1.20 {key, q?} — лише читання: журнал помилок, незавершені заяви (що прочитано) і чи є працівник у таблиці
+function hrReadDiag(p){
+  var all = PropertiesService.getScriptProperties().getProperties(), out = {ok:true, err:JSON.parse(all.HR_ERRLOG || '[]').slice(0, 12), drafts:[], emps:[]};
+  Object.keys(all).forEach(function(k){ if (k.indexOf('HRST_') !== 0) return; try { var st = JSON.parse(all[k]), ph = st.ph || {}; out.drafts.push({kind:st.kind, step:st.step, who:st.who, locs:(st.locs || []).length, loc:st.loc, emp:st.emp, from:st.from, read:ph.read, ext:ph.ext, text:ph.text, re:ph.text ? (function(d){ return {emps:d.emps, sure:d.sure, from:d.from, wr:d.wr, ftype:d.ftype, legal:_hrLegalByCode(ph.text, _hrCodes())}; })(_hrAppParse(ph.text, _hrEmployees(), _hrToday())) : null, docs:(st.docs || []).length}); } catch(_s){} });
+  if (p.q) out.emps = _hrEmployees().filter(function(e){ return _hrLev(_nameFold(e.last), _nameFold(p.q)) <= 2; });
+  return out;
+}
 function hrBotStatus(){
   var info = _hrApi('getWebhookInfo', {}), s = _hrProp('HR_WEBHOOK_SECRET');
   var me = _hrApi('getMe', {}), g = _hrProp('HR_GROUP_CHAT_ID'), adm = null;   // v7.747: чи бачить бот звичайні повідомлення групи
