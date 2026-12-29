@@ -23,7 +23,7 @@ async function go(x){
   $('on').className='s '+(r.on?'ok':'bad');$('on').textContent=r.on?'Автозбереження працює':'Автозбереження вимкнено';
   $('sw').hidden=false;$('sw').textContent=r.on?'Вимкнути':'Увімкнути';$('sw').onclick=function(){go({set:r.on?'off':'on'})};
   $('l').textContent='';if(!r.items.length)$('l').appendChild(el('p','m','Нових рахунків ще не було.'));
-  r.items.forEach(function(p){var c=el('div','p','');c.append(el('b','','Рахунок у боті № '+p.id),el('div','s '+(p.state==='збережено'?'ok':p.state==='пропуск'||p.state==='читання'?'':'bad'),p.state==='стоїть'?'Не збережено':p.state==='збережено'?'Збережено в Приваті':p.state==='пропуск'?'Не рахунок':p.state==='читання'?'Читаю':'Банк не відповів: перевірте в Приват24'));if(p.why)c.append(el('div','m',p.why));
+  r.items.forEach(function(p){var c=el('div','p','');c.append(el('b','','Рахунок у боті № '+p.id),el('div','s '+(p.state==='збережено'?'ok':p.state==='пропуск'||p.state==='читання'?'':'bad'),p.state==='стоїть'?'Не збережено':p.state==='збережено'?'Збережено в Приваті':p.state==='пропуск'?'Не рахунок':p.state==='читання'?'Читаю':p.state==='частково'?'Збережено лише перший платіж із двох':'Банк не відповів: перевірте в Приват24'));if(p.why)c.append(el('div','m',p.why));
     if(p.state==='стоїть'){var b=el('button','','Спробувати ще раз');b.onclick=function(){b.disabled=true;go({retry:p.id,notDup:!!p.same})};if(p.same)b.textContent='Це не дубль, зберегти';c.append(b)}$('l').append(c)});
 }
 $(ses().token?'app':'need').hidden=false;if(ses().token)go();
