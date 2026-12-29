@@ -947,6 +947,19 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 }
 
 // ── v7.575: податки до основного платежу ──
+{ // v7.826: оренда у фізособи — ПДФО і військовий збір окремими платежами
+  const R = new Function(['_pbIbanOk', '_payTreasuryPick', '_payRentTax', '_payKop', '_payTaxDue'].map(fn).join('\n') + '\nreturn {pick:_payTreasuryPick, tax:_payRentTax, due:_payTaxDue};')();
+  const ib = (t) => 'UA' + String(98n - BigInt(t + '301000') % 97n).padStart(2, '0') + t, A1 = ib('8999980333139000000000001'), A2 = ib('8999980313121000000000002'), A3 = ib('8999980333139000000000003');
+  const t = (o, a, d, x) => Object.assign({OSND: o, AUT_CNTR_ACC: a, AUT_CNTR_CRF: '12345678', AUT_CNTR_NAM: 'К', DAT_OD: d, TRANTYPE: 'D'}, x);
+  const tre = R.pick([t('ПДФО за жовтень', A3, '20.12.2026'), t('ПДФО за оренду САВКА', A1, '10.12.2026'), t('ВЗ. за оренду', A2, '10.12.2026'), t('ПДФО оренда', A3, '21.12.2026', {TRANTYPE: 'C'})]);
+  const rent = {gross: 4968750, net: 4471876, what: 'Оренда приміщення за січень 2027 року', doc: 'рах. № 7'}, r = R.tax(rent, {payerAccount: 'P'}, 'САВКА МАРТА ІВАНІВНА', tre, 900);
+  check('v7.826 податки з оренди: рахунки Казначейства', 'з останнього такого самого платежу; зарплатний податок і надходження — ні', [tre.p.acc === A1, tre.v.acc === A2], [true, true]);
+  check('v7.826 податки з оренди: два платежі', 'разом із сумою людині — рівно повна оренда', r.pays.map((x) => [x.docNumber, x.amount, x.recipientAccount === (x.docNumber === 'R900P' ? A1 : A2), x.purpose]), [['R900P', '2484.37', true, 'ПДФО. Оренда приміщення за січень 2027 року, рах. № 7. САВКА МАРТА ІВАНІВНА'], ['R900V', '2484.37', true, 'Військовий збір. Оренда приміщення за січень 2027 року, рах. № 7. САВКА МАРТА ІВАНІВНА']]);
+  check('v7.826 податки з оренди: зупинки', 'інша ставка, не оренда, немає зразка — лише людина', [R.tax(Object.assign({}, rent, {net: 3825938}), {}, 'С', tre, 1), R.tax(Object.assign({}, rent, {what: 'Послуги'}), {}, 'С', tre, 1), R.tax(rent, {}, 'С', {p: tre.p}, 1), R.tax(rent, {}, 'С', R.pick([t('ПДФО оренда', A1, '10.12.2026'), t('ПДФО оренда', A3, '11.12.2026'), t('ВЗ оренда', A2, '10.12.2026')]), 1)].map((x) => !!x.hold), [true, true, true, true]);
+  const st = (o, w) => ({PBPAYI_1: JSON.stringify(Object.assign({st: 'збережено'}, o)), PBPAYS_1: JSON.stringify(Object.assign({code: '1234567890', kop: 10000}, w)), PBPAY_R1: '{"state":"збережено","sum":"90.00"}'});
+  check('v7.826 податки з оренди: кому набирати', 'лише фізособі після податків і лише раз', [R.due(st(), 1), R.due(st({tx: 'ok'}), 1), R.due(st({}, {kop: 9000}), 1), R.due(st({}, {code: '12345678'}), 1), R.due({}, 1), R.due(st(), 1, true), R.due(st({}, {rent: 1}), 1, true)], [true, false, false, false, false, false, true]);
+}
+
 {
   const vv = (n) => /var [A-Z_]+ *=[\s\S]*?;\n/.exec(src.slice(src.indexOf('var ' + n + ' ')))[0];
   const names = ['_opexTaxFold', '_opexTaxDayNum', '_opexTaxInfo', '_opexTaxLinks', '_opexTaxInfoBase', '_opexTaxBaseCat', '_opexTaxLabel'];
