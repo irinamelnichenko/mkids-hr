@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.820
+// m.kids CRM — Google Apps Script v7.821
+// v7.821: «під питанням» замість «не збережено»; ті самі повідомлення й список о 15:45 бачить той, хто проводить платежі.
 // v7.820: платежі з бота — основний рахунок компанії, коли вона платить за чужу локацію; фізособам — сума після податків; енергообладнання — з рахунку «Енергонезалежність», решта другим платежем.
 // v7.819: рахунок із бота сам зберігається платежем у Приват24 без підпису (_payAutoSweep; заявки після 815), CFO 29.12.2026.
 // v7.818: bankPaymentSave — зберегти платіж у Приват24 БЕЗ підпису (лише CFO; без dryRun:false — тільки перевірка), CFO 29.12.2026.
@@ -4396,6 +4397,7 @@ function _invHasNew(){
 }
 function _invTickDue(dirty, last, now){ return !!dirty || !(now - (Number(last) || 0) < INV_TICK_IDLE_MS); }
 function _invoiceQueueTick__impl(){
+  try { _payPayerInvite(); _payDayList(Date.now()); } catch(e6){ _tgErr('pay:list', e6); }   // v7.821
   try { _invFlushIfDue(); } catch(e4){ _tgErr('inv:flush', e4); }   // v7.569 (лише властивість — дешево)
   var P = PropertiesService.getScriptProperties(), now = Date.now();
   if (P.getProperty('PBPAY_RULES_RUN') !== String(PAY_RULES)){ P.setProperty('PBPAY_RULES_RUN', String(PAY_RULES)); P.setProperty('INV_DIRTY', 'платежі: нові правила'); }
@@ -5187,6 +5189,7 @@ function invoiceCfoLink(body){
 function _invCfoLinkFromMessage(msg){
   var chat = msg && msg.chat || {};
   if (chat.type !== 'private') return null;
+  var pl = _payPayerLink(msg); if (pl) return pl;   // v7.821
   var m = /^\/start\s+(\S+)/.exec(String(msg.text || ''));
   var want = CacheService.getScriptCache().get('inv_cfo_link');
   if (!m || !want || m[1] !== want) return {ok:true, ignored:'private'};
@@ -12287,7 +12290,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.820', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.821', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -24943,7 +24946,7 @@ function _payDecide(d, ctx){
   var tax = {'1':1, '2':2, '3':3, 'загальна':9}[String(d.payee_tax || '').trim().toLowerCase()] || 0;
   if (d.doc === 'витяг') return /^\d{10}$/.test(code) && _payCodeOk(code) && tax ? {tax:{code:code, group:tax}} : {hold:'витяг не вдалося прочитати: немає коду або групи'};
   if (d.doc === 'інше') return {skip:'не рахунок'};
-  if (Number(d.invoices) > 1) return {hold:'у файлі кілька рахунків — надішліть кожен окремо'};
+  if (Number(d.invoices) > 1) return {hold:'у файлі кілька рахунків, а платіж робиться за одним'};
   var lack = []; if (!String(d.payee_name || '').trim()) lack.push('назви отримувача'); if (!iban) lack.push('IBAN'); if (!code) lack.push('коду отримувача'); if (!kop) lack.push('суми'); if (!String(d.number || '').trim()) lack.push('номера рахунку');
   if (lack.length) return {hold:'у рахунку не видно: ' + lack.join(', ')};
   if (!_pbIbanOk(iban)) return {hold:'IBAN прочитано з помилкою (не сходиться контрольна сума): ' + iban};
@@ -24970,7 +24973,7 @@ function _payDecide(d, ctx){
     var g = tax || (ctx.tax && ctx.tax.group) || 0, goods = d.kind === 'товар';
     if (g === 1) return {hold:'ФОП 1 групи не може працювати з юрособою'};
     if (g === 2 && !goods) return {hold:'ФОП 2 групи виставив юрособі послугу або оренду — так не можна. Потрібен ФОП 3 групи або юрособа'};
-    if (!g && !goods) return {hold:'ФОП надає послугу, а його група невідома. Нехай директор надішле в бот витяг платника єдиного податку', needTax:code};
+    if (!g && !goods) return {hold:'ФОП виставив послугу юрособі, а його групу єдиного податку ще не перевірено', needTax:code};
   }
   var acc = _payAccount(comp, ctx.loc, ctx.paid || [], ctx.reqRows);
   var en = String(d.energy || '').trim().toLowerCase() === 'так' && !person ? _payEnergy(comp, ctx.balRows, ctx.enUsed) : null, enKop = en ? Math.min(en.kop, kop) : 0;
@@ -25061,7 +25064,7 @@ function _payAutoSweep(deadline){
         else if (!o2){ os = 'частково'; oi.why = 'другий платіж на ' + pl.rest + ' грн не набрано, наберіть вручну'; }
         else if (o2.state !== 'збережено'){ os = 'частково'; oi.why = 'другий платіж на ' + pl.rest + ' грн під питанням, перевірте в Приват24'; }
         else oi.sum = (_payKop(old.sum) + _payKop(pl.rest)) / 100; }
-      put({st:os, why:oi.why}); _payTell(sh, H, q.r + 1, os, oi); return; }
+      put({st:os, name:oi.name.slice(0, 80), sum:oi.sum, why:oi.why}); _payTell(sh, H, q.r + 1, os, oi); return; }
     put({st:'читання', n:q.n + 1, allow:q.allow, prev:q.prev});
     var rd = _payRead(row, H, comps);
     if (!rd.ok){ if (q.n + 1 < 3){ left++; return; } put({st:'стоїть', why:rd.error}); _payTell(sh, H, q.r + 1, 'стоїть', {why:rd.error, loc:loc, id:q.id}); return; }
@@ -25073,7 +25076,7 @@ function _payAutoSweep(deadline){
       if (x.tax && !x.pay) Object.keys(st).forEach(function(k){ if (k.indexOf('PBPAYI_') === 0 && String(st[k]).indexOf('"tax":"' + x.tax.code + '"') > 0){ P.deleteProperty(k); left++; } });   // є витяг → рахунки цього ФОП перевіряємо знову
       return; }
     var info = {name:String(d.payee_name || ''), sum:_payKop(d.amount) / 100, loc:loc, id:q.id, payer:x.payer || String(d.payer_name || '')};
-    if (x.hold){ put({st:'стоїть', why:x.hold, tax:x.needTax || '', same:!!x.same}); info.why = x.hold; if (q.prev !== x.hold) _payTell(sh, H, q.r + 1, 'стоїть', info); return; }
+    if (x.hold){ put({st:'стоїть', name:info.name.slice(0, 80), sum:info.sum, why:x.hold, tax:x.needTax || '', same:!!x.same}); info.why = x.hold; if (q.prev !== x.hold) _payTell(sh, H, q.r + 1, 'стоїть', info); return; }
     var SK = 'PBPAYS_' + q.id, js = {code:code, number:String(d.number || ''), kop:_payKop(d.amount), doc:d.doc, on:new Date().toISOString(), rest:x.rest ? x.rest.amount : ''};
     P.setProperty(SK, JSON.stringify(js));   // до банку: обрив не загубить пам'ять про платіж
     x.pay.dryRun = false; var eu = null, EK = x.energy ? 'PBENG_' + x.energy.acc : '';
@@ -25088,9 +25091,9 @@ function _payAutoSweep(deadline){
       x.rest.dryRun = false; var r2 = _pbPayCreate(x.rest, 'бот'); if (r2.state === 'зайнято') r2 = _pbPayCreate(x.rest, 'бот');
       if (r2.state !== 'збережено'){ fin = 'частково'; res = {state:r2.state, error:'другий платіж на ' + x.rest.amount + ' грн ' + (r2.state === 'невідомо' ? 'під питанням, перевірте в Приват24' : 'не збережено, наберіть вручну') + ': ' + (r2.error || r2.state)}; }
     } else if (x.rest && fin === 'невідомо') res.error = (res.error || '') + '. Другий платіж на ' + x.rest.amount + ' грн не набирали';
-    put({st:fin, why:res.error || '', doc:x.pay.docNumber});
+    put({st:fin, name:info.name.slice(0, 80), sum:(_payKop(x.pay.amount) + (x.rest ? _payKop(x.rest.amount) : 0)) / 100, why:res.error || '', warn:q.prev ? 'перевірте, чи не набрали вручну' : '', doc:x.pay.docNumber});
     if (fin === 'стоїть') P.deleteProperty(SK); else { js.id = q.id; js.fresh = true; js.at = 'сьогодні'; js.status = fin; prior.push(js); }
-    info.why = (res.state === 'відмова' && fin === 'стоїть' ? 'банк відмовив: ' : '') + (res.error || ''); info.pay = x.pay; info.rest = x.rest; info.sum = (_payKop(x.pay.amount) + (x.rest ? _payKop(x.rest.amount) : 0)) / 100; info.warn = (q.prev ? ['раніше було «не збережено»: перевірте, чи не набрали цей платіж вручну'] : []).concat(x.warn); _payTell(sh, H, q.r + 1, fin, info);
+    info.why = (res.state === 'відмова' && fin === 'стоїть' ? 'банк відмовив: ' : '') + (res.error || ''); info.pay = x.pay; info.rest = x.rest; info.sum = (_payKop(x.pay.amount) + (x.rest ? _payKop(x.rest.amount) : 0)) / 100; info.warn = (q.prev ? ['раніше був під питанням: перевірте, чи не набрали цей платіж вручну'] : []).concat(x.warn); _payTell(sh, H, q.r + 1, fin, info);
   }
   if (left){ if (!P.getProperty('INV_DIRTY')) P.setProperty('INV_DIRTY', PAY_DIRTY); } else if (mineD && P.getProperty('INV_DIRTY') === PAY_DIRTY) P.deleteProperty('INV_DIRTY');
   return {ok:true, done:done, left:left};
@@ -25098,13 +25101,68 @@ function _payAutoSweep(deadline){
 // Чиста: текст для CFO
 function _payText(st, o){
   var esc = function(x){ return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-  var head = {'збережено':'✅ Збережено в Приваті, можна проводити', 'невідомо':'❗️ Банк не відповів. Перевірте в Приват24, чи є цей платіж', 'частково':'❗️ Збережено лише перший платіж із двох', 'стоїть':'⛔️ Не збережено'}[st];
+  var head = {'збережено':'✅ Збережено в Приваті, можна проводити', 'невідомо':'❗️ Банк не відповів. Перевірте в Приват24, чи є цей платіж', 'частково':'❗️ Збережено лише перший платіж із двох', 'стоїть':'❓ Платіж під питанням'}[st];
   return ['<b>' + head + '</b>', esc([o.name || 'отримувача не прочитано', o.sum ? _invMoneyUa(o.sum) + ' грн' : '', o.loc].filter(Boolean).join(' · ')), o.pay ? 'Платить: ' + esc(o.payer) + (o.rest ? '\n1) ' + esc(o.pay.amount) + ' грн з …' + esc(o.pay.payerAccount.slice(-6)) + ' (енергозбереження)\n2) ' + esc(o.rest.amount) + ' грн з …' + esc(o.rest.payerAccount.slice(-6)) : ', рахунок …' + esc(o.pay.payerAccount.slice(-6))) + '\n' + esc(o.pay.purpose) : '',
-    st !== 'збережено' && o.why ? 'Причина: ' + esc(o.why) : '', (o.warn || []).map(function(w){ return '⚠️ ' + esc(w); }).join('\n')].filter(Boolean).join('\n');
+    st !== 'збережено' && o.why ? 'Що не ясно: ' + esc(o.why) : '', (o.warn || []).map(function(w){ return '⚠️ ' + esc(w); }).join('\n')].filter(Boolean).join('\n');
 }
 function _payTell(sh, H, rowNum, st, o){
   try { var c = H.indexOf('лог') + 1; if (c > 0){ var cell = sh.getRange(rowNum, c); cell.setValue((String(cell.getValue() || '') + ' · Приват: ' + st + (o.pay ? ' ' + o.pay.docNumber + ', ' + o.pay.amount + ', з …' + o.pay.payerAccount.slice(-6) + ' на …' + o.pay.recipientAccount.slice(-6) + (o.rest ? ' + ' + o.rest.docNumber + ', ' + o.rest.amount + ', з …' + o.rest.payerAccount.slice(-6) : '') : '') + (o.why ? ' — ' + o.why : '')).slice(0, 900)); } } catch(e){ _tgErr('pay:log', e); }
-  try { var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()); if (to) _invSend(to, _payText(st, o)); } catch(e2){ _tgErr('pay:tell', e2); }
+  _paySend(_payText(st, o));
+}
+// ── Хто бачить: CFO і людина, яка проводить платежі (особистий чат INVOICE_PAYER_CHAT_ID). У групу не пишемо. ──
+function _paySend(text){
+  var g = _invChatId(), a = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), g), b = _invCfoTarget(_invProp('INVOICE_PAYER_CHAT_ID'), g), n = 0;
+  [a, b === a ? '' : b].forEach(function(to){ if (!to) return; try { var r = _invSend(to, text); if (r && r.ok) n++; else _tgErr('pay:tell', String((r && r.description) || 'не надіслано')); } catch(e){ _tgErr('pay:tell', e); } });
+  return n;
+}
+var PAY_LINK_DAYS = 3;
+// Раз: одноразове посилання для Влада йде CFO в особисті, вона пересилає. Маршруту в API немає навмисно.
+function _payPayerInvite(){
+  var P = PropertiesService.getScriptProperties(), old = {}; if (P.getProperty('INVOICE_PAYER_CHAT_ID')) return;
+  try { old = JSON.parse(P.getProperty('PBPAYER_LINK') || '{}'); } catch(_o){}
+  if (old.used || (old.at && Date.now() - old.at < PAY_LINK_DAYS * 86400000)) return;
+  var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId()), me = to ? _invApi('getMe', {}) : null, un = me && me.ok && me.result && me.result.username; if (!un) return;
+  var code = 'pay' + Utilities.getUuid().replace(/-/g, ''); P.setProperty('PBPAYER_LINK', JSON.stringify({code:code, at:Date.now()}));
+  var r = _invSend(to, 'Перешліть це Владу. Він натисне «Start» і бачитиме те саме, що й ви: які платежі збережено, а які під питанням і чому.\nhttps://t.me/' + un + '?start=' + code);
+  if (!r || !r.ok) P.deleteProperty('PBPAYER_LINK');
+}
+// «/start pay…» в особистому чаті → сюди теж ідуть повідомлення про платежі. Код одноразовий.
+function _payPayerLink(msg){
+  var m = /^\/start\s+(pay[0-9a-f]{32})$/.exec(String((msg && msg.text) || '').trim()); if (!m) return null;
+  var P = PropertiesService.getScriptProperties(), w = {}; try { w = JSON.parse(P.getProperty('PBPAYER_LINK') || '{}'); } catch(_e){}
+  if (!w.code || w.code !== m[1] || Date.now() - w.at > PAY_LINK_DAYS * 86400000) return {ok:true, ignored:'private'};
+  var g = _invChatId(), id = _invCfoTarget(String((msg.chat || {}).id || ''), g), cfo = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), g); if (!id) return {ok:true, ignored:'private-bad-id'};
+  if (id === cfo){ _invSend(id, 'Це посилання для Влада, перешліть його.'); return {ok:true, ignored:'cfo'}; }   // код лишається дійсним
+  P.setProperty('INVOICE_PAYER_CHAT_ID', id); P.setProperty('PBPAYER_LINK', JSON.stringify({used:1}));
+  _invSend(id, '✅ Підключено. Сюди приходитимуть платежі з бота рахунків: ✅ збережено в Приваті або ❓ під питанням, з причиною. О 15:45 — список за день.');
+  if (cfo) _invSend(cfo, '✅ Список платежів тепер бачить ще: ' + _htmlEsc([(msg.from || {}).first_name, (msg.from || {}).last_name].filter(Boolean).join(' ') || 'без імені'));
+  return {ok:true, linked:true};
+}
+// Чиста: список за день. items: [{name, sum, loc, st, why}]
+function _payListText(items, dmy){
+  var esc = function(x){ return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }, line = function(x){ return '• ' + esc([String(x.name || 'отримувача не прочитано').slice(0, 60), x.sum ? _invMoneyUa(x.sum) + ' грн' : '', x.loc].filter(Boolean).join(' · ')); };
+  var ok = items.filter(function(x){ return x.st === 'збережено'; }), q = items.filter(function(x){ return x.st !== 'збережено'; }), cut = function(a, f){ return a.slice(0, 15).map(f).concat(a.length > 15 ? ['… і ще ' + (a.length - 15)] : []); };
+  return ['<b>Платежі на ' + dmy + '</b>', ok.length ? '\n<b>✅ Збережено, проводити: ' + ok.length + '</b>\n' + cut(ok, function(x){ return line(x) + (x.warn ? '\n   ⚠️ ' + esc(x.warn) : ''); }).join('\n') : '', q.length ? '\n<b>❓ Під питанням: ' + q.length + '</b>\n' + cut(q, function(x){ return line(x) + '\n   ' + esc(String(x.why || '').slice(0, 160)); }).join('\n') : ''].filter(Boolean).join('\n');
+}
+// Раз на день о 15:45 (Київ): що набрано сьогодні і що досі під питанням (не оплачено й не відхилено).
+function _payDayList(now){
+  if (!_pbAutoOn()) return 0;
+  var P = PropertiesService.getScriptProperties(), z = 'Europe/Kiev', d = new Date(now), day = Utilities.formatDate(d, z, 'yyyy-MM-dd'), hm = Utilities.formatDate(d, z, 'HH:mm');
+  if (hm < '15:45' || hm > '18:00' || P.getProperty('PBPAY_LIST') === day) return 0;
+  P.setProperty('PBPAY_LIST', day);
+  var sh = _invSheet(false); if (!sh || sh.getLastRow() < 2) return 0;
+  var v = sh.getDataRange().getValues(), H = v[0].map(String), g = function(r, n){ var i = H.indexOf(n); return i < 0 || r[i] == null ? '' : r[i]; }, st = P.getProperties(), sent = function(i){ return ['', 'D'].reduce(function(a, x){ var z0 = null; try { z0 = JSON.parse(st['PBPAY_R' + i + x] || 'null'); } catch(_z){} return a + (z0 ? _payKop(z0.sum) : 0); }, 0) / 100; }, items = [], dmy = Utilities.formatDate(d, z, 'dd.MM.yyyy');
+  for (var r = 1; r < v.length; r++){
+    var id = Number(g(v[r], 'invoice_id')), s = String(g(v[r], 'статус')).trim(); if (!(id > PAY_AUTO_FROM) || s === INV_ST.PAID || s === INV_ST.REJECTED) continue;
+    var o = null, w = null; try { o = JSON.parse(st['PBPAYI_' + id] || 'null'); w = JSON.parse(st['PBPAYS_' + id] || 'null'); } catch(_j){}
+    if (o && o.st === 'пропуск') continue;
+    if (!o || o.st === 'читання') o = {st:'стоїть', why:'програма ще читає рахунок'};
+    if (o.st === 'збережено' && !(w && Utilities.formatDate(new Date(w.on), z, 'yyyy-MM-dd') === day)) continue;
+    items.push({name:o.name || g(v[r], 'постачальник'), sum:o.sum || sent(id) || _payKop(g(v[r], 'сума')) / 100, warn:o.st === 'збережено' ? o.warn || '' : '', loc:String(g(v[r], 'локація')).trim(), st:o.st, why:o.why || (o.st === 'невідомо' ? 'банк не відповів, перевірте в Приват24' : '')});
+  }
+  if (!items.length) return 0;
+  var part = '', n = 0; _payListText(items, dmy).split('\n').forEach(function(l){ if ((part + l).length > 3500){ n += _paySend(part); part = ''; } part += (part ? '\n' : '') + l; });   // ліміт Telegram 4096
+  return n + (part ? _paySend(part) : 0);
 }
 // POST {action:'bankPaymentAuto', set?:'on'|'off', retry?:id} — вхід CFO: стан, вимкнути, повторити незбережену заявку.
 function bankPaymentAuto(body){
