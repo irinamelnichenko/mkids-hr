@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.816
+// m.kids CRM — Google Apps Script v7.818
+// v7.818: bankPaymentSave — зберегти платіж у Приват24 БЕЗ підпису (лише CFO; без dryRun:false — тільки перевірка), CFO 29.12.2026.
 // v7.816: переплата, що випадково дорівнює знижці місяця, більше не вважається врахованою в бюджеті (_invCarryInBudget), і доданок знижки у формулі бюджету — теж (_invTermsLessDisc).
 //   Текст Viber / PDF = список рахунків: онлайн-сума (_onlineFor), бюджет минулого місяця в _invCarryInBudget, інше написання імені в Payment (_invRowKey).
 // v7.815: без дати договору в картці відпустку й лікарняний не зберігаємо (_absValidateNew + форма clients.html), CFO 28.12.2026.
@@ -12279,7 +12280,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.816', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.818', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12597,6 +12598,7 @@ function doPost(e) {
     else if (body.action === 'setLocGeo')                 result = setLocGeo(body);             // v7.371 точка локації
     else if (body.action === 'cashAdd')                   result = cashAdd(body);               // v7.373 готівка (CFO, dryRun)
     else if (body.action === 'cashCancel')                result = cashCancel(body);            // v7.373 скасування готівки
+    else if (body.action === 'bankPaymentSave')           result = bankPaymentSave(body);       // платіж без підпису в Приват24 (CFO; без dryRun:false — лише перевірка)
     else if (body.action === 'bankTokenSet')              result = bankTokenSet(body);          // v7.375 банк: токен (CFO; перевірка з Google)
     else if (body.action === 'bankBalancesRefresh')       result = bankBalancesRefresh(body);   // v7.712 «🔄 Оновити залишки» (CFO)
     else if (body.action === 'cfgReportWrite')            result = cfgReportWrite(body);        // v7.729 звіт у вкладку CONFIG з білого списку (CFO)
@@ -24785,6 +24787,64 @@ function bankTokenSet(body){
   _pbSaveTokens(all);
   return {ok:true, key:key, label:label, masked:_pbMask(token), googleAccess:true,
           bankServerTime:(st.json.settings || {}).server_date_time || '', accounts:accs};
+}
+// ═══ ПЛАТІЖ БЕЗ ПІДПИСУ — ПриватБанк API 3.0.0, розділ 4 (payment/create): платіж стає «Збережено» в Приват24 ═══
+// Підпису, видалення й відправлення тут немає навмисно: проводить людина в Приват24.
+// Чиста (тест): перевірка й тіло запиту. b: {payerAccount, recipientAccount, recipientCode, recipientName, amount:"123.45", purpose, docNumber}
+function _pbIbanOk(x){
+  if (!/^UA\d{27}$/.test(x)) return false;
+  var t = x.slice(4) + '3010' + x.slice(2, 4), m = 0; for (var i = 0; i < t.length; i++) m = (m * 10 + Number(t[i])) % 97;
+  return m === 1;
+}
+function _pbPayBody(b){
+  b = b || {};
+  var c = function(v){ return String(v == null ? '' : v).replace(/\s+/g, '').toUpperCase(); }, from = c(b.payerAccount), to = c(b.recipientAccount), code = c(b.recipientCode);
+  var name = String(b.recipientName || '').trim(), purpose = String(b.purpose || '').trim(), sum = String(b.amount == null ? '' : b.amount), doc = String(b.docNumber || '').toUpperCase();
+  if (!_pbIbanOk(from)) return {ok:false, error:'IBAN платника хибний'};
+  if (!_pbIbanOk(to)) return {ok:false, error:'IBAN отримувача хибний'};
+  if (from === to) return {ok:false, error:'платник і отримувач — той самий рахунок'};
+  if (!/^(\d{8}|\d{10})$/.test(code) || /^0+$/.test(code)) return {ok:false, error:'код отримувача: 8 або 10 цифр'};
+  if (!name) return {ok:false, error:'немає назви отримувача'};
+  if (!/^\d{1,9}\.\d{2}$/.test(sum) || !(Number(sum) > 0)) return {ok:false, error:'сума у форматі 123.45'};
+  if (purpose.length < 5 || purpose.length > 420) return {ok:false, error:'призначення: від 5 до 420 знаків'};
+  if (!/^[A-Z0-9]{1,10}$/i.test(doc)) return {ok:false, error:'номер документа: до 10 латинських літер і цифр'};
+  return {ok:true, body:{document_number:doc, payer_account:from, recipient_account:to, recipient_nceo:code, payment_naming:name,
+    payment_amount:sum, payment_ccy:'UAH', payment_destination:purpose, document_type:'cr'}};
+}
+// Чиста (тест): відповідь банку → стан. Немає чіткої відповіді → 'невідомо': платіж міг створитися, повторювати не можна.
+function _pbPayResult(code, txt){
+  var j = null; try { j = JSON.parse(txt); } catch(_p){}
+  if (code >= 200 && code < 300 && j && j.payment_ref) return {ok:true, state:'збережено', ref:String(j.payment_ref)};
+  var msg = (j && [j.message, j.serviceCode].filter(Boolean).join(', ')) || ('HTTP ' + code);
+  if (code >= 400 && code < 500 && code !== 408) return {ok:false, state:'відмова', code:code, error:msg};
+  return {ok:false, state:'невідомо', code:code, error:msg + ' — перевірте в Приват24, чи платіж не зберігся'};
+}
+// POST {action:'bankPaymentSave', actorId, …поля _pbPayBody, dryRun:true|false}. Без dryRun:false — лише перевірка, у банк нічого не йде.
+function bankPaymentSave(body){
+  body = body || {};
+  // Лише перевірений вхід CFO: actorId із запиту тут не доказ (обхід — рецензія 29.12.2026). Тестові й видані токени (t:1) — ні.
+  if (!_CURRENT_AUTH || _CURRENT_AUTH.t === 1 || !_bankCfo(_CURRENT_AUTH.id)) return {ok:false, code:'PERM_DENIED', error:'Лише вхід CFO'};
+  var p = _pbPayBody(body); if (!p.ok) return p;
+  var B = p.body, all = _pbTokens(), key = Object.keys(all).filter(function(k){ return Object.keys(all[k].accounts || {}).some(function(a){ return String(a).replace(/\s+/g, '').toUpperCase() === B.payer_account; }); })[0];
+  if (!key) return {ok:false, error:'рахунок платника не підключено до банку'};
+  var P = PropertiesService.getScriptProperties(), mem = 'PBPAY_' + B.document_number;
+  var twin = 'PBPAYH_' + _md5hex([B.payer_account, B.recipient_account, B.recipient_nceo, B.payment_amount, B.payment_destination].join('|'));
+  var was = function(){ return P.getProperty(mem) || P.getProperty(twin) || ''; };
+  if (body.dryRun !== false) return {ok:true, dryRun:true, payer:all[key].label, body:B, was:was()};
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return {ok:false, error:'зайнято, спробуйте ще раз'};
+  try {
+    if (was()) return {ok:false, state:'дубль', error:'такий платіж уже надсилали в банк', was:was()};
+    var note = function(st, ref){ var v = JSON.stringify({at:new Date().toISOString(), by:_CURRENT_AUTH.id, doc:B.document_number, sum:B.payment_amount, state:st, ref:ref || ''}); P.setProperty(mem, v); P.setProperty(twin, v); };
+    note('надсилається');   // до запиту: обрив не дасть надіслати вдруге
+    var res;
+    try {
+      var r = UrlFetchApp.fetch('https://acp.privatbank.ua/api/proxy/payment/create', {method:'post', muteHttpExceptions:true, followRedirects:false,
+        contentType:'application/json;charset=utf8', headers:{'token':all[key].token, 'User-Agent':'mkids-hr'}, payload:JSON.stringify(B)});
+      res = _pbPayResult(r.getResponseCode(), r.getContentText('UTF-8'));
+    } catch(e){ res = _pbPayResult(0, ''); }
+    if (res.state === 'відмова'){ P.deleteProperty(mem); P.deleteProperty(twin); } else note(res.state, res.ref);
+    res.payer = all[key].label; res.docNumber = B.document_number; return res;
+  } finally { lock.releaseLock(); }
 }
 // GET ?action=bankStatus&actorId= — токени (маска), рахунки, останнє покриття по кожному рахунку.
 function bankStatus(params){
