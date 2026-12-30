@@ -1156,7 +1156,7 @@ function _hrHireStep(o, rev, signed){   // що робити далі із за�
   if (!_hrDocDone(o)) return {t:'👉 <b>Далі:</b> заявку ' + n + ' прийнято, але наказу ще немає' + (/^не сформовано/.test(o['Наказ']) ? ' (' + _hrE(o['Наказ']) + ')' : '') + '.' + (rev ? ' Натисніть «Сформувати наказ».' : ' Його зроблять кадри.'), kb:rev ? _hrReqKb(o) : null};
   var d = _hrDmyToIso(o['Дата з']) >= _hrToday() ? 'До ' + _hrE(o['Дата з']) + ' бухгалтер подає повідомлення в ДПС. Без нього до роботи не допускати.' : 'Перевірте, що повідомлення в ДПС подано до ' + _hrE(o['Дата з']) + '.';
   if (signed) return {t:'👉 <b>Далі:</b> ' + d, kb:null};
-  return {t:'👉 <b>Далі:</b>\n1. Роздрукуйте наказ і бланки, дайте підписати.\n2. Підписані додайте кнопкою нижче.\n3. ' + d, kb:{inline_keyboard:[f]}};
+  return {t:'👉 <b>Далі:</b>\n1. Роздрукуйте наказ і бланки, дайте підписати.\n2. Підписані додайте кнопкою нижче.\n3. ' + d, kb:{inline_keyboard:[f].concat(rev ? _hrReqKb(o).inline_keyboard : [])}};
 }
 function _hrHireTell(o){
   var u = _hrUserByTg(o['DirTgId']); if (!u) return; var s = _hrHireStep(o, _hrReviewerRole(u.role) || Number(u.id) === 1), th = _hrThX(o['DirTgId'], 'hire'), x = {}; if (s.kb) x.reply_markup = s.kb; if (th) x.message_thread_id = Number(th);
@@ -1329,8 +1329,11 @@ function _hrReqText(o){
   return L.join('\n');
 }
 function _hrKindOf(type){ for (var k in HR_KINDS) if (String(type || '').indexOf(HR_KINDS[k].title) === 0) return k; return null; }
-function _hrReqKb(o){ return String(o['Статус'] || HR_ST.NEW) === HR_ST.NEW ? {inline_keyboard:[[{text:'✅ Прийнято', callback_data:'h|ok|' + o['ID']}, {text:'❌ Відхилити', callback_data:'h|no|' + o['ID']}]]}
-  : String(o['Статус']) === HR_ST.OK && !_hrDocDone(o) ? {inline_keyboard:[[{text:'📄 Сформувати наказ', callback_data:'h|doc|' + o['ID']}]]} : {inline_keyboard:[]}; }
+function _hrReqKb(o){
+  var n = String(o['Статус'] || HR_ST.NEW), id = o['ID'], u = [], f = String(o['Папка документів'] || '');
+  if (/^https:\/\//.test(f)) u.push({text:'📁 Документи', url:f}); if (_hrDocDone(o)) u.push({text:'📄 Наказ', url:String(o['Наказ'])});   // v1.30: посилання в тексті картки не помічали
+  return {inline_keyboard:(n === HR_ST.NEW ? [[{text:'✅ Прийнято', callback_data:'h|ok|' + id}, {text:'❌ Відхилити', callback_data:'h|no|' + id}]] : n === HR_ST.OK && !_hrDocDone(o) ? [[{text:'📄 Сформувати наказ', callback_data:'h|doc|' + id}]] : []).concat(u.length ? [u] : [])};
+}
 function _hrRefreshGroupMsg(o){
   var l = _hrJsonProp('HRMSG_' + o['ID']) || (o['TgChatId'] && o['TgMessageId'] ? [[o['TgChatId'], o['TgMessageId']]] : []), r = null;
   l.forEach(function(x){ r = _hrApi('editMessageText', {chat_id:x[0], message_id:Number(x[1]), text:_hrReqText(o), parse_mode:'HTML', disable_web_page_preview:true, reply_markup:_hrReqKb(o)}); });
@@ -2408,7 +2411,7 @@ function _hrTellCfo(id, o, rv){   // чуже рішення — CFO окрем�
   var t = (ok ? '✅ <b>Прийнято</b>' : '❌ <b>Відхилено</b>') + ' · № ' + _hrE(o['ID']) + '\n' + _hrE(o['Тип']) + ': <b>' + _hrE(o['Працівник']) + '</b>, ' + _hrE(o['Локація']) + '\nПодано: ' + _hrE(o['Директор']) + '\nРішення: ' + _hrE(o['Ким опрацьовано'])
     + (o['Причина відхилення'] ? '\nПричина: ' + _hrE(o['Причина відхилення']) : '') + (_hrOneHand(o) ? '\n⚠️ Подала й прийняла заявку одна людина. Гляньте самі.' : '')
     + (ok && w.length ? '\n' + _hrE(w.join('\n')) : '') + (ok ? '\n📄 Наказ: ' + (_hrDocDone(o) ? '<a href="' + _hrE(o['Наказ']) + '">відкрити</a>' : '⚠️ ще немає') : '') + '\n\nУсе, що висить, — напишіть «контроль».';
-  ids.forEach(function(tg){ var th = _hrThX(tg, _hrKindOf(o['Тип'])); _hrSend(tg, t, th ? {message_thread_id:Number(th)} : null); });
+  ids.forEach(function(tg){ var th = _hrThX(tg, _hrKindOf(o['Тип'])); var x = {reply_markup:_hrReqKb(o)}; if (th) x.message_thread_id = Number(th); _hrSend(tg, t, x); });
 }
 function _hrControl(chat){   // «контроль»: що чекає рішення, де немає наказу чи підписів, що вирішено за тиждень
   var rows = _hrReqRows().map(_hrReqObj), docs = _hrSheet(HR_DOCS_SHEET, HR_DOCS_HEADER).getDataRange().getValues().slice(1), today = _hrToday(), L = [], out = [];
@@ -2429,9 +2432,10 @@ function _hrOnCallback(cq){
   var isPriv = !!(msg.chat && msg.chat.type === 'private'), rev = isPriv && /^(ok|no|doc)$/.test(parts[1]);   // rev — кнопки картки в гілці бота
   // v7.748: answerCallbackQuery — ПЕРШИМ, до читання аркушів (у приваті паралельно з прибиранням кнопок)
   var toast = parts[0] !== 'h' || isPriv ? '' : parts[1] === 'ok' ? 'Приймаю…' : parts[1] === 'doc' ? 'Формую наказ…' : parts[1] === 'no' ? 'Напишіть причину наступним повідомленням у гілці' : '';
+  var left = {inline_keyboard:((msg.reply_markup || {}).inline_keyboard || []).map(function(r){ return r.filter(function(b){ return b.url; }); }).filter(function(r){ return r.length; })};   // кнопки-посилання лишаються
   var ans = toast ? {callback_query_id:cq.id, text:toast} : {callback_query_id:cq.id};
-  if (_HR_ACQ) { if (isPriv && !rev && parts[0] === 'h') _hrApi('editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:{inline_keyboard:[]}}); }   // релей уже відповів (acq=1)
-  else if (isPriv && !rev && parts[0] === 'h') _hrApiAll([['answerCallbackQuery', ans], ['editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:{inline_keyboard:[]}}]]);
+  if (_HR_ACQ) { if (isPriv && !rev && parts[0] === 'h') _hrApi('editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:left}); }   // релей уже відповів (acq=1)
+  else if (isPriv && !rev && parts[0] === 'h') _hrApiAll([['answerCallbackQuery', ans], ['editMessageReplyMarkup', {chat_id:chat, message_id:msg.message_id, reply_markup:left}]]);
   else _hrApi('answerCallbackQuery', ans);
   if (parts[0] !== 'h') return {ok:true, ignored:'cb'};
   _hrPtIn(msg);
