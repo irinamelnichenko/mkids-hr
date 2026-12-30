@@ -956,6 +956,16 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
   const d = ['Зарплата', '2027', '01 січень', 'Школа - Сад'];
   check('v7.828 відомості: куди класти', 'лише «Зарплата» → рік → місяць → локація', [Z.path({dir: d, name: 'а'}), Z.path({dir: ['Інше', ...d.slice(1)], name: 'а'}), Z.path({dir: d.slice(1), name: 'а'}), Z.path({dir: [...d.slice(0, 3), 'a/b'], name: 'а'}), Z.path({dir: d, name: ''})].map(Boolean), [true, false, false, false, false]);
 }
+if (src.indexOf('\nfunction _invSoonDue(') >= 0){ // v7.830: відповідь під рахунком за 1–2 хв
+  const S = new Function('var INV_BATCH = 5;' + /\nvar INV_SOON_MS[^\n]*/.exec(src)[0] + '\n' + ['_invSoonDue', '_invRunFree', '_invMore', '_payLocLate'].map(fn).join('\n') + ';return {_invSoonDue, _invRunFree, _invMore, _payLocLate};')(), now = 1e12;
+  check('v7.830 швидка відповідь: коли запускати', 'лише замовлене й коли настав час; два проходи одночасно — ні; обірваний прохід не блокує назавжди',
+    [S._invSoonDue(null, now, now), S._invSoonDue(String(now + 1), now, now), S._invSoonDue(String(now - 5), now, now), S._invSoonDue(String(now - 5), now, now - 90000), S._invRunFree(null, now), S._invRunFree(String(now - 60000), now), S._invRunFree(String(now - 400000), now)], [false, false, true, false, true, false, true]);
+  check('v7.830 швидка відповідь: продовження', 'повна пачка, невдале читання або недороблені платежі — ще прохід; вхолосту — ні',
+    [S._invMore(null, null), S._invMore({processed: 1, items: [{ok: true}]}, {done: 1, left: 0}), S._invMore({processed: 5}, null), S._invMore({processed: 1, more: true}, null), S._invMore({processed: 1, items: [{ok: false}]}, null), S._invMore(null, {done: 3, left: 2}), S._invMore(null, {done: 0, left: 2})], [false, false, true, true, true, true, false]);
+  const w = {st: 'стоїть', why: 'не ясно, з якого рахунку «ТОВ Приклад» платити: не вказано локацію'};
+  check('v7.830 локацію дописали пізніше', 'перевіряємо знову лише такий рахунок', [S._payLocLate(w, 'Пуща'), S._payLocLate(w, ''), S._payLocLate({st: 'стоїть', why: 'інше'}, 'Пуща'), S._payLocLate({st: 'збережено', why: w.why}, 'Пуща'), S._payLocLate(null, 'Пуща')], [true, false, false, false, false]);
+  check('v7.830 не рахунок', 'бот відповідає, а не мовчить; причина без локації — та сама, яку шукаємо', [/ss = x\.skip \? 'стоїть' : 'витяг'/.test(fn('_payAutoSweep')), /': не вказано локацію'/.test(fn('_payDecide')), /sh\.appendRow\(row\);[\s\S]*_invSoon\(\)/.test(fn('tgInvoiceWebhook')), /finally \{ P\.deleteProperty\('INV_RUN'\)/.test(fn('_invoiceQueueTick__impl'))], [true, true, true, true]);
+}
 { // v7.826: оренда у фізособи — ПДФО і військовий збір окремими платежами
   const R = new Function(['_pbIbanOk', '_payTreasuryPick', '_payRentTax', '_payKop', '_payTaxDue'].map(fn).join('\n') + '\nreturn {pick:_payTreasuryPick, tax:_payRentTax, due:_payTaxDue};')();
   const ib = (t) => 'UA' + String(98n - BigInt(t + '301000') % 97n).padStart(2, '0') + t, A1 = ib('8999980333139000000000001'), A2 = ib('8999980313121000000000002'), A3 = ib('8999980333139000000000003');
@@ -1607,7 +1617,7 @@ if (src.indexOf('\nfunction _invPrecheckBlock(') >= 0){
       _exportAttendanceCore: (p) => { EXPORTS.push(p.loc + ' ' + p.year + '-' + p.month); if (duringExport){ const f = duringExport; duringExport = null; f(); } return {ok: true}; },
     };
     const code = varLine('_DOP_EXP_LOCKED') + '\n' + src.match(/\nvar DOP_EXP_MUTEX_KEY[^\n]*\n/)[0] + varLine('DOP_REJECT_SHEET') + '\n' +
-      ['_dopMutexTry', '_dopMutexTouch', '_dopMutexRelease', '_dopQueueAdd', '_dopQueueTargets', '_dopQueueEnsureTrigger', 'dopExportQueueRun', '_dopExpLocked', '_attRejectLog', 'bulkAttendanceMarks'].map(fn).join('\n') +
+      ['_dopMutexTry', '_dopMutexTouch', '_dopMutexRelease', '_dopQueueAdd', '_dopQueueTargets', '_dopQueueEnsureTrigger', 'dopExportQueueRun', '_dopExportQueueRun__impl', '_dopExpLocked', '_attRejectLog', 'bulkAttendanceMarks'].map(fn).join('\n') +
       ';function _ownerNew(){ return false; } return {dopExportQueueRun, _dopExpLocked, bulkAttendanceMarks, _dopQueueAdd};';
     const X = new Function(...Object.keys(env), code)(...Object.values(env));
     const realNow = Date.now; let NOW = 1e12; Date.now = () => NOW;
@@ -4832,7 +4842,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const im = fn('_aggregatePaymentsYearlyImpl');
   check('Оплати-Рік v7.800: збій видно', 'без _publishAggregate; помилка й попередження — у TG_Err; запис під локом', [/_publishAggregate\(/.test(im), (im.match(/_tgErr\(/g) || []).length, im.indexOf('waitLock') < im.indexOf('setValues'), /_tgErr\('aggregatePayments'/.test(fn('_aggregatePayments__impl'))], [false, 2, true, true]);
 
-  const names = ['_ownerNew', '_ownerOff', '_ownerGate', 'setOwnerSwitch', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue', '_rcPendIngest', '_opxPendIngest', 'syncCardGroupsFromPayment', '_dopExpLocked', 'dopExportQueueRun', 'exportMealToPayments', 'exportVacationDiscountToPayments', 'exportPredmetnykyToSalary', 'exportPredmetnyToSalary', '_nightlyVacExportGuarantee__impl', '_nightlyExportGuarantee__impl', '_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_promoNightly__impl', '_aggregatePayments__impl', '_aggregateOneLoc'];
+  const names = ['_ownerNew', '_ownerOff', '_ownerGate', 'setOwnerSwitch', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue', '_rcPendIngest', '_opxPendIngest', 'syncCardGroupsFromPayment', '_dopExpLocked', 'dopExportQueueRun', '_dopExportQueueRun__impl', 'exportMealToPayments', 'exportVacationDiscountToPayments', 'exportPredmetnykyToSalary', 'exportPredmetnyToSalary', '_nightlyVacExportGuarantee__impl', '_nightlyExportGuarantee__impl', '_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_promoNightly__impl', '_aggregatePayments__impl', '_aggregateOneLoc'];
   // будь-яке звернення далі перемикача → TOUCH (усі інші імена — пастки)
   const mk = (st0, auth) => { const s0 = Object.assign({}, st0), P = {getProperty: (k) => (k in s0 ? s0[k] : null), setProperty: (k, v) => { s0[k] = v; }};
     const own = new Set(names.concat(['env', 'OWNER_KEYS', 'RC_OWNER_ACT_RE', 'NEW_SYSTEM_URL', '_roleKey', 'PropertiesService', '_CURRENT_AUTH', 'String', 'Number', 'Object', 'JSON', 'Date', 'RegExp', 'Array', 'Math', 'undefined']));
@@ -4852,7 +4862,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const src0 = (f) => /_ownerNew\('(RC|EXPORT)_OWNER'\)/.test(fn(f));
   const D = [{}, {RC_OWNER: 'old', EXPORT_OWNER: 'old'}, {RC_OWNER: 'NEW', EXPORT_OWNER: '1'}].map((x) => { const m = mk(x).F; return [m._ownerNew('RC_OWNER'), m._ownerNew('EXPORT_OWNER'), m._ownerGate('rcPendApply')]; });
   check('Перемикачі v7.800: за замовчуванням old', 'немає властивості / old / будь-що, крім new — стара працює; кожна функція має перевірку; нічого не зупиняється саме',
-    {D, all: names.slice(4).every(src0), def: def({}).filter((f) => ['_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue'].indexOf(f) < 0)},
+    {D, all: names.slice(4).filter((f) => f !== 'dopExportQueueRun').every(src0), def: def({}).filter((f) => ['_vacGuardRunBatch', '_expGuardRunBatch', '_guardPiggy', '_auditExpPiggy', '_rcAutoPiggy', '_rcPendPiggy', '_opxAutoPiggy', '_rcAutoQueue'].indexOf(f) < 0)},
     {D: [[false, false, null], [false, false, null], [false, false, null]], all: true, def: []});
   const g = mk(RC).F._ownerGate, dry = mk(EX);
   let dr = ''; try { dry.F._dopExpLocked({dryRun: true}, () => { dr = 'прев\'ю'; return {ok: true}; }); } catch (e) { dr = e.message; }

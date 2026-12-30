@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.829
+// m.kids CRM — Google Apps Script v7.830
+// v7.830: відповідь «набрано» / «під питанням» під кожним файлом групи рахунків за 1–2 хв (_invSoon), також коли це не рахунок; локацію дописали пізніше — перевіряємо знову.
 // v7.829: Payment 2027 — примітки як у 2026 (договір, знижка), без історії; ціна — та, що діє в місяці; виняток відпустки Preschool (Бігова); відмітка manualDisc — знижку вже записано вручну
 // v7.828: закрита сторінка зарплати нової системи — відомості в папку БУХГАЛТЕРІЯ (zpSave), податки із зарплати в Приват24 без підпису (zpTaxSave). Лише службовий токен.
 // v7.826: оренда у фізособи — ПДФО і військовий збір набираються окремими платежами одразу за орендою.
@@ -3687,7 +3688,7 @@ function tgInvoiceWebhook(e){
     }
     // v7.343: текст групи — можливий підпис до файлу (наступне повідомлення / reply). Зберігаємо й прив'язуємо.
     if(!fileId){
-      if(msg.text){ _invDirty('підпис'); return _invOnTextMessage(msg, chatId, isEdit); }   // v7.650: текст групи рахунків — можливий підпис
+      if(msg.text){ _invDirty('підпис'); var _tr = _invOnTextMessage(msg, chatId, isEdit); _invDirty('підпис'); return _tr; }   // v7.650: текст групи рахунків — можливий підпис
       return {ok:true, kind:'ignored'};
     }
     _invDirty(isEdit ? 'правка файлу' : 'нова заявка');   // v7.650
@@ -3697,6 +3698,7 @@ function tgInvoiceWebhook(e){
       var rowsE = _invRowsByMessageIds(shE, hdrE, [String(msg.message_id||'')]);
       if(rowsE.length){
         if(trim(msg.caption||'')) _invApplyCaption(shE, hdrE, rowsE[0], msg.caption, 'правка підпису', false);
+        _invDirty('правка файлу'); _invSoon();   // v7.830: підпис уже в аркуші
         return {ok:true, kind:'invoice-edit', rows:rowsE.length};
       }
     }
@@ -3738,6 +3740,7 @@ function tgInvoiceWebhook(e){
       }
       _invOnFileMessage(msg, chatId);
     } catch(_ce){ _tgErr('inv:caption', _ce); }
+    _invDirty('нова заявка'); _invSoon();   // v7.830: ще раз, коли рядок уже в аркуші — прохід, що йшов у цю мить, міг стерти позначку
 
     // v7.319: БОТ МОВЧИТЬ. Жодних підтверджень і попереджень у групу — єдине, що він
     // колись напише, це «✅ Оплачено ДД.ММ» після звірки з випискою (етап 6). Усе інше —
@@ -4257,7 +4260,7 @@ function processInvoiceQueue(body){
     var cId = H.indexOf('invoice_id'), cSt = H.indexOf('статус'), cFile = H.indexOf('file_id');
     var cName = H.indexOf('file_name'), cTries = H.indexOf('спроб');
     if(cId<0 || cSt<0 || cFile<0) return {ok:false, error:'у листі немає колонок invoice_id/статус/file_id'};
-    var out = [], done = 0;
+    var out = [], done = 0, more = false;
     for(var r=1; r<v.length && done<limit; r++){
       var id = String(v[r][cId]||'').trim();
       if(!id) continue;
@@ -4265,13 +4268,15 @@ function processInvoiceQueue(body){
       var st = String(v[r][cSt]||'').trim();
       if(!onlyId && st !== INV_ST.NEW) continue;
       var tries = Number(v[r][cTries]) || 0;
-      if(!onlyId && tries >= INV_MAX_TRIES) continue;
+      if(!onlyId && tries >= INV_MAX_TRIES){ if(!dryRun) sh.getRange(r+1, cSt+1).setValue(INV_ST.ERR); continue; }   // v7.830: тричі обірвалось — «помилка», а не вічне «новий»
+      if(!onlyId && done && Date.now() - _EXEC_T0 > 150000){ more = true; break; }   // v7.830: не до обриву Google
       done++;
+      if(!onlyId && !dryRun && cTries>=0){ sh.getRange(r+1, cTries+1).setValue(tries+1); SpreadsheetApp.flush(); }   // спробу рахуємо до роботи: обрив теж спроба
       var rec = _invProcessRow(sh, H, v[r], r+1, dryRun);
       rec.id = id;
       out.push(rec);
     }
-    return {ok:true, dryRun:dryRun, processed:out.length, items:out};
+    return {ok:true, dryRun:dryRun, processed:out.length, items:out, more:more};
   } catch(e){ _tgErr('inv:queue', e); return {ok:false, error:String(e&&e.message||e)}; }
 }
 
@@ -4391,6 +4396,24 @@ function ensureInvoiceTrigger(body){
 //   OPEX-файли локацій — ~36 с × 288 = 130–190 хв/добу при квоті 90.
 // v7.650: прапорець «є зміни» з причиною (для статистики повних тіків)
 function _invDirty(why){ try { PropertiesService.getScriptProperties().setProperty('INV_DIRTY', String(why || '1')); } catch(_d){} }
+// v7.830: прохід приблизно за хвилину після файлу (за цей час директор дописує локацію). Тригерів у проєкті вже більше за ліміт (20),
+//   тож їде на щохвилинному dopExportQueueRun; не спрацює — підхопить тік раз на 5 хв (позначка INV_DIRTY).
+var INV_SOON_MS = 45 * 1000, INV_RUN_MS = 390 * 1000;
+function _invSoon(){ try { var P = PropertiesService.getScriptProperties(); if (!P.getProperty('INV_SOON')) P.setProperty('INV_SOON', String(Date.now() + INV_SOON_MS)); } catch(e){ _tgErr('inv:soon', e); } }
+function _invSoonDue(at, now, t0){ return Number(at) > 0 && now >= Number(at) && now - t0 < 60000; }   // чиста; експорт допів уже з'їв хвилину — іншим разом
+function _invSoonPiggy(){
+  var P = PropertiesService.getScriptProperties(); if (!_invSoonDue(P.getProperty('INV_SOON'), Date.now(), _EXEC_T0)) return;
+  P.deleteProperty('INV_SOON'); var t = Date.now();
+  try { _invoiceQueueTick__impl(); } finally { _trigAcc('рахунки одразу (на dopExportQueueRun)', t); }
+}
+// Два проходи одночасно не йдуть: другий побачив би платіж «надсилається» і написав би «під питанням»
+function _invRunFree(at, now){ return !(Number(at) > 0 && now - Number(at) < INV_RUN_MS); }   // чиста
+function _invRunTake(){
+  var L = LockService.getScriptLock(); if (!L.tryLock(5000)) return false;
+  try { var P = PropertiesService.getScriptProperties(); if (!_invRunFree(P.getProperty('INV_RUN'), Date.now())) return false; P.setProperty('INV_RUN', String(Date.now())); return true; } finally { L.releaseLock(); }
+}
+// Чиста: чи лишилась робота, яку варто продовжити за хвилину (лише коли прохід щось зробив — вхолосту не крутимо)
+function _invMore(q, p){ return !!(q && (q.more || q.processed >= INV_BATCH || (q.items || []).some(function(x){ return x && x.ok === false; }))) || !!(p && p.left && p.done); }
 var INV_TICK_IDLE_MS = 6 * 60 * 60 * 1000;   // v7.689: запасний повний тік раз на 6 год (було 2) — порожню чергу не крутимо
 var INV_BUDGET_GAP_MS = 60 * 60 * 1000;   // v7.689: перевірка бюджетів (OPEX-файли) — не частіше 1 разу на годину; зміни між прогонами — в наступному
 // v7.689: чи пора перевіряти бюджети (чиста — для тестів)
@@ -4408,7 +4431,7 @@ function _invoiceQueueTick__impl(){
   try { _invFlushIfDue(); } catch(e4){ _tgErr('inv:flush', e4); }   // v7.569 (лише властивість — дешево)
   var P = PropertiesService.getScriptProperties(), now = Date.now();
   if (P.getProperty('PBPAY_RULES_RUN') !== PAY_RULES + '.' + PAY_MARKS){ P.setProperty('PBPAY_RULES_RUN', PAY_RULES + '.' + PAY_MARKS); P.setProperty('INV_DIRTY', 'платежі: нові правила'); }
-  var _dw = P.getProperty('INV_DIRTY');
+  var _dw = P.getProperty('INV_DIRTY'), _rn = P.getProperty('INV_RUN'); if (!_dw && _rn && _invRunFree(_rn, now)) _dw = 'обрив проходу';   // v7.830
   if (!_dw && _invTickDue('', P.getProperty('INV_TICK_FULL'), now) && !_invHasNew()){   // v7.697: запасна перевірка — лише колонка «статус»; нових немає — без повного проходу
     P.setProperty('INV_TICK_FULL', String(now)); _trigCount('·inv: запасна перевірка — нових немає'); _dw = null;
   }
@@ -4420,13 +4443,18 @@ function _invoiceQueueTick__impl(){
       _trigAcc((_bs0 && _bs0.skipped) ? '·inv: бюджети (без змін — пропуск)' : '·inv: бюджети', _tb); }
     return;
   }
+  if (!_invRunTake()){ if (!_dw) return; _invDirty(_dw); _invSoon(); return; }   // v7.830: інший прохід ще йде; продовжимо за хвилину
+  try { _invFullPass(P, _dw, now); } finally { P.deleteProperty('INV_RUN'); }
+}
+function _invFullPass(P, _dw, now){
   P.deleteProperty('INV_DIRTY'); P.setProperty('INV_TICK_FULL', String(now));
   _trigCount('·inv: повний тік — ' + (_dw ? (_dw === '1' ? 'зміни' : _dw) : 'раз на 2 год'));   // v7.650: причина
-  var t = Date.now();
-  try { var q = processInvoiceQueue({dryRun:false}); if (q && q.processed) _cacheBump('anyw'); if (q && q.processed >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка черги'); }   // ще є — наступний тік
+  var t = Date.now(), q = null, pay = null;
+  try { q = processInvoiceQueue({dryRun:false}); if (q && q.processed) _cacheBump('anyw'); if (q && q.processed >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка черги'); }   // ще є — наступний тік
   catch(e){ _tgErr('inv:tick', e); }
   _trigAcc('·inv: розпізнавання', t); t = Date.now();
-  try { _payAutoSweep(_EXEC_T0 + 200000); } catch(ep){ _tgErr('pay:sweep', ep); }   // v7.819: платіж у Приват24 без підпису
+  try { pay = _payAutoSweep(_EXEC_T0 + 200000); } catch(ep){ _tgErr('pay:sweep', ep); }   // v7.819: платіж у Приват24 без підпису
+  if (_invMore(q, pay)){ if (!P.getProperty('INV_DIRTY')) P.setProperty('INV_DIRTY', PAY_DIRTY); _invSoon(); }   // v7.830: решту — за хвилину
   _trigAcc('·inv: платежі', t); t = Date.now();
   try { var cs = _catPendingSweep(_EXEC_T0 + CAT_LLM_BUDGET_MS); if (cs && cs.done) _cacheBump('anyw'); if (cs && cs.done >= INV_BATCH) P.setProperty('INV_DIRTY', 'дообробка статей'); } catch(e3){ _tgErr('inv:catSweep', e3); }   // v7.544: стаття після пізнього підпису
   _trigAcc('·inv: статті', t); t = Date.now();
@@ -12317,7 +12345,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.829', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.830', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -25147,6 +25175,8 @@ function _payTaxDue(st, id, paid){
   try { var o = JSON.parse(st['PBPAYI_' + id] || 'null'), w = JSON.parse(st['PBPAYS_' + id] || 'null'), m = JSON.parse(st['PBPAY_R' + id] || 'null');
     return !!(o && w && m && o.st === 'збережено' && !o.tx && (w.rent || !paid) && m.state === 'збережено' && !w.rest && /^\d{10}$/.test(w.code) && _payKop(m.sum) > 0 && w.kop > _payKop(m.sum)); } catch(_e){ return false; }
 }
+// Чиста: стояла лише без локації, а директор її вже дописав
+function _payLocLate(was, loc){ return !!(was && was.st === 'стоїть' && /не вказано локацію$/.test(String(was.why || '')) && String(loc || '').trim()); }
 // Стан заявки: властивість PBPAYI_<id> {st:'збережено'|'стоїть'|'невідомо'|'пропуск'|'читання', why, n, tax}
 function _payAutoSweep(deadline){
   if (!_pbAutoOn()) return {ok:true, off:true};
@@ -25159,9 +25189,10 @@ function _payAutoSweep(deadline){
     if (s === INV_ST.PAID) continue;
     var was = null; try { was = JSON.parse(st['PBPAYI_' + id] || 'null'); } catch(_j){}
     if (was && was.st === 'стоїть' && (was.v || 1) < PAY_RULES && Date.now() - _invDateMs(g(v[r], 'created_at')) < 86400000) was = {st:'читання', n:0, allow:was.allow, prev:was.why};
-    if (was && was.st !== 'читання' && was.st !== 'пропуск' && !st['PBMARK_' + id]){
+    if (_payLocLate(was, g(v[r], 'локація')) && Date.now() - _invDateMs(g(v[r], 'created_at')) < 86400000) was = {st:'читання', n:0, allow:was.allow, prev:was.why};   // v7.830
+    if (was && was.st !== 'читання' && (was.st !== 'пропуск' || was.tell) && !st['PBMARK_' + id]){
       var sm = 0; ['', 'D'].forEach(function(z){ try { sm += _payKop(JSON.parse(st['PBPAY_R' + id + z] || '{}').sum); } catch(_z){} });
-      back.push({r:r, id:id, o:{st:was.st, name:was.name || g(v[r], 'постачальник'), sum:was.sum || (sm || _payKop(g(v[r], 'сума'))) / 100, why:was.why || '', warn:was.warn ? [].concat(was.warn) : []}}); }
+      back.push({r:r, id:id, o:{st:was.tell || was.st, name:was.name || g(v[r], 'постачальник'), sum:was.sum || (sm || _payKop(g(v[r], 'сума'))) / 100, why:was.why || '', warn:was.warn ? [].concat(was.warn) : []}}); }
     if (!was || was.st === 'читання') todo.push({prev:(was && was.prev) || '', r:r, id:id, n:(was && was.n) || 0, allow:!!(was && was.allow), review:s === INV_ST.REVIEW});
   }
   var mk = 0; back = back.filter(function(b){ return Number(g(v[b.r], 'message_id')) && _invChatResolve(String(g(v[b.r], 'chat_id'))) === _invChatResolve(_invChatId()); });
@@ -25225,7 +25256,8 @@ function _payAutoSweep(deadline){
     if (tx && now - Date.parse(tx.at) > PAY_TAX_DAYS * 86400000) tx = null;
     var x = _payDecide(d, {id:q.id, loc:loc, comps:comps, paid:paid, reqRows:reqRows, balRows:balRows, enUsed:enUsed, prior:prior, tax:tx, supIban:P.getProperty('PBSUP_' + code) || '', allow:q.allow, review:q.review, rowKop:_payKop(g(row, 'сума')), ocrKop:_payKop(g(row, 'сума OCR'))});
     if (x.tax) P.setProperty('PBTAX_' + x.tax.code, JSON.stringify({group:x.tax.group, at:new Date().toISOString()}));
-    if (x.skip || (x.tax && !x.pay)){ put({st:'пропуск', why:x.skip || 'витяг'});
+    if (x.skip || (x.tax && !x.pay)){ var sk = {id:q.id, loc:loc, name:String(d.payee_name || ''), sum:x.skip ? _payKop(d.amount) / 100 : 0, why:x.skip ? 'це не рахунок на оплату. Якщо треба платити, надішліть сам рахунок' : 'рахунки цього ФОП перевіряю знову'}, ss = x.skip ? 'стоїть' : 'витяг';
+      put({st:'пропуск', tell:ss, name:sk.name.slice(0, 80), sum:sk.sum, why:sk.why}); _payTell(sh, H, q.r + 1, ss, sk);   // v7.830: мовчки не пропускаємо
       if (x.tax && !x.pay) Object.keys(st).forEach(function(k){ if (k.indexOf('PBPAYI_') === 0 && String(st[k]).indexOf('"tax":"' + x.tax.code + '"') > 0){ P.deleteProperty(k); left++; } });   // є витяг → рахунки цього ФОП перевіряємо знову
       return; }
     var info = {name:String(d.payee_name || ''), sum:_payKop(d.amount) / 100, loc:loc, id:q.id, payer:x.payer || String(d.payer_name || '')};
@@ -25261,7 +25293,7 @@ function _payShort(n){
 }
 // Чиста: один короткий текст і для CFO, і для групи: стан, хто, скільки; далі лише те, що треба зробити (CFO 29.12.2026)
 function _payText(st, o){
-  var esc = _htmlEsc, head = {'збережено':'✅ <b>Набрано</b>', 'частково':'❗️ <b>Набрано частину</b>', 'невідомо':'❓ <b>Під питанням</b>', 'стоїть':'❓ <b>Під питанням, не набрано</b>'}[st]; if (!head) return '';
+  var esc = _htmlEsc, head = {'збережено':'✅ <b>Набрано</b>', 'частково':'❗️ <b>Набрано частину</b>', 'невідомо':'❓ <b>Під питанням</b>', 'стоїть':'❓ <b>Під питанням, не набрано</b>', 'витяг':'✅ <b>Витяг прийнято</b>'}[st]; if (!head) return '';
   var why = String(o.why || '').replace(/UA[\dA-ZА-ЯІЇЄ]{10,}/gi, 'IBAN').replace(/\d{8,}/g, '…').slice(0, 250); var m2 = /другий платіж на .*?не набирали/i.exec(why); if (st === 'невідомо') why = 'Банк не відповів: перевірте в Приваті, чи є цей платіж' + (m2 ? '. ' + m2[0].charAt(0).toUpperCase() + m2[0].slice(1) : '');
   return [head, esc([_payShort(o.name) || 'отримувача не прочитано', o.sum ? _invMoneyUa(o.sum) + ' грн' : '', o.loc].filter(Boolean).join(' · ')),
     o.rest && st === 'збережено' ? 'Двома платежами: ' + _invMoneyUa(o.pay.amount) + ' з рахунку енергозбереження, ' + _invMoneyUa(o.rest.amount) + ' з основного' : '',
@@ -33230,7 +33262,8 @@ function _dopQueueEnsureTrigger(){
   } catch(e){ Logger.log('[dopQueueTrigger] %s', e); }
 }
 // Тригер (щохвилини): розбирає чергу під м'ютексом. Ключ, оновлений під час прогону (нові відмітки), лишається на наступний раз.
-function dopExportQueueRun(){
+function dopExportQueueRun(e){ try { return _dopExportQueueRun__impl(); } finally { if (e) try { _invSoonPiggy(); } catch(_i){ _tgErr('inv:soon', _i); } } }   // v7.830: e — лише тригер, не дія CFO
+function _dopExportQueueRun__impl(){
   if (_ownerNew('EXPORT_OWNER')) return {ok:true, off:true};   // v7.800
   if (!_dopMutexTry()) return {ok:true, busy:true};
   var t0 = Date.now(), done = [], errs = [], left = 0, p = PropertiesService.getScriptProperties();
