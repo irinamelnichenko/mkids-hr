@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.826
+// m.kids CRM — Google Apps Script v7.828
+// v7.828: закрита сторінка зарплати нової системи — відомості в папку БУХГАЛТЕРІЯ (zpSave), податки із зарплати в Приват24 без підпису (zpTaxSave). Лише службовий токен.
 // v7.826: оренда у фізособи — ПДФО і військовий збір набираються окремими платежами одразу за орендою.
 // v7.825: заяви від руки для бота кадрів читає ШІ (hrAiRead).
 // v7.824: повідомлення про платежі — лише в групі рахунків, для бухгалтера; CFO в особисті не пишемо.
@@ -12315,7 +12316,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.826', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.828', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -12578,6 +12579,7 @@ function doPost(e) {
     if (e && e.parameter && e.parameter.action === 'logClientError') return jsonOut(logClientError(e));   // v7.758 JS-помилки браузерів → «Помилки» (без входу; ліміт)
     if (e && e.parameter && e.parameter.action === 'webLead'){ _cacheBump('leads'); var _rl = webLeadIntake(e); try { if (_rl && _rl.ok) _leadsWaitingRecount(); } catch(_wl){} return jsonOut(_rl); }   // v7.616: лічильник
     var body = JSON.parse(e.postData.contents);
+    if (body.action === 'zpSave' || body.action === 'zpTaxSave') return jsonOut(!_syncTokenOk(body.token) ? {ok:false, code:'PERM_DENIED', error:'немає доступу'} : body.action === 'zpSave' ? zpSave(body) : zpTaxSave(body));   // v7.828
     var _g = _authGate(body.action, body.token || '', 'POST');   // v7.110
     _ERR_CTX = {req:1, loc:body.loc || (body.data && (body.data['Локація'] || body.data.loc)) || '', actorId:body.actorId || ''};   // v7.724 для журналу помилок
     if (_g) return jsonOut(_g);
@@ -24888,6 +24890,49 @@ function _pbPayCreate(body, by, tokKey){   // tokKey — лише зсереди
     if (res.state === 'відмова'){ P.deleteProperty(mem); P.deleteProperty(twin); } else note(res.state, res.ref);
     res.payer = all[key].label; res.docNumber = B.document_number; return res;
   } finally { lock.releaseLock(); }
+}
+
+// ═══ v7.828 СТОРІНКА ЗАРПЛАТИ (нова система, /zp.html). Викликає лише її сервер, службовим токеном ═══
+// Чиста (тест): податковий платіж. Отримувач — лише рахунок бюджету (МФО 899998), сума до 300 000
+function _zpTaxBad(x){
+  var p = _pbPayBody(x || {}); if (!p.ok) return p.error; var B = p.body;
+  if (B.recipient_account.slice(4, 10) !== '899998' || !/^\d{8}$/.test(B.recipient_nceo)) return 'отримувач не бюджет';
+  if (!/^Z\d{6}[AZ][123][B-Z]?$/.test(B.document_number)) return 'номер документа';
+  if (Number(B.payment_amount) > 300000) return 'завелика сума, набирає людина';
+  return '';
+}
+// Чиста (тест): відповідь банку або пам'яті → стан одного платежу. Той самий номер — уже набрано; інший номер із тими самими даними — двійник
+function _zpTaxState(r, doc){
+  if (r.ok) return {doc:doc, state:'збережено'};
+  if (r.state === 'дубль'){ var w = {}; try { w = JSON.parse(r.was || '{}'); } catch(_e){} return w.doc === doc ? {doc:doc, state:w.state === 'збережено' ? 'збережено' : 'невідомо'} : {doc:doc, state:'двійник', error:'така сама сума вже набрана під номером ' + (w.doc || '?')}; }
+  return {doc:doc, state:r.state === 'невідомо' ? 'невідомо' : 'відмова', error:String(r.error || '').slice(0, 200)};
+}
+// POST {items:[поля _pbPayBody], dryRun}. Лише зберігає без підпису; проводить людина
+function zpTaxSave(b){
+  var it = b.items || []; if (!Array.isArray(it) || !it.length || it.length > 3) return {ok:false, error:'items?'};
+  var bad = it.map(_zpTaxBad).filter(Boolean); if (bad.length) return {ok:false, error:bad[0]};
+  return {ok:true, items:it.map(function(x){ var r = _pbPayCreate({payerAccount:x.payerAccount, recipientAccount:x.recipientAccount, recipientCode:x.recipientCode, recipientName:x.recipientName, amount:x.amount, purpose:x.purpose, docNumber:x.docNumber, dryRun:b.dryRun === true}, 'zp');
+    return b.dryRun === true ? {doc:x.docNumber, state:r.ok ? 'перевірено' : 'відмова', error:r.error || ''} : _zpTaxState(r, String(x.docNumber)); })};
+}
+// Чиста (тест): куди класти. Лише «Зарплата» → рік → місяць → компанія й локація; назви без службових знаків
+function _zpPath(b){
+  var d = b.dir, ok = function(x){ return typeof x === 'string' && x.trim() === x && x.length > 0 && x.length <= 120 && !/[\/\\\n]/.test(x); };
+  if (!Array.isArray(d) || d.length !== 4 || !d.every(ok) || !ok(b.name) || !/^(Зарплата|ТЕСТ)$/.test(d[0]) || !/^20\d\d$/.test(d[1])) return null;
+  return {dir:d, name:b.name};
+}
+// POST {root, dir:[4], name, html, csv} → PDF на підпис і копія даних. Той самий файл оновлюється (попередні версії лишаються в історії Диска)
+function zpSave(b){
+  var p = _zpPath(b); if (!p || typeof b.html !== 'string' || typeof b.csv !== 'string' || !b.html || b.html.length > 400000 || b.csv.length > 200000) return {ok:false, error:'дані відомості'};
+  var root = String(b.root || ''); if (!/^[A-Za-z0-9_-]{20,}$/.test(root)) return {ok:false, error:'немає BUH_DRIVE_ROOT_ID'};   // ID папки БУХГАЛТЕРІЯ — з налаштувань нової
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(25000)) return {ok:false, error:'зайнято'};
+  try {
+    var dir = DriveApp.getFolderById(root); p.dir.forEach(function(n){ var it = dir.getFoldersByName(n); dir = it.hasNext() ? it.next() : dir.createFolder(n); });
+    var put = function(blob){ var it = dir.getFilesByName(blob.getName()); if (!it.hasNext()) return dir.createFile(blob); var f = it.next();
+      var r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + f.getId() + '?uploadType=media&supportsAllDrives=true', {method:'patch', contentType:blob.getContentType(), payload:blob.getBytes(), headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()}, muteHttpExceptions:true});
+      if (r.getResponseCode() >= 300) throw new Error('Диск ' + r.getResponseCode()); return f; };
+    var pdf = put(Utilities.newBlob(b.html, 'text/html', 'v.html').getAs('application/pdf').setName(p.name + '.pdf')); put(Utilities.newBlob(b.csv, 'text/csv', p.name + ' (дані).csv'));
+    return {ok:true, id:pdf.getId(), url:'https://drive.google.com/file/d/' + pdf.getId() + '/view', folder:dir.getUrl()};
+  } catch(e){ return {ok:false, error:String(e && e.message || e).slice(0, 200)}; } finally { lock.releaseLock(); }
 }
 
 // ═══ АВТОЗБЕРЕЖЕННЯ (CFO 29.12.2026): рахунок у боті → ШІ читає → перевірки → платіж «Збережено» в Приват24, без підпису ═══

@@ -947,6 +947,15 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
 }
 
 // ── v7.575: податки до основного платежу ──
+{ // v7.828: сторінка зарплати — податки й відомості
+  const Z = new Function(['_pbIbanOk', '_pbPayBody', '_zpTaxBad', '_zpTaxState', '_zpPath'].map(fn).join('\n') + '\nreturn {bad:_zpTaxBad, st:_zpTaxState, path:_zpPath};')();
+  const ib = (t) => 'UA' + String(98n - BigInt(t + '301000') % 97n).padStart(2, '0') + t, T = ib('8999980333139000000000001'), P = ib('3052990000026000000000001'), P2 = ib('3052990000026000000000002');
+  const x = {payerAccount: P, recipientAccount: T, recipientCode: '12345678', recipientName: 'К', amount: '100.50', purpose: 'Сплата ПДФО за січень 2027', docNumber: 'Z270105A1'};
+  check('v7.828 податки із зарплати: лише бюджет', 'не бюджет, чужий номер, велика сума — відмова', [Z.bad(x), Z.bad({...x, recipientAccount: P2}), Z.bad({...x, docNumber: 'R1'}), Z.bad({...x, amount: '300000.01'})].map(Boolean), [false, true, true, true]);
+  check('v7.828 податки із зарплати: стан', 'той самий номер — уже набрано; інший — двійник; без відповіді — невідомо', [Z.st({ok: true}, 'A'), Z.st({state: 'дубль', was: '{"doc":"A","state":"збережено"}'}, 'A'), Z.st({state: 'дубль', was: '{"doc":"A","state":"надсилається"}'}, 'A'), Z.st({state: 'дубль', was: '{"doc":"B","state":"збережено"}'}, 'A'), Z.st({state: 'відмова'}, 'A'), Z.st({error: 'x'}, 'A')].map((r) => r.state), ['збережено', 'збережено', 'невідомо', 'двійник', 'відмова', 'відмова']);
+  const d = ['Зарплата', '2027', '01 січень', 'Школа - Сад'];
+  check('v7.828 відомості: куди класти', 'лише «Зарплата» → рік → місяць → локація', [Z.path({dir: d, name: 'а'}), Z.path({dir: ['Інше', ...d.slice(1)], name: 'а'}), Z.path({dir: d.slice(1), name: 'а'}), Z.path({dir: [...d.slice(0, 3), 'a/b'], name: 'а'}), Z.path({dir: d, name: ''})].map(Boolean), [true, false, false, false, false]);
+}
 { // v7.826: оренда у фізособи — ПДФО і військовий збір окремими платежами
   const R = new Function(['_pbIbanOk', '_payTreasuryPick', '_payRentTax', '_payKop', '_payTaxDue'].map(fn).join('\n') + '\nreturn {pick:_payTreasuryPick, tax:_payRentTax, due:_payTaxDue};')();
   const ib = (t) => 'UA' + String(98n - BigInt(t + '301000') % 97n).padStart(2, '0') + t, A1 = ib('8999980333139000000000001'), A2 = ib('8999980313121000000000002'), A3 = ib('8999980333139000000000003');
