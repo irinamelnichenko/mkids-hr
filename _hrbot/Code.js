@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.24';   // v1.20: прийом, відпустки, лікарняні — дати за КЗпП, заяви читаються й звіряються; v1.19: v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.25';   // v1.25: відповідь поза гілкою йде до незавершеної заявки, фото не з тієї гілки бот переносить сам; v1.20: прийом, відпустки, лікарняні — дати за КЗпП, заяви читаються й звіряються; v1.19: v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -298,6 +298,35 @@ function _hrPtIn(msg, make){
   _HR_PT = null; _HR_RAW = null; if (!msg || !msg.chat || msg.chat.type !== 'private' || !_hrPTon()) return;
   var chat = String(msg.chat.id), u = make ? _hrUserByTg(chat) : null, T = u && _hrSubmitRole(u.role, u.id) ? _hrPTopics(chat) : _hrJsonProp('HRPT_' + chat) || {}, th = String(msg.message_thread_id || '');
   if (th) _HR_PT = {chat:chat, th:Number(th), kind:HR_TOPIC_ORDER.filter(function(k){ return String(T[k] || '') === th; })[0] || ''};
+  if (make && !_hrCtx()) _hrPtHome(msg, chat, T);
+}
+var _HR_MANY = null;   // незавершені заявки в кількох гілках: куди саме відповідь — невідомо
+function _hrTakes(st, kind){ return (kind === 'hire' ? HR_HIRE_EARLY : /^(loc|emp|patr|confirm|fdoc)$/).test(st.step); }   // чи бере чернетка фото заяви
+// v1.25: написали чи кинули фото поза гілкою (загальна стрічка) — це відповідь на останнє запитання бота, а не нова розмова
+function _hrPtHome(msg, chat, T){
+  _HR_MANY = null; var pic = !!(msg.photo || msg.document), rt = msg.reply_to_message, now = Date.now(), at = function(k){ return {chat:chat, th:Number(T[k]), kind:k}; };
+  if ((!pic && !msg.text) || /^\//.test(String(msg.text || '')) || _hrJsonProp('HRST_' + chat)) return;
+  if (!pic && rt && _hrJsonProp('HRREJ_' + rt.message_id)) return;   // відповідь на запит причини
+  var D = HR_TOPIC_ORDER.filter(function(k){ return T[k]; }).map(function(k){ return {k:k, st:_hrJsonProp('HRST_' + chat + '_' + k)}; }).filter(function(x){ return x.st && now - (x.st.at || 0) < 86400000; }).sort(function(a, b){ return b.st.at - a.st.at; });
+  var rj = _hrJsonProp('HRREJU_' + chat); rj = !pic && rj && String(rj.chat) === chat && _hrRejFresh(rj, now) ? rj : null;
+  if (rj && (!D.length || Number(rj.at) >= D[0].st.at)){   // останнім бот питав причину відхилення — це вона
+    if (!rj.thread) return; var rk = HR_TOPIC_ORDER.filter(function(k){ return String(T[k] || '') === String(rj.thread); })[0]; if (!rk) return;
+    _HR_PT = at(rk); msg.message_thread_id = Number(rj.thread); if (rj.qmid) msg.reply_to_message = {message_id:rj.qmid}; return;
+  }
+  if (pic) D = D.filter(function(x){ return x.k !== 'sick' && (_hrTakes(x.st, x.k) || /^(doc|dfile|read|confirm)$/.test(x.st.step)); });
+  if (D.length && (D.length === 1 || D[0].st.at - D[1].st.at > 1800000)){ _HR_PT = at(D[0].k); msg.home = 1; return; }
+  if (D.length) _HR_MANY = D.map(function(x){ return x.k; }); if (!pic) return;
+  if (T.fire && !_hrJsonProp('HRST_' + chat + '_fire')) _HR_PT = at('fire');   // чия гілка — видно із самої заяви: _hrMove
+}
+function _hrManyTxt(){ return 'Незавершених заявок кілька. Надішліть це в потрібну гілку: ' + _HR_MANY.map(function(k){ return '«' + HR_KINDS[k].topicName + '»'; }).join(', ') + '.'; }
+var _HR_MV = 0;
+function _hrMove(chat, tgId, text, kind, fid, ext, pic){   // заява не з цієї гілки: переносимо самі, фото вдруге не просимо; false — перенести нікуди
+  _HR_PROPS = null;   // поки читали, у тій гілці могла з'явитись заявка
+  var k = _HR_MV || !_hrPTon() ? '' : _hrAskKinds(text).filter(function(x){ return x !== kind; })[0], T = k ? _hrPTopics(String(chat)) : {}; if (!k || !T[k]) return false;
+  var was = _HR_PT, to = {chat:String(chat), th:Number(T[k]), kind:k}, nm = 'Це заява про ' + HR_ASK_NAME[k]; _HR_PT = to; var s = _hrState(tgId); _HR_PT = was;
+  if (s && !_hrTakes(s, k)){ _hrSend(chat, nm + ', а в гілці «' + HR_ASK_TOPIC[k] + '» є незавершена заявка' + (s.emp ? ' «' + _hrE(s.emp) + '»' : '') + '. Завершіть її або напишіть там «скасувати», потім киньте фото ще раз.'); return true; }
+  _hrSend(chat, nm + '. Переніс у гілку «' + HR_ASK_TOPIC[k] + '», далі — там.');
+  _HR_PT = to; _HR_MV = 1; try { _hrOnPrivateFile(pic ? {photo:[{file_id:fid}]} : {document:{file_id:fid, file_name:'заява.' + ext}}, String(chat), tgId); } finally { _HR_MV = 0; } return true;
 }
 function _hrThX(chat, kind){ return _HR_PT && _HR_PT.chat === String(chat) ? _HR_PT.th : kind && _hrPTon() ? _hrPTopics(chat)[kind] || '' : ''; }
 function _hrPay(method, p){   // відповідь — у ту саму гілку
@@ -333,12 +362,12 @@ function _hrCtxFile(msg, chat, tgId, kind){   // фото в гілці без �
   if (kind === 'sick'){ _hrSend(chat, 'Для лікарняного фото не потрібне.'); return _hrAskLoc(chat, {tg:tgId, kind:kind}, u); }
   var d = msg.document, pic = msg.photo && msg.photo.length, fid = pic ? msg.photo[pic - 1].file_id : d ? d.file_id : '', ext = pic ? 'jpg' : (/\.([A-Za-z0-9]{2,5})$/.exec(String((d && d.file_name) || '')) || ['', ''])[1].toLowerCase();
   if (!/^(jpe?g|png|webp|pdf)$/.test(ext)) return _hrSend(chat, 'Надішліть заяву фотографією або PDF.');
-  if (kind === 'hire') return _hrHirePhoto(chat, tgId, u, fid, ext);
+  if (kind === 'hire') return _hrHirePhoto(chat, tgId, u, fid, ext, pic);
   _hrSend(chat, '🔎 Читаю заяву…');
   var st = {tg:tgId, kind:'vac', step:'loc', who:u.name, locs:_hrUserLocs(u, _hrEmployees())}, r = _hrReadVac(fid, ext, st.locs);
   if (_hrStale(chat, tgId)) return null;
   if (!r) return _hrSend(chat, 'Не вдалося прочитати фото. Надішліть ще раз або напишіть прізвище працівника.');
-  if (!r.p.ok) return _hrSend(chat, _hrNotAsk(r.p.text, 'vac'));
+  if (!r.p.ok) return _hrMove(chat, tgId, r.p.text, 'vac', fid, ext, pic) ? null : _hrSend(chat, _hrNotAsk(r.p.text, 'vac'));
   st.ph = {fid:fid, ext:ext, pic:pic ? 1 : 0, text:r.p.text}; st.av = r.p;
   if (r.sure){ st.auto = 1; return _hrPickEmp(chat, tgId, st, r.emps[0]); }
   if (r.emps.length && r.emps.length <= 20) return _hrChoose(chat, tgId, st, r.emps);
@@ -363,13 +392,13 @@ function _hrSumWhy(st){   // чому не подаємо самі: бот не 
   var sp = all.match(/написано «[^»]*» → має бути «[^»]*»/g); if (sp) out.push('можлива описка: ' + sp.join('; ')); if (/підпис працівника/.test(all)) out.push('не бачу підпису працівника'); else if (/шапка заяви/.test(all) || (p && p.text && p.text.length >= 880)) out.push('шапку й підпис перевірити не зміг'); return out;
 }
 var HR_HIRE_EARLY = /^(hstart|loc|pib|pos|legal|hdate|salary)$/;   // до документів: фото — це заява про прийом
-function _hrHirePhoto(chat, tgId, u, fid, ext){
+function _hrHirePhoto(chat, tgId, u, fid, ext, pic){
   var old = _hrState(tgId), st = old && old.kind === 'hire' && HR_HIRE_EARLY.test(old.step) ? old : {tg:tgId, kind:'hire', step:'hstart'}; st.who = u.name;
   _hrSend(chat, '🔎 Читаю заяву…');
   var x = '', td = _hrToday(); try { var b = _hrTgBlob(fid); x = b ? _hrReadText(b.getBytes(), ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')[0] || '' : ''; } catch(e){ _hrLogErr('читання заяви: ' + String(e && e.message || e).slice(0, 150)); }
   if (_hrStale(chat, tgId)) return null;
   if (!x) return _hrSend(chat, 'Не вдалося прочитати фото. Надішліть ще раз або напишіть ПІБ нового працівника.');
-  var p = _hrAskParse(x, 'hire', td); if (!p.ok) return _hrSend(chat, _hrNotAsk(p.text, 'hire'));
+  var p = _hrAskParse(x, 'hire', td); if (!p.ok) return _hrMove(chat, tgId, p.text, 'hire', fid, ext, pic) ? null : _hrSend(chat, _hrNotAsk(p.text, 'hire'));
   if (st.emp && _hrOtherHire(p.text, st.emp)) return _hrSend(chat, _hrOther(st));
   st.ha = {fid:fid, ext:ext, p:p}; delete st.haw;
   if (!st.legal) st.legal = _hrLegalByCode(x, _hrCodes());
@@ -426,8 +455,9 @@ function _hrHireNext(chat, st, u){   // питаємо лише те, чого �
   if (!st.from){ st.step = 'hdate'; _hrStateSet(st.tg, st); return _hrAsk(chat, 'Дата <b>виходу</b> на роботу (ДД.ММ.РРРР, не раніше ніж завтра):\n\n' + HR_DPS_WARN); }
   if (st.ha && !st.haw){ st.haw = _hrAskChk(st.ha.p, st, st.emp, td); st.hok = _hrHireOk(st.ha.p, st); }
   st.step = 'salary'; _hrStateSet(st.tg, st);
-  return _hrAsk(chat, '🆕 <b>' + _hrE(st.emp) + '</b>\n' + _hrE(st.loc) + ' · ' + _hrE(st.pos) + '\n' + _hrE(st.legal) + '\nВихід: ' + _hrIsoToDmy(st.from) + '\n'
-    + (st.ha ? (st.haw.length ? '\n<b>Заява про прийом:</b>\n' + _hrE(st.haw.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).join('\n')) + '\nПрацівнику переписати заяву. Нове фото киньте сюди.\n' : '\n✅ Заява написана правильно.\n') : '') + '\n' + HR_DPS_WARN + '\n\nОклад, ₴ (число):');
+  var H = '🆕 <b>' + _hrE(st.emp) + '</b>\n' + _hrE(st.loc) + ' · ' + _hrE(st.pos) + '\n' + _hrE(st.legal) + '\nВихід: ' + _hrIsoToDmy(st.from) + '\n', w = st.ha ? st.haw : [], bad = w.filter(function(x){ return !/^👀/.test(x); }), eye = w.filter(function(x){ return /^👀/.test(x); });
+  if (bad.length) return _hrAsk(chat, H + '\n<b>Працівнику переписати заяву:</b>\n' + _hrE(bad.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).concat(eye).join('\n')) + '\n\nЧекаю нове фото сюди, оклад запитаю після нього.\nЯкщо помилки немає — напишіть <b>оклад</b>, і йдемо далі.');
+  return _hrAsk(chat, H + (st.ha ? (eye.length ? '\nПомилок у заяві не бачу. ' + _hrE(eye.join('\n')) + '\nПереписувати не треба.\n' : '\n✅ Заява написана правильно.\n') : '') + '\n' + HR_DPS_WARN + '\n\nОклад, ₴ (число):');
 }
 function _hrReadVac(fid, ext, locs){
   try { var b = _hrTgBlob(fid); if (!b) return null;
@@ -457,7 +487,7 @@ function _hrGroupFile(msg, chat){   // фото за звичкою кинули
   if (!kind || from.is_bot) return {ok:true, ignored:'group-file'};
   if (msg.media_group_id){ var c = CacheService.getScriptCache(), mk = 'hrmg_' + msg.media_group_id; if (c.get(mk)) return {ok:true, ignored:'album'}; c.put(mk, '1', 600); }
   var u = _hrUserByTg(from.id), ok = !!(u && _hrSubmitRole(u.role, u.id)), T = ok ? _hrPTopics(String(from.id)) : {}, take = !!(ok && T[kind] && kind !== 'sick'), busy = false;
-  if (take){ _HR_PT = {chat:String(from.id), th:Number(T[kind]), kind:kind}; var s0 = _hrState(String(from.id)); busy = !!s0 && !(kind === 'hire' ? HR_HIRE_EARLY : /^(loc|emp|patr|confirm|fdoc)$/).test(s0.step); }
+  if (take){ _HR_PT = {chat:String(from.id), th:Number(T[kind]), kind:kind}; var s0 = _hrState(String(from.id)); busy = !!s0 && !_hrTakes(s0, kind); }
   var nm = _hrProp('HR_BOT_NAME'); if (!nm){ var me = _hrApi('getMe', {}); nm = me && me.ok ? me.result.username : ''; if (nm) _hrSetProp('HR_BOT_NAME', nm); }
   var link = '<a href="https://t.me/' + nm + (T[kind] ? '/' + T[kind] : '') + '">m.kids Кадри → ' + HR_KINDS[kind].topicName + '</a>';
   _hrSend(chat, busy ? 'Фото не взяв: спершу завершіть розпочату заявку в боті, потім надішліть його туди: ' + link : take ? '📥 Фото взяв. Далі — у боті: ' + link : 'Тут заяви не приймаю. Надішліть їх у бот: ' + link, {message_thread_id:Number(th), reply_to_message_id:msg.message_id, allow_sending_without_reply:true});
@@ -692,6 +722,7 @@ function _hrStale(chat, tgId, quiet){   // поки читали чи форму
 }
 function _hrStateSet(tgId, st){   // вхід (логін, пароль) — спільний для всіх гілок
   var k = _hrStKey(tgId), b = 'HRST_' + tgId; if (_hrLoginSt(st)){ if (k !== b) _hrDelProp(k); k = b; }
+  if (st && k !== b) st.at = Date.now();   // коли відповідали востаннє
   _HR_RAW = {k:k, v:st ? JSON.stringify(st) : ''}; if (st) return _hrSetProp(k, JSON.stringify(st)); var cur = null; if (k !== b) try { cur = JSON.parse(_hrProp(b) || 'null'); } catch(_e){}
   _hrDelProp(k); if (_hrLoginSt(cur)) _hrDelProp(b);
 }
@@ -1309,6 +1340,7 @@ function _hrMenuKb(kind){
 var HR_CANCEL_BTN = [{text:'✖ Скасувати', callback_data:'h|x|'}];
 function _hrShowMenu(chat, u){
   if (_hrCtx()) return _hrSend(chat, HR_PT_HINT[_hrCtx()], {reply_markup:_hrMenuKb()});
+  if (_HR_MANY) return _hrSend(chat, _hrManyTxt());
   return _hrSend(chat, '👋 ' + _hrE(u.name) + ', ' + (_hrPTon() ? 'відкрийте потрібну гілку — «Прийом», «Звільнення», «Відпустки» чи «Лікарняні» — і киньте туди фото заяви.' : 'оберіть кадрову заявку:'), {reply_markup:_hrMenuKb()});
 }
 function _hrAsk(chat, text, rows){ return _hrSend(chat, text, {reply_markup:{inline_keyboard:(rows || []).concat([HR_CANCEL_BTN])}}); }
@@ -1369,6 +1401,9 @@ function _hrOcr(bytes, mime, langs){   // [тексти] із фото/PDF че�
 }
 // v1.19: рукопис читає ШІ (ключ ШІ — лише в CRM, у бота свій секрет HR_AI_SECRET). Не вийшло → Google OCR, як було.
 function _hrReadText(bytes, mime){
+  var id = _HR_RD.now; _HR_RD.now = ''; if (id && _HR_RD.id === id) return _HR_RD.r.slice(); var r = _hrReadText2(bytes, mime); if (id && r.length){ _HR_RD.id = id; _HR_RD.r = r.slice(); } return r;
+}
+function _hrReadText2(bytes, mime){
   var url = _hrProp('CRM_EXEC_URL'), key = _hrProp('HR_AI_SECRET'), why = '';
   if (url && key) try {
     var r = UrlFetchApp.fetch(url, {method:'post', contentType:'application/json', muteHttpExceptions:true, followRedirects:true, payload:JSON.stringify({action:'hrAiRead', key:key, mime:mime, b64:Utilities.base64Encode(bytes)})}), j = JSON.parse(r.getContentText());
@@ -1637,7 +1672,9 @@ function _hrAppIssues(st, full, org, today){
   var lw = _hrFireLaw(st.ftype, st.from, ph.wr || '', t, today); bad = bad.concat(lw.bad); eye = eye.concat(lw.eye);
   return {bad:bad, eye:eye};
 }
+var _HR_RD = {};   // перенесли в іншу гілку — фото вдруге не читаємо
 function _hrTgBlob(fid){
+  _HR_RD.now = fid;
   var gf = _hrApi('getFile', {file_id:fid}); if (!gf || !gf.ok || !gf.result || !gf.result.file_path) return null;
   var q = UrlFetchApp.fetch('https://api.telegram.org/file/bot' + _hrProp('HR_BOT_TOKEN') + '/' + gf.result.file_path, {muteHttpExceptions:true}); return q.getResponseCode() === 200 ? q.getBlob() : null;
 }
@@ -1655,7 +1692,8 @@ function _hrReadApp(chat, tgId, st, u, fid, ext, auto, old, pic){
   _hrSend(chat, '🔎 Читаю заяву…');
   d = _hrReadFire(fid, ext, st.locs);
   if (_hrStale(chat, tgId)) return null;
-  if (auto && !(d && d.fire)) return _hrSend(chat, _hrNotAsk(d && d.raw, 'fire'));
+  if (!auto && d && !d.fire && /прошу/.test(d.raw || '') && _hrMove(chat, tgId, d.raw, 'fire', fid, ext, pic)) return null;
+  if (auto && !(d && d.fire)) return d && _hrMove(chat, tgId, d.raw, 'fire', fid, ext, pic) ? null : _hrSend(chat, _HR_MANY && !_HR_MV ? _hrManyTxt() : _hrNotAsk(d && d.raw, 'fire'));
   if (old && old.step === 'confirm' && d && d.sure && _hrEmpName(d.emps[0]) !== old.emp) return _hrSend(chat, _hrOther(old));
   if (old){ _hrTrashFiles(old); _hrDraftEnd(old, '🔁 замінено новим фото'); }   // нова заява замість попередньої
   st.who = u.name; st.ph = _hrPh(d, fid, ext, pic); if (d && d.ftype) st.ftype = d.ftype; if (d && d.from) st.from = d.from;
@@ -1958,30 +1996,43 @@ function _hrOnPrivateText(msg, chat, tgId){
   if (st.step === 'doc' || st.step === 'fdoc' || st.step === 'dfile') return _hrSend(chat, 'Потрібне фото або файл. Передумали — напишіть «скасувати».');
   return _hrSend(chat, 'Не зрозумів. Натисніть кнопку вище або напишіть «скасувати».');
 }
+// документ поза гілкою — перевірити, чи це не нова заява; альбом і заяву, яку бот сам попросив у справу, просто зберігаємо
+function _hrHomeDoc(msg, st){ return !!msg.home && !msg.media_group_id && (st.step === 'doc' || (st.step === 'dfile' && !/^Заява про/.test(String(st.dn || '')))); }
 // фото/файл у приваті
 function _hrOnPrivateFile(msg, chat, tgId){
   var st = _hrState(tgId), was = null; if (st && st.kind === 'fire' && !(st.docs || []).length && (st.step === 'patr' || st.step === 'emp')){ was = st; st = null; }   // фото ще раз — почати з нього
   if ((!st && !was && _hrCtx() && _hrCtx() !== 'fire') || (st && st.kind === 'vac' && /^(loc|emp|patr)$/.test(st.step)) || (st && st.kind === 'hire' && HR_HIRE_EARLY.test(st.step))) return _hrReadOnce(msg, chat, tgId, function(){ return _hrCtxFile(msg, chat, tgId, st ? st.kind : _hrCtx()); });
-  if (st && !msg.one && (st.step === 'fdoc' || (st.kind === 'vac' && st.step === 'confirm'))) return _hrReadOnce(msg, chat, tgId, function(){ msg.one = 1; return _hrOnPrivateFile(msg, chat, tgId); });
+  if (st && st.step === 'read' && Date.now() - (st.rt || 0) > 180000) st.step = st.kind === 'vac' ? 'confirm' : 'fdoc';   // читання обірвалось — приймаємо фото знову
+  if (st && !msg.one && (st.step === 'fdoc' || _hrHomeDoc(msg, st) || (st.kind === 'vac' && st.step === 'confirm'))) return _hrReadOnce(msg, chat, tgId, function(){ msg.one = 1; return _hrOnPrivateFile(msg, chat, tgId); });
   var redo = !!st && st.kind === 'fire' && st.step === 'confirm', pre = !st || redo || (st.kind === 'fire' && st.step === 'loc');
   if (pre){   // фото заяви одразу — без вибору людини
     var pu = _hrUserByTg(tgId); if (!pu || !_hrSubmitRole(pu.role, pu.id)) return _hrSend(chat, 'Надішліть /start для входу.');
     var pd = msg.document, pf = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1].file_id : pd ? pd.file_id : '', pe = pd ? (/\.([A-Za-z0-9]{2,5})$/.exec(String(pd.file_name || '')) || ['', ''])[1].toLowerCase() : 'jpg';
     return _hrReadOnce(msg, chat, tgId, function(){ return _hrReadApp(chat, tgId, st && !redo ? st : {tg:tgId, kind:'fire', step:'loc', locs:_hrUserLocs(pu, _hrEmployees())}, pu, pf, pe, !st || redo, redo ? st : was, !pd); });
   }
-  if (st.step === 'read' && Date.now() - (st.rt || 0) > 180000) st.step = st.kind === 'vac' ? 'confirm' : 'fdoc';   // читання обірвалось — приймаємо фото знову
   var vacApp = st.kind === 'vac' && st.step === 'confirm', hireApp = st.kind === 'hire' && st.step === 'confirm';
   if ((st.step !== 'doc' && st.step !== 'fdoc' && st.step !== 'dfile') && !vacApp && !hireApp) return _hrSend(chat, 'Зараз фото не чекаю: спершу дайте відповідь на запитання вище або напишіть «скасувати».');
   var fid = '', ext = '';
   if (msg.photo && msg.photo.length){ fid = msg.photo[msg.photo.length - 1].file_id; ext = 'jpg'; }
   else if (msg.document){ fid = msg.document.file_id; var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(msg.document.file_name || '')); ext = m ? m[1].toLowerCase() : ''; }
   if (!fid) return _hrSend(chat, 'Не бачу файлу — надішліть фото або документ.');
+  if (_hrHomeDoc(msg, st)){   // документ поза гілкою: чи це не нова заява
+    var ha = _hrReadAsk(fid, ext, 'hire'); if (_hrStale(chat, tgId)) return null;
+    if (ha && !ha.ok && /прошу/.test(ha.text) && _hrMove(chat, tgId, ha.text, 'hire', fid, ext, !!msg.photo)) return null;
+    if (ha && ha.ok && _hrOtherHire(ha.text, st.emp)) return _hrSend(chat, _hrOther(st));
+  }
+  if (st.step === 'fdoc' && /^(jpe?g|png|webp|pdf)$/.test(ext)){   // читаємо до збереження: чужу заяву в цю папку не кладемо
+    _hrSend(chat, '🔎 Читаю заяву…'); var fu = _hrUserByTg(tgId), f0 = _hrReadFire(fid, ext, fu ? _hrUserLocs(fu, _hrEmployees()) : [st.loc]); if (_hrStale(chat, tgId)) return null;
+    if (f0 && !f0.fire && /прошу/.test(f0.raw || '') && _hrMove(chat, tgId, f0.raw, 'fire', fid, ext, !!msg.photo)) return null;
+    if (f0 && f0.fire && f0.sure && _hrEmpName(f0.emps[0]) !== st.emp) return _hrSend(chat, _hrOther(st));
+  }
   if (st.step === 'dfile') return _hrOnEmpDocFile(chat, tgId, st, fid, ext);
   if (vacApp){   // спершу читаємо: чи та сама людина; зберігаємо й замінюємо лише після цього
     st.step = 'read'; st.rt = Date.now(); _hrStateSet(tgId, st); _hrSend(chat, '🔎 Читаю заяву…');
     var rv = _hrReadVac(fid, ext, st.locs && st.locs.length ? st.locs : [st.loc]), nv = _hrState(tgId); if (_hrStale(chat, tgId)) return null; if (!nv || nv.step !== 'read' || nv.rt !== st.rt) return null;
     st.step = 'confirm';
     if (rv && rv.p.ok && rv.emps.length && !rv.emps.some(function(e){ return _hrEmpName(e) === st.emp; })){ _hrStateSet(tgId, st); return _hrSend(chat, _hrOther(st)); }
+    if (rv && !rv.p.ok && /прошу/.test(rv.p.text)){ _hrStateSet(tgId, st); if (_hrMove(chat, tgId, rv.p.text, 'vac', fid, ext, !!msg.photo)) return null; }
     var sv = _hrSaveTgFile(fid, ext, 'Заява про відпустку', st.legal && st.legal !== 'не внесено' ? st.legal : '', st.emp);
     if (sv.error){ _hrStateSet(tgId, st); return _hrSend(chat, '❌ Не збережено: ' + _hrE(sv.error) + '\nСпробуйте ще раз.'); }
     if ((st.docs || []).length) _hrTrashFiles({docs:st.docs});
@@ -1999,7 +2050,7 @@ function _hrOnPrivateFile(msg, chat, tgId){
   }
   if (hireApp) return _hrReadOnce(msg, chat, tgId, function(){
     var ix = 0; HR_HIRE_DOCS.forEach(function(d, i){ if (d.k === 'app') ix = i; }); _hrSend(chat, '🔎 Читаю заяву…');
-    var pa = _hrReadAsk(fid, ext, 'hire'); if (pa && !pa.ok) return _hrSend(chat, _hrNotAsk(pa.text, 'hire'));
+    var pa = _hrReadAsk(fid, ext, 'hire'); if (pa && !pa.ok) return _hrMove(chat, tgId, pa.text, 'hire', fid, ext, !!msg.photo) ? null : _hrSend(chat, _hrNotAsk(pa.text, 'hire'));
     if (_hrStale(chat, tgId)) return null;
     if (pa && _hrOtherHire(pa.text, st.emp)) return _hrSend(chat, _hrOther(st));
     var sh = _hrSaveTgFile(fid, ext, HR_HIRE_DOCS[ix].n, st.legal && st.legal !== 'не внесено' ? st.legal : '', st.emp); if (sh.error) return _hrSend(chat, '❌ Не збережено: ' + _hrE(sh.error) + '\nСпробуйте ще раз.');
@@ -2016,7 +2067,7 @@ function _hrOnPrivateFile(msg, chat, tgId){
   st.docs.push({n:dn, fid:s.id});
   if (st.step === 'fdoc'){   // v1.19: заяву, надіслану через меню, теж читаємо й звіряємо
     _hrDraftLink(st); st.step = 'read'; st.rt = Date.now(); _hrStateSet(tgId, st);   // поки читає: друге фото не приймаємо, «Скасувати» бачить файл
-    var rd = null; if (/^(jpe?g|png|webp|pdf)$/.test(ext)){ _hrSend(chat, '🔎 Читаю заяву…'); rd = _hrReadFire(fid, ext, [st.loc]); }
+    var rd = null; if (/^(jpe?g|png|webp|pdf)$/.test(ext))rd = _hrReadFire(fid, ext, [st.loc]);
     var nw = _hrState(tgId); if (_hrStale(chat, tgId)) return null; if (!nw || nw.step !== 'read' || !(nw.docs && nw.docs[0] && nw.docs[0].fid === s.id)) return null;
     st.ph = _hrPh(rd, fid, ext, msg.photo && msg.photo.length); return _hrFireNext(chat, st);
   }
@@ -2307,7 +2358,7 @@ function _hrOnCallback(cq){
     var now = Date.now(), thr = msg.message_thread_id || '', mine = {id:id, by:rv.id, chat:chat, thread:thr, at:now};
     var prev = _hrJsonProp('HRREJQ_' + id);
     _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // наступне повідомлення цього користувача в гілці = причина
-    if (_hrRejFresh(prev, now) && String(prev.chat) === chat) return {ok:true, ask:'already'};   // v7.747: один запит на заявку — повторний натиск нового не шле
+    if (_hrRejFresh(prev, now) && String(prev.chat) === chat){ if (prev.qmid && Number(prev.by) === Number(rv.id)){ mine.qmid = prev.qmid; _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine)); } return {ok:true, ask:'already'}; }   // v7.747: один запит на заявку — повторний натиск нового не шле
     if (prev && !_hrRejFresh(prev, now)) _hrRejCleanup(id), _hrSetProp('HRREJU_' + from.id, JSON.stringify(mine));   // старий (прострочений) запит — прибрати
     var ex = {reply_markup:{force_reply:true, selective:true}, reply_to_message_id:msg.message_id, allow_sending_without_reply:true};
     if (thr) ex.message_thread_id = thr;
