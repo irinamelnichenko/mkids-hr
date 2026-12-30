@@ -1767,6 +1767,22 @@ if (src.indexOf('\nfunction _absMovedParse(') >= 0){
     {uses: /_absMovedParse\(/.test(fn('exportVacationDiscountToPayments')) && /status: 'moved'/.test(fn('exportVacationDiscountToPayments'))}, {uses: true});
 }
 
+if (src.indexOf('\nfunction _invYearBudgetsRead(') >= 0) check('рахунки Управління 2027', 'бюджет місяця читається і для Управління', {on: /_payFileFor\(loc, payYear, \{allowUpr:true\}\)/.test(fn('_invYearBudgetsRead'))}, {on: true});
+if (src.indexOf('_in && _f < _c1') >= 0){
+  const x = fn('exportVacationDiscountToPayments'), y = fn('_vacDiscForTarget');
+  check('ручна знижка: порядок і межа місяців', 'експорт до ручного запису — без хибної тривоги; журнал не прочитано — не пишемо; частина місяця',
+    {ord: /_jm\.sum\) \+ _left\) < 1\) _left = 0/.test(x), jr: /catch\(_mv\)[^\n]*return \{ok:false/.test(x), clip: /_in && _f < _c1 \? _c1 : _f/.test(y)}, {ord: true, jr: true, clip: true});
+}
+// ── v7.831: ручний запис ховає лише свій тиждень ──
+if (src.indexOf('\nfunction _absMovedLeft(') >= 0){
+  const L = new Function(/\nvar ABS_MOVED_RE[^\n]*/.exec(src)[0] + '\n' + fn('_absMovedLeft') + ';return _absMovedLeft;')();
+  const T = 'відпустка листопада, 1 тиждень (16.11–20.11), 25% [знижка відсутності 2026-11 → 2026-12] · -4500', D = {from:'2026-12-08', to:'2026-12-14', sum:4500}, N = {from:'2026-11-16', to:'2026-11-20', sum:4500};
+  check('ручна знижка: інший тиждень', 'груднева відпустка рахується, листопадова вдруге — ні; без дат у записі — як раніше; межа року',
+    {dec: L(T, [D]), nov: L(T, [N]), both: L(T, [N, D]), blind: L('[знижка відсутності 2026-11 → 2026-12]', [D]), two: L(T + ' || відпустка (08.12–14.12) [знижка відсутності 2026-12 → 2027-01]', [N, D]),
+     year: L('(28.12–01.01) [знижка відсутності 2026-12 → 2027-01]', [{from:'2026-12-28', to:'2027-01-01', sum:9}, {from:'2027-01-11', to:'2027-01-15', sum:7}]), back: L('(29.12–05.01) [знижка відсутності 2027-01 → 2027-02]', [{from:'2026-12-29', to:'2027-01-05', sum:9}])},
+    {dec: 4500, nov: 0, both: 4500, blind: 0, two: 0, year: 7, back: 0});
+}
+
 // ── v7.610: щоденна звірка експортів + знижки не в чужий рік ──
 if (src.indexOf('\nfunction _auditEvalLoc(') >= 0){
   const A = new Function(varLine('MONTHS_CAL') + '\n' + ['_nextMonth', '_prevYM', '_htmlEsc', '_auditExpMonths', '_auditEvalLoc', '_auditExpPausesFrom', '_auditExpText'].map(fn).join('\n') +

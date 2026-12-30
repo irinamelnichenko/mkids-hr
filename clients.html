@@ -5306,6 +5306,26 @@ async function _refreshVacTargets(loc, targets){
     }catch(e){ console.warn('[vacExport] fail', targets[i], e); }
   }
   _showVacExportToast(results);
+  _absPayWarn.at={};   // v7.831: після запису — перевірити ще раз
+}
+// v7.831: знижка є в картці, а в оплату не записалась → видно одразу на вкладці, а не коли прийде рахунок (Кругла, грудень 2026).
+//   Лише сухий розрахунок; місяці — поточний і далі; пам'ятаємо 10 хв на локацію й місяць.
+function _absPayWarnRows(r, name){
+  if(!r || r.ok!==true) return [];
+  var k=_absNameKey(name), mon=(r.targetMonth||'')+' '+(r.year||'');
+  var out=(r.details||[]).filter(function(d){ return d.missed===true && d.discount>0 && _absNameKey(d.child)===k; })   // «conflict» з формулою CFO — не помилка: знижку там уже дано вручну
+    .map(function(d){ return mon+': −'+fmtN(d.discount)+' грн — '+(d.note||'клітинку змінено вручну'); });
+  return out.concat((r.notFoundDetails||[]).filter(function(d){ return d.discount>0 && _absNameKey(d.child)===k; }).map(function(d){ return mon+': −'+fmtN(d.discount)+' грн — дитини немає у файлі оплат під цим ім\'ям'; }));
+}
+async function _absPayWarn(id){
+  var c=S.crm[id]||{}, now=new Date(), cur=now.getFullYear()*12+now.getMonth()+1, tg={}; if(!c.loc || SCHOOL_LOCS.indexOf(c.loc)!==-1) return;
+  (c.absences||[]).forEach(function(a){ if(!_absCounted(a) || a.manualDisc===true || (a.type!=='vacation'&&a.type!=='sick')) return;
+    _vacTargetMonthsForRange(a.from,a.to,a.createdAt,a.type).forEach(function(t){ if(t.year*12+t.month>=cur) tg[t.year+'-'+t.month]=t; }); });
+  var at=_absPayWarn.at||(_absPayWarn.at={}), rows=await Promise.all(Object.keys(tg).map(function(k){
+    var key=c.loc+'|'+k, h=at[key]; if(!h || Date.now()-h.t>600000){ h=at[key]={t:Date.now(), p:apiPost({action:'exportVacationDiscountToPayments', loc:c.loc, month:tg[k].month, year:tg[k].year, dryRun:true}).catch(function(){ delete at[key]; return null; })}; }
+    return h.p.then(function(r){ if(!r||r.ok!==true) delete at[key]; return _absPayWarnRows(r,c.name); }); }));
+  rows=[].concat.apply([],rows); var el=document.getElementById('absPayWarn'); if(!el || S.editId!==id) return;
+  el.innerHTML=rows.length?'<div class="alert alert-warn" style="margin-bottom:8px">⚠️ <b>Знижку не враховано в оплаті.</b> Напишіть CFO.<br>'+rows.map(esc).join('<br>')+'</div>':'';
 }
 function _showVacExportToast(results){
   if(!results || !results.length) return;
@@ -5517,6 +5537,7 @@ function renderAbsences(){
   var CT_LABEL={standard:'Стандарт',preschool:'Preschool','new':'Новий','sick-only':'Новий','school-no-absence':'Школа'};
   var html='';
 
+  html+='<div id="absPayWarn"></div>'; setTimeout(function(){ _absPayWarn(id).catch(function(){}); }, 0);   // v7.831
   // Блок 1: Інформація про договір
   if(!contractDate){
     html+='<div class="alert alert-warn">⚠️ Вкажіть дату договору та групу на вкладці <b>Договір</b> — тип визначається автоматично.</div>';
