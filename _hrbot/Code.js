@@ -15,7 +15,7 @@
 //   Перевірки (ключ — ~/.config/mkids/hr_admin_key): hrBotStatus, hrBotBench, hrCrmCheck. Новий скоуп → Run authorize() у редакторі.
 // ═══════════════════════════════════════════════════════════════════════════
 var _HRB_T0 = Date.now();
-var HRB_VER = 'hrbot v1.27';   // v1.27: у заяві немає коду ЄДРПОУ — кажемо про це (переписувати через це не просимо); v1.26: прийом — посада завжди із заяви, вчорашня чернетка не підставляє локацію; v1.25: відповідь поза гілкою йде до незавершеної заявки, фото не з тієї гілки бот переносить сам; v1.20: прийом, відпустки, лікарняні — дати за КЗпП, заяви читаються й звіряються; v1.19: v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
+var HRB_VER = 'hrbot v1.28';   // v1.28: на кроці «оклад» паспорт чи код — не нова заява; документи особи ШІ не читає, лише Google; v1.27: у заяві немає коду ЄДРПОУ — кажемо про це (переписувати через це не просимо); v1.26: прийом — посада завжди із заяви, вчорашня чернетка не підставляє локацію; v1.25: відповідь поза гілкою йде до незавершеної заявки, фото не з тієї гілки бот переносить сам; v1.20: прийом, відпустки, лікарняні — дати за КЗпП, заяви читаються й звіряються; v1.19: v1.19: заяву від руки читає ШІ через CRM (hrAiRead), Google OCR — запасний; v1.18.1: v1.18: папки за видом (Звільнення, Прийом, Відпустки, Лікарняні) — ярлик на папку працівника; v1.17: група бачить заяву з першого фото — хто надіслав, що не так, на якому етапі; v1.16: нерозбірливе — «звірте очима», а не помилка; два читання фото; сумнівну дату перепитує; v1.15: відповідь юриста — договір для ФОП, перелік документів при прийомі, без заяви на податкову пільгу; v1.14: звіряє весь текст заяви — назву закладу, код, керівника, підставу, дату написання; v1.13: пише, що саме в заяві не відповідає даним і як має бути; v1.12: заяву про звільнення читає з фото — людина, дата, підстава, звірка посади; v1.11: працівника шукає за прізвищем, локацію підставляє сам; останній робочий день — кнопкою, по батькові зі списку бухгалтера (hrPibFill); v1.10.1: директора впізнає за посадою й локацією; v1.10: вхід за номером телефону з кадрової таблиці, без пароля; v1.9.3: роль Legal подає й приймає заявки; v1.9.2: «помічник» у документах — «помічник вихователя»; v1.9: бланки особової справи в PDF, аркуш A4; v1.8: заяви в PDF на підпис (відпустка, звільнення); v1.7: заміна ключа адміністратора (hrRotateKey); v1.6: тексти наказів у шаблонах (hrTplFill), підстава звільнення, відпустка на воєнний стан, номер наказу, ПІБ повністю; v1.5: наказ — PDF у папці працівника й у приват тому, хто подав; «Документи працівника» — фото/файли для людей, які вже працюють; v1.4: наказ із шаблону в «Шаблони» після «Прийнято», без готового шаблону — відмова з поясненням у картці; v1.3: hrFileTest — справжні файли Telegram → Диск без групи й заявок; v1.2: папки — з «Кадри_Налаштування», документи в «Особові справи», у корені Диска нічого не створюємо; v1.1: hrSelfTest — 4 тестові заявки повним сценарієм і прибирання
 var CONFIG_SHEET_ID = '11NEIEBzaMiIDFnJB9RXqKnRqjCJjNyHVqylrX7cRZhc';
 var HR_SHEET_ID = '1KeSelcGyp8ijUQOmzUjFlX78TOScMWAFm7Hjf33Doyo';
 var HR_TAB_NAME = '2025-2026';
@@ -392,13 +392,28 @@ function _hrSumWhy(st){   // чому не подаємо самі: бот не 
   var sp = all.match(/написано «[^»]*» → має бути «[^»]*»/g); if (sp) out.push('можлива описка: ' + sp.join('; ')); if (/підпис працівника/.test(all)) out.push('не бачу підпису працівника'); else if (/шапка заяви/.test(all) || (p && p.text && p.text.length >= 880)) out.push('шапку й підпис перевірити не зміг'); return out;
 }
 var HR_HIRE_EARLY = /^(hstart|loc|pib|pos|legal|hdate|salary)$/;   // до документів: фото — це заява про прийом
+var HR_ID_RE = /паспорт|громадян|платник|ідентифікац|серія|народжен|област[іь]|довідка|свідоцтв|диплом|медичн|реквізит|стать/;
+function _hrOcrOnly(fid, ext){   // чи заява це взагалі: лише Google — паспорт, код, довідки ШІ не показуємо
+  try { var b = _hrTgBlob(fid); _HR_RD.now = ''; return b ? _nameFold(_hrOcr(b.getBytes(), ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg', HR_OCR_LANGS)[0] || '') : ''; }
+  catch(e){ _hrLogErr('розпізнавання фото: ' + String(e && e.message || e).slice(0, 150)); return null; }   // null — збій, а не порожнє фото
+}
+function _hrAppTxt(t){ return /прошу/.test(t) || (/заява/.test(t) && !HR_ID_RE.test(t)); }
+function _hrIsDoc(t){ return !/прошу|заяв|прийнят|призначит/.test(t) && HR_ID_RE.test(t); }   // напевно документ, а не заява
+var HR_OCR_FAIL = 'Не вдалося перевірити фото. Киньте його ще раз за хвилину.';
 function _hrHirePhoto(chat, tgId, u, fid, ext, pic){
   var old = _hrState(tgId), st = old && old.kind === 'hire' && old.emp && HR_HIRE_EARLY.test(old.step) && !(old.at && Date.now() - old.at > 43200000) ? old : {tg:tgId, kind:'hire', step:'hstart'}; st.who = u.name;
-  _hrSend(chat, '🔎 Читаю заяву…');
+  var early = !!old && old.kind === 'hire' && old.step !== 'hstart' && HR_HIRE_EARLY.test(old.step), had = early && !!(old.ha || old.step === 'salary');
+  _hrSend(chat, early ? '🔎 Читаю фото…' : '🔎 Читаю заяву…');
+  if (!_HR_MV){   // паспорт і код часто кидають раніше, ніж бот просить: спершу дивиться Google, ШІ — лише заяви
+    var ot = _hrOcrOnly(fid, ext), redo = had && old.step === 'salary' && (old.haw || []).some(function(x){ return !/^👀/.test(x); }); if (_hrStale(chat, tgId)) return null;
+    if (ot === null) return _hrSend(chat, HR_OCR_FAIL);
+    if (had && !redo ? !_hrAppTxt(ot) : _hrIsDoc(ot)) return _hrSend(chat, !early ? '📎 Це документ, а не заява. Почніть із фото заяви про прийом або напишіть ПІБ нового працівника. Документи попрошу після окладу.'
+      : (old.step === 'salary' ? '📎 Документи прийму після окладу. Напишіть <b>оклад</b> числом, напр. 18000.' : '📎 Документи прийму трохи згодом. Спершу дайте відповідь на запитання вище.') + '\nДалі попрошу документи по одному, перший — паспорт. Це фото тоді киньте ще раз.' + '\n\nЯкщо це нова заява — напишіть «скасувати» й киньте її знову.');
+  }
   var x = '', td = _hrToday(); try { var b = _hrTgBlob(fid); x = b ? _hrReadText(b.getBytes(), ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg')[0] || '' : ''; } catch(e){ _hrLogErr('читання заяви: ' + String(e && e.message || e).slice(0, 150)); }
   if (_hrStale(chat, tgId)) return null;
   if (!x) return _hrSend(chat, 'Не вдалося прочитати фото. Надішліть ще раз або напишіть ПІБ нового працівника.');
-  var p = _hrAskParse(x, 'hire', td); if (!p.ok) return _hrMove(chat, tgId, p.text, 'hire', fid, ext, pic) ? null : _hrSend(chat, _hrNotAsk(p.text, 'hire'));
+  var p = _hrAskParse(x, 'hire', td); if (!p.ok) return _hrMove(chat, tgId, p.text, 'hire', fid, ext, pic) ? null : _hrSend(chat, st === old ? 'На фото не бачу заяви про прийом. Киньте чіткіше фото. Якщо помилки в заяві немає — дайте відповідь на запитання вище.' : _hrNotAsk(p.text, 'hire'));
   if (st.emp && _hrOtherHire(p.text, st.emp)) return _hrSend(chat, _hrOther(st));
   st.ha = {fid:fid, ext:ext, p:p}; delete st.haw;
   var lg = _hrLegalByCode(x, _hrCodes()); if (lg) st.legal = lg; var lx = lg && st.loc ? _hrLegalsForLoc(st.loc) : []; if (lx.length && lx.indexOf(lg) < 0) delete st.loc;   // нова заява головніша за попередні відповіді
@@ -456,8 +471,8 @@ function _hrHireNext(chat, st, u){   // питаємо лише те, чого �
   if (st.ha && !st.haw){ st.haw = _hrAskChk(st.ha.p, st, st.emp, td); st.hok = _hrHireOk(st.ha.p, st); }
   st.step = 'salary'; _hrStateSet(st.tg, st);
   var H = '🆕 <b>' + _hrE(st.emp) + '</b>\n' + _hrE(st.loc) + ' · ' + _hrE(st.pos) + '\n' + _hrE(st.legal) + '\nВихід: ' + _hrIsoToDmy(st.from) + '\n', w = st.ha ? st.haw : [], bad = w.filter(function(x){ return !/^👀/.test(x); }), eye = w.filter(function(x){ return /^👀/.test(x); });
-  if (bad.length) return _hrAsk(chat, H + '\n<b>Працівнику переписати заяву:</b>\n' + _hrE(bad.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).concat(eye).join('\n')) + '\n\nЧекаю нове фото сюди, оклад запитаю після нього.\nЯкщо помилки немає — напишіть <b>оклад</b>, і йдемо далі.');
-  return _hrAsk(chat, H + (st.ha ? (eye.length ? '\nПомилок у заяві не бачу. ' + _hrE(eye.join('\n')) + '\nПереписувати не треба.\n' : '\n✅ Заява написана правильно.\n') : '') + '\n' + HR_DPS_WARN + '\n\nНе та локація чи посада — напишіть «локація» або «посада».\nОклад, ₴ (число):');
+  if (bad.length) return _hrAsk(chat, H + '\n<b>Працівнику переписати заяву:</b>\n' + _hrE(bad.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).concat(eye).join('\n')) + '\n\nЧекаю нове фото заяви сюди, оклад запитаю після нього.\nЯкщо помилки немає — напишіть <b>оклад</b> числом. Документи попрошу після окладу.');
+  return _hrAsk(chat, H + (st.ha ? (eye.length ? '\nПомилок у заяві не бачу. ' + _hrE(eye.join('\n')) + '\nПереписувати не треба.\n' : '\n✅ Заява написана правильно.\n') : '') + '\n' + HR_DPS_WARN + '\n\nНе та локація чи посада — напишіть «локація» або «посада».\n\nНапишіть <b>оклад, ₴ (число)</b>. Документи попрошу після нього, по одному.');
 }
 function _hrReadVac(fid, ext, locs){
   try { var b = _hrTgBlob(fid); if (!b) return null;
@@ -2035,7 +2050,9 @@ function _hrOnPrivateFile(msg, chat, tgId){
   else if (msg.document){ fid = msg.document.file_id; var m = /\.([A-Za-z0-9]{2,5})$/.exec(String(msg.document.file_name || '')); ext = m ? m[1].toLowerCase() : ''; }
   if (!fid) return _hrSend(chat, 'Не бачу файлу — надішліть фото або документ.');
   if (_hrHomeDoc(msg, st)){   // документ поза гілкою: чи це не нова заява
-    var ha = _hrReadAsk(fid, ext, 'hire'); if (_hrStale(chat, tgId)) return null;
+    var ho = /^(jpe?g|png|webp|pdf)$/.test(ext) ? _hrOcrOnly(fid, ext) : '-', ha = ho && _hrAppTxt(ho) ? _hrReadAsk(fid, ext, 'hire') : null; if (_hrStale(chat, tgId)) return null;
+    if (ho === null) return _hrSend(chat, HR_OCR_FAIL);
+    if (ho !== '-' && !ha && !_hrIsDoc(ho)) return _hrSend(chat, 'Не розібрав, що на фото. Якщо це документ для «' + _hrE(st.emp) + '» — киньте його в гілку цієї заявки. Якщо нова заява — у її гілку.');
     if (ha && !ha.ok && /прошу/.test(ha.text) && _hrMove(chat, tgId, ha.text, 'hire', fid, ext, !!msg.photo)) return null;
     if (ha && ha.ok && _hrOtherHire(ha.text, st.emp)) return _hrSend(chat, _hrOther(st));
   }
@@ -2068,6 +2085,8 @@ function _hrOnPrivateFile(msg, chat, tgId){
   }
   if (hireApp) return _hrReadOnce(msg, chat, tgId, function(){
     var ix = 0; HR_HIRE_DOCS.forEach(function(d, i){ if (d.k === 'app') ix = i; }); _hrSend(chat, '🔎 Читаю заяву…');
+    var hoc = /^(jpe?g|png|webp|pdf)$/.test(ext) ? _hrOcrOnly(fid, ext) : ''; if (hoc === null) return _hrSend(chat, HR_OCR_FAIL);
+    if (_hrIsDoc(hoc)) return _hrSend(chat, 'Це документ, а не заява. Тут чекаю лише заяву про прийом або відповідь на запитання вище.');
     var pa = _hrReadAsk(fid, ext, 'hire'); if (pa && !pa.ok) return _hrMove(chat, tgId, pa.text, 'hire', fid, ext, !!msg.photo) ? null : _hrSend(chat, _hrNotAsk(pa.text, 'hire'));
     if (_hrStale(chat, tgId)) return null;
     if (pa && _hrOtherHire(pa.text, st.emp)) return _hrSend(chat, _hrOther(st));
@@ -2091,7 +2110,7 @@ function _hrOnPrivateFile(msg, chat, tgId){
   }
   var isApp = dn === 'Заява про прийом', next = _hrNextDoc(chat, st);
   if (isApp){   // читаємо після запитання про наступний документ; результат — окремо від стану, щоб не затерти нові фото
-    var pr = _hrReadAsk(fid, ext, 'hire'), iss = _hrAskChk(pr, st, st.emp, _hrToday()); _hrSetProp('HRAPP_' + tgId, JSON.stringify({fid:s.id, w:iss, ok:_hrHireOk(pr, st)}));
+    var oc = /^(jpe?g|png|webp|pdf)$/.test(ext) ? _hrOcrOnly(fid, ext) : null, pr = oc === null || _hrIsDoc(oc) ? null : _hrReadAsk(fid, ext, 'hire'), iss = _hrAskChk(pr, st, st.emp, _hrToday()); _hrSetProp('HRAPP_' + tgId, JSON.stringify({fid:s.id, w:iss, ok:_hrHireOk(pr, st)}));
     if (iss.length) _hrSend(chat, _hrE('Заява про прийом:\n' + iss.map(function(x){ return x.replace(/^⚠️ заява: /, '• '); }).join('\n')));
   }
   return next;
