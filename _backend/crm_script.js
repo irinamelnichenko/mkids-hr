@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.828
+// m.kids CRM — Google Apps Script v7.829
+// v7.829: Payment 2027 — примітки як у 2026 (договір, знижка), без історії; ціна — та, що діє в місяці; виняток відпустки Preschool (Бігова); відмітка manualDisc — знижку вже записано вручну
 // v7.828: закрита сторінка зарплати нової системи — відомості в папку БУХГАЛТЕРІЯ (zpSave), податки із зарплати в Приват24 без підпису (zpTaxSave). Лише службовий токен.
 // v7.826: оренда у фізособи — ПДФО і військовий збір набираються окремими платежами одразу за орендою.
 // v7.825: заяви від руки для бота кадрів читає ШІ (hrAiRead).
@@ -12316,7 +12317,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.828', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.829', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -17414,6 +17415,8 @@ function saveClient(data) {
   if (Array.isArray(data.absences)){
     var _oldAbs = '[]';
     for (var _ar = 1; _ar < vals.length; _ar++) if (String(vals[_ar][0]) === String(data.id)){ _oldAbs = vals[_ar][16]; break; }
+    _absKeepManual(data.absences, _oldAbs);   // v7.829
+    row[16] = JSON.stringify(data.absences);
     var _absErr = _absValidateNew(data.absences, _oldAbs, data.contractDate);
     if (_absErr) return {ok:false, code:'ABS_LIMIT', error:_absErr};
   }
@@ -17591,7 +17594,10 @@ function getUnderpaid(params){
     var vac = {}, locsSeen = {};
     active.forEach(function(c){ if (locsSeen[c.loc]) return; locsSeen[c.loc] = 1;
       try { var vd = _vacDiscForTarget(cards.data, c.loc, y, mo).discByNorm;
-        Object.keys(vd).forEach(function(nk){ vac[_nameFold(c.loc) + '||' + nk] = vd[nk]; }); } catch(_v){} });
+        Object.keys(vd).forEach(function(nk){ vac[_nameFold(c.loc) + '||' + nk] = vd[nk]; });
+        cards.data.forEach(function(o){ if (String(o['Локація'] || '').trim() !== c.loc || !/manualDisc/.test(String(o['Відсутності (JSON)'] || ''))) return;   // v7.829: записане вручну — теж пояснення різниці
+          _noteManualDisc(o['Відсутності (JSON)']).forEach(function(d){ if (d.ym !== ym) return; var k = _nameFold(c.loc) + '||' + _normNameVac(trim(String(o['ПІБ дитини'] || ''))); (vac[k] = vac[k] || {vacation:0, sick:0})[d.kind] += d.sum; }); });
+      } catch(_v){} });
     var wdMonth = _upWorkdays(_ymFirst(ym), _ymLast(ym));
     // «Сплачено наперед»: раніше в цьому році один місяць із сумою ≥ 1,5 місячної ціни, що покриває цей місяць.
     //   Місяців = round(сума / ціна / 0,95) (ціна — звичайний місячний бюджет дитини, інакше сума договору);
@@ -36445,6 +36451,8 @@ var _VAC_EXCEPTIONS = [
   'волошина вікторія',
   // v7.741 (16.12.2026): Осокорки, Сапогов Рінат (Preschool 1) — виняток як у Волошиної: «Стандарт», 25%/тиждень, до 4 тижнів на договірний рік (від 04.09).
   'сапогов рінат',
+  // v7.829 (CFO 30.12.2026): Бігова, Сатурський Лев (Preschool) — право на відпустку, як у Волошиної (25%/тиждень, до 4 тижнів на договірний рік).
+  'сатурський лев',
 ];
 // preschool-відпустка зараховується як standard ЛИШЕ якщо весь період у літі
 // (місяці from і to в межах 06–08) — дзеркало saveAbsencePeriod у clients.html.
@@ -53590,6 +53598,7 @@ function _vacDiscForTarget(clientsData, loc, year, month){
       if (!a || (a.type !== 'vacation' && a.type !== 'sick')) return;
       if (a.status === 'rejected' || a.status === 'cancelled') return;
       if (!a.from || !a.to) return;
+      if (a.manualDisc === true) return;   // v7.829: знижку за цей період уже записано в Payment вручну — вдруге не рахуємо
       if (a.type === 'vacation'){
         if (!allowVacation) return;
         if (isPreschool && !_vacIsSummerPeriod(a.from, a.to)) return;
@@ -55775,6 +55784,8 @@ function _fxCompose(parts, value, old, opt){
     });
     user = left.filter(function(x){ return x.k !== 0 && Math.abs(x.val) >= 0.005; });
   }
+  // v7.829: доданки системи вже дають усю суму, а у формулі є ще щось (напр. «=20000-2000», ціна місяця 18 000) — формулу не чіпаємо, зайвих «-2000+2000» не дописуємо
+  if (user.length && Math.abs(_fxR2(parts.reduce(function(s, p){ return s + p.val; }, 0) - value)) < 0.005) return null;
   var sum = parts.concat(user).reduce(function(s, p){ return s + p.val; }, 0), diff = _fxR2(value - sum);
   var manual = user.map(function(x){ return {txt:x.txt, val:x.val}; });
   if (Math.abs(diff) >= 0.005) manual.push({txt:_fxNum(diff), val:diff});
@@ -56108,7 +56119,7 @@ function _notesJournalLines(loc, year, locs, payNames){
     var text = '• ' + when + ' · ' + lab + ch + (why ? ' · ' + why : '') + ' · ' + who;
     var nm = String(r[4] || '').trim(), m = Number(r[6]) || 0, t = colType(r[7]) || (route === 'payNewContract' || route === 'payGroupTransfer' ? 'budNavch' : '');
     if (!t) return;
-    if (!nm){ if (route === 'pay27Budget') wide = [{text:text}]; return; }   // лише останній перенос
+    if (!nm) return;   // v7.829: спільний рядок «перенос 2027…» у кожну клітинку не пишемо (CFO 30.12.2026)
     var ms = m ? [m] : [1,2,3,4,5,6,7,8,9,10,11,12];
     ms.forEach(function(mm){ push(fold(nm) + '|' + mm + '|' + t, {text:text, tail:true, noSum:true, explains:true}); });
   });
@@ -56161,6 +56172,19 @@ function _bankPurposeMap(){
 }
 
 // ── PAYMENT ──
+// v7.829: форма, відкрита до відмітки «знижку записано вручну», не стирає її (той самий id; зняти — лише явним manualDisc:false).
+function _absKeepManual(list, oldJson){
+  var old = []; try { old = JSON.parse(String(oldJson || '[]')) || []; } catch(_e){}
+  if (!Array.isArray(old)) return;
+  old.forEach(function(o){ if (!o || o.manualDisc !== true || !o.id) return;
+    list.forEach(function(a){ if (a && a.id === o.id && a.manualDisc === undefined){ a.manualDisc = true; a.discYm = o.discYm; a.discSum = o.discSum; } }); });
+}
+// v7.829: знижки, записані в Payment вручну: відсутність у картці з manualDisc:true, discYm (місяць запису), discSum. Чиста (тест).
+function _noteManualDisc(json){
+  var a = []; try { a = JSON.parse(String(json || '[]')) || []; } catch(_e){}
+  return a.filter(function(x){ return x && x.manualDisc === true && x.discYm && Number(x.discSum) > 0 && x.status !== 'cancelled' && x.status !== 'rejected'; })
+    .map(function(x){ return {ym:String(x.discYm), sum:Number(x.discSum), kind:x.type === 'sick' ? 'sick' : 'vacation', text:'знижка ' + (x.type === 'sick' ? 'лікарняний ' : 'відпустка ') + _noteDay(x.from) + '–' + _noteDay(x.to) + ': −' + _noteMoney(Number(x.discSum))}; });
+}
 function _notesPayment(loc, year, months, dryRun, opt){
   opt = opt || {}; var noNotes = opt.notes === false, doFx = opt.fx !== false;
   var reg = _payRegFor(loc, year);   // v7.690: файл року
@@ -56202,19 +56226,20 @@ function _notesPayment(loc, year, months, dryRun, opt){
     }
   } catch(_me){} }
   // договір з картки
-  var contract = {};
+  var contract = {}, manual = {};   // v7.829: ціна місяця («Зміни суми») і знижки, записані вручну (manualDisc)
   try {
     var cv = getCRMSpreadsheet().getSheetByName(SHEET_CLIENTS).getDataRange().getValues(), h = cv[0].map(String);
-    var iN = h.indexOf('ПІБ дитини'), iL = h.indexOf('Локація'), iS = h.indexOf('Сума договору'), iSt = h.indexOf('Статус');
+    var iN = h.indexOf('ПІБ дитини'), iL = h.indexOf('Локація'), iS = h.indexOf('Сума договору'), iSt = h.indexOf('Статус'), iFh = h.indexOf('Зміни суми (JSON)'), iAb = h.indexOf('Відсутності (JSON)');
     for (var c = 1; c < cv.length; c++){
       if (!locs[String(cv[c][iL] || '').trim()]) continue;
       var st = String(cv[c][iSt] || '').toLowerCase(); if (/архів|вибу|розір|deleted/.test(st)) continue;
-      var s = _opexNum(cv[c][iS]); if (s > 0) contract[_nameFoldTight(cv[c][iN])] = s;
+      var s = _opexNum(cv[c][iS]), _nk = _nameFoldTight(cv[c][iN]); if (s > 0) contract[_nk] = {fee:s, feeHist:iFh >= 0 ? cv[c][iFh] : ''};
+      if (iAb >= 0 && /manualDisc/.test(String(cv[c][iAb] || ''))) manual[_nk] = _noteManualDisc(cv[c][iAb]);
     }
   } catch(_c){}
   var res = {ok:true, kind:'payment', loc:loc, months:[], cells:0, changed:0, added:0, keptUser:0, samples:{}};
   var _yN = Number(year) > PAY_BASE_YEAR, _keepU = opt.keepUser != null ? !!opt.keepUser : _yN;   // v7.792: файли 2027+ — з журналом, примітки людини не чіпаємо
-  var JL = (opt.journal != null ? opt.journal : _yN) ? _notesJournalLines(loc, year, locs, data.slice(3).map(function(r){ return trim(String(r[0] || '')); }).filter(Boolean)) : {};
+  var JL = (opt.journal === true) ? _notesJournalLines(loc, year, locs, data.slice(3).map(function(r){ return trim(String(r[0] || '')); }).filter(Boolean)) : {};
   _noteMonthsOk(year, months).forEach(function(m){
     var st0 = _detectMonthColByHeader(data, m - 1); if (st0 < 0) st0 = 1 + (m - 1) * cpm;
     var vac = _readJournalForTarget(loc, 'vacation', year, m).byNormName;
@@ -56239,10 +56264,11 @@ function _notesPayment(loc, year, months, dryRun, opt){
         notes.budHarch[row1] = _noteCompose(nm + ', бюджет харчування, ' + mon, _noteDopLines(_ml).concat(_bl, JL[nk + '|' + m + '|budHarch'] || []), _opexNum(data[r][cols.budHarch]));
       }
       var bl = [];
-      var _bn = _opexNum(data[r][cols.budNavch]);
-      if (contract[nk] && _bn) bl.push({text:'договір: ' + _noteMoney(contract[nk]), amount:contract[nk]});   // v7.568: нуль у клітинці — договір не «− вручну»
+      var _bn = _opexNum(data[r][cols.budNavch]), _ct = contract[nk] ? _feeSegments(contract[nk], year + '-' + ('0' + m).slice(-2)).base : 0;
+      if (_ct && _bn) bl.push({text:'договір: ' + _noteMoney(_ct), amount:_ct});   // v7.568: нуль у клітинці — договір не «− вручну»
       var je = vac[_journalNormName(nm)];
       if (je && je.sum) bl.push({text:'знижка відпустка / лікарняний: −' + _noteMoney(Math.abs(je.sum)), amount:-Math.abs(je.sum)});
+      if (_bn) (manual[nk] || []).forEach(function(d){ if (d.ym === year + '-' + ('0' + m).slice(-2)) bl.push({text:d.text, amount:-d.sum}); });
       var _jn = (JL[nk + '|' + m + '|budNavch'] || []).concat(_opexNum(data[r][cols.budNavch]) ? (JL[nk + '|' + m + '|budNavch*'] || []) : []);
       if (_jn.length && !bl.length && !(JL[nk + '|' + m + '|budNavch'] || []).length) _jn = _jn.map(function(l){ return {text:l.text, tail:true, noSum:true, explains:true}; });   // бюджет 2027 з картки пояснює клітинку
       notes.budNavch[row1] = _noteCompose(nm + ', бюджет навчання, ' + mon, bl.concat(_jn), _opexNum(data[r][cols.budNavch]));
@@ -57980,7 +58006,7 @@ function notes27Backfill(body){
   body = body || {};
   var a = _promoActor(body); if (!(a && _roleKey(a.role) === 'cfo')) return {ok:false, code:'PERM_DENIED', error:'Лише CFO'};
   var loc = String(body.loc || '').trim(); if (!loc) return {ok:false, error:'loc обовʼязковий', locs:Object.keys(PAY_FILES_BY_YEAR[2027] || {})};
-  var t0 = Date.now(), r = _notesPayment(loc, 2027, [1,2,3,4,5,6,7,8,9,10,11,12], body.dryRun !== false, {fx:false, notes:true, journal:true, keepUser:true});
+  var t0 = Date.now(), r = _notesPayment(loc, 2027, [1,2,3,4,5,6,7,8,9,10,11,12], body.dryRun !== false, {fx:false, notes:true, keepUser:true});
   if (r) r.ms = Date.now() - t0;
   try { if (r && r.ok){ var _ss = SpreadsheetApp.openById(_payRegFor(loc, 2027).sheetId); r.file = _ss.getName(); } } catch(_f){}
   return r;

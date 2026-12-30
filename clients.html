@@ -5213,6 +5213,8 @@ var VAC_EXCEPTIONS=[
   'волошина вікторія',
   // v7.741: Осокорки, Сапогов Рінат — виняток як у Волошиної (дзеркало бекенду).
   'сапогов рінат',
+  // v7.829 (CFO 30.12.2026): Бігова, Сатурський Лев (Preschool) — право на відпустку, як у Волошиної (25%/тиждень, до 4 тижнів на договірний рік).
+  'сатурський лев',
 ];
 
 // Тип договору з урахуванням локації (школи не ведуть облік відпусток)
@@ -5771,6 +5773,7 @@ async function saveAbsencePeriod(){
     localStorage.removeItem(CFG.CLI_CACHE);
     renderAbsences(); recalcDiscount();
     if(!_sv.ok) return;   // знижку не рахуємо з незбереженого запису — нічна гарантія доведе після збереження
+    _manualDiscWarn(aRec);
     if(em.oldType==='vacation') await _absDatesToPayment(c, {type:'vacation', from:em.oldFrom, to:em.oldTo}, true);
     _absDatesToPayment(c, aRec);
     // Авто-експорт знижки: оновлюємо таргет-місяці СТАРОГО і НОВОГО періодів
@@ -5820,6 +5823,8 @@ async function saveAbsencePeriod(){
   } finally { S._absSaving=false; }
 }
 
+// v7.829: знижку за цей період записано в Payment вручну — автоматика її не змінить, попереджаємо
+function _manualDiscWarn(a){ if(a && a.manualDisc===true) alert('Знижку за цей період ('+(a.discSum||'')+' грн) записано в Payment вручну. Система її сама не змінить — напишіть CFO, щоб виправити суму.'); }
 async function deleteAbsencePeriod(idx){
   var id=S.editId; if(!id) return;
   if(!confirm('Видалити цей запис?')) return;
@@ -5834,6 +5839,7 @@ async function deleteAbsencePeriod(idx){
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
   if(!_sv.ok) return;
+  _manualDiscWarn(del);
   if(wasVacation) _absDatesToPayment(c, del, true);
   // v6.40: авто-відміна знижки видаленої відпустки (export порахує 0 → повернення).
   if(tgts.length && SCHOOL_LOCS.indexOf(c.loc||'')===-1){
@@ -5868,6 +5874,7 @@ async function cancelAbsencePeriod(cid,aid){
   localStorage.removeItem(CFG.CLI_CACHE);
   renderAbsences(); recalcDiscount();
   if(!_sv.ok) return;
+  _manualDiscWarn(a);
   _absDatesToPayment(c, a, true);
   // v6.40: авто-відміна знижки в Платежах (export порахує 0 → бюджет повернеться).
   if(tgts.length && SCHOOL_LOCS.indexOf(c.loc||'')===-1){
@@ -5917,6 +5924,7 @@ async function _rejectClearDiscount(cid,absId,saved){
   var m=_rejectMonths(a,new Date()), sv=await saved;
   if(!sv || !sv.ok) return;   // статус ще не на сервері: експорт порахував би знижку знову; повідомлення вже показав saveClientSure
   _absDatesToPayment(c, a, true);
+  if(a.manualDisc===true){ _manualDiscWarn(a); return; }
   var lbl=function(t){ return ('0'+t.month).slice(-2)+'.'+t.year; }, bad=[];
   for(var i=0;i<m.now.length;i++){
     var r=null; try{ r=await apiPost({action:'exportVacationDiscountToPayments', loc:c.loc, month:m.now[i].month, year:m.now[i].year}); }catch(e){ r={error:String(e&&e.message||e)}; }

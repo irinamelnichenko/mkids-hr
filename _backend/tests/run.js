@@ -5057,6 +5057,30 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     [[['OWNER_NEW', 'OWNER_NEW', 'тиша'], []], [['працює', 'працює', 'працює'], ['гео', 'картки', 'звіт']]]);
 }
 
+// ── v7.829: примітки без зайвого, виняток відпустки, знижка записана вручну ──
+{
+  const f = new Function(['_noteManualDisc', '_noteDay', '_noteMoney', '_noteRound'].map(fn).join('\n') + '\nreturn _noteManualDisc;')();
+  const L = {type: 'vacation', status: 'done', from: '2026-12-23', to: '2026-12-31', manualDisc: true, discYm: '2027-01', discSum: 4500};
+  check('примітки v7.829: знижка, записана вручну', 'рядок з датами й сумою; скасована, без відмітки, битий JSON — нічого',
+    [f(JSON.stringify([L])), f(JSON.stringify([Object.assign({}, L, {status: 'cancelled'}), Object.assign({}, L, {manualDisc: false})])), f('{')],
+    [[{ym: '2027-01', sum: 4500, kind: 'vacation', text: 'знижка відпустка 23.12–31.12: −4 500'}], [], []]);
+  check('примітки v7.829: 2027 як 2026', 'без рядків журналу; ціна місяця зі «Зміни суми»', {j: /var JL = \(opt\.journal === true\)/.test(fn('_notesPayment')), c: /_feeSegments\(contract\[nk\]/.test(fn('_notesPayment'))}, {j: true, c: true});
+  const kp = new Function(fn('_absKeepManual') + '\nreturn _absKeepManual;')(), t1 = [{id: 'a'}, {id: 'b'}], t2 = [{id: 'a', manualDisc: false}], o1 = JSON.stringify([{id: 'a', manualDisc: true, discYm: '2027-01', discSum: 5}]);
+  kp(t1, o1); kp(t2, o1);
+  check('картка v7.829: відмітка ручної знижки', 'стара вкладка не стирає; явне false — знімає', [t1, t2], [[{id: 'a', manualDisc: true, discYm: '2027-01', discSum: 5}, {id: 'b'}], [{id: 'a', manualDisc: false}]]);
+  check('картка v7.829: відмітка йде в рядок таблиці', 'після _absKeepManual рядок зібрано наново', /_absKeepManual\(data\.absences, _oldAbs\);[^\n]*\n\s*row\[16\] = JSON\.stringify\(data\.absences\);/.test(fn('saveClient')), true);
+  const fx = new Function(['_fxCompose', '_fxCents', '_fxR2', '_fxNum'].map(fn).join('\n') + '\nreturn _fxCompose;')();
+  check('формули v7.829: зайвих доданків немає', '«=20000-2000» при ціні 18 000 — не чіпаємо; звичайна знижка — як була',
+    [fx([{val: 18000}], 18000, [{txt: '20000', val: 20000}, {txt: '-2000', val: -2000}]), fx([{val: 18000}, {val: -4500}], 13500, [{txt: '13500', val: 13500}]).formula], [null, '=18000-4500']);
+  const run = (abs) => { const v = new Function('trim', '_vacContractISO', '_vacContractType', '_vacParseAbsences', 'determineTargetMonth', '_normNameVac', '_pad2v', '_vacIsSummerPeriod', '_vacMonthBreakdown', '_sickMonthBreakdown', '_sickKeepSplit',
+      fn('_vacDiscForTarget') + '\nreturn _vacDiscForTarget;')((x) => x.trim(), (x) => x, () => 'standard', (x) => JSON.parse(x), (m, y) => ({month: m, year: y}), (x) => x, (x) => x, () => true, () => [{ym: '2026-12', y: 2026, m: 12, discount: 100}], () => [], () => false);
+    const o = v([{'Локація': 'Л', 'ПІБ дитини': 'Х', 'Відсутності (JSON)': JSON.stringify(abs)}], 'Л', 2026, 12).discByNorm['Х']; return o ? o.discount : 0; };
+  const a = {type: 'vacation', status: 'done', from: '2026-12-23', to: '2026-12-31'};
+  check('відпустка v7.829: знижка записана вручну', 'manualDisc — нічна гарантія не віднімає вдруге; без відмітки — як було', [run([a]), run([Object.assign({manualDisc: true}, a)])], [100, 0]);
+  const fe = fs.existsSync(path.join(__dirname, '..', '..', 'clients.html')) ? fs.readFileSync(path.join(__dirname, '..', '..', 'clients.html'), 'utf8') : '';
+  check('виняток відпустки v7.829', 'Бігова, Preschool — у бекенді й дзеркалі фронту', [src.split("'сатурський лев'").length - 1, fe ? fe.split("'сатурський лев'").length - 1 : 1], [1, 1]);
+}
+
 if (!fs.existsSync(path.join(__dirname, '..', '..', 'activities.html'))){
 console.log('\n' + pass + ' пройдено, ' + fail + ' з помилкою — ' + path.basename(SRC));
 process.exit(fail ? 1 : 0);
