@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.834
+// m.kids CRM — Google Apps Script v7.835
+// v7.835: нічний синк заводить картки й для імен з номером («Прізвище Ім'я 727»): лише хто ходить цього місяця і без схожої картки; сумнів — «Потребують уваги».
 // v7.834: нічна перевірка відміток — сигнал «зависла» лише коли локацію не перевіряли понад 5 діб (раніше щодня хибно).
 // v7.833: тексти ботів (рахунки, «Банк», ліди, ГХЗД) — привітні й прості; логіка, кнопки й дані без змін; вітання лише у відповідь на підключення чи /start.
 // v7.832: рахунки Управління (Житомир, Благо) за 2027 — бюджети з файлів _27, як у садків; лише читання.
@@ -12350,7 +12351,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.834', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.835', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -40696,7 +40697,7 @@ function diagDuplicateClients(){
 // Те саме, що бачить синк (пробний прогін по ВСІХ локаціях, нічого не пише): діти з грошима в «Оплати-Рік»,
 // для яких немає картки. Лише рядки з Бюджетом-Рік > 0 (рядок лише з фактом — пробне/разове, напр. «Набока»).
 //   regular — звичайні ПІБ (садки/управління нічний синк заведе сам; школи — ні, їх синк не чіпає);
-//   notName — імена з цифрами/дужками («Кондрат Марта 704»): автоматично не заводяться.
+//   notName — дужки, одне слово, або ім'я з номером, для якого вже є схожа картка (twin): автоматично не заводяться.
 // GET ?action=getPaymentRowsWithoutCards[&loc=…]
 function getPaymentRowsWithoutCards(p){
   p = p || {};
@@ -40705,7 +40706,7 @@ function getPaymentRowsWithoutCards(p){
   if (!r || !r.ok) return r || {ok:false, error:'синк не відповів'};
   var items = [];
   (r.preview || r.missing || []).forEach(function(x){ if ((Number(x.budRik) || 0) > 0) items.push({kind:'regular', name:x.name, loc:x.loc, group:x.group, budRik:x.budRik, faktRik:x.faktRik}); });
-  (r.notNameMissing || []).forEach(function(x){ if ((Number(x.budRik) || 0) > 0) items.push({kind:'notName', name:x.name, loc:x.loc, group:x.group, budRik:x.budRik, faktRik:x.faktRik}); });
+  (r.notNameMissing || []).forEach(function(x){ if ((Number(x.budRik) || 0) > 0) items.push({kind:'notName', name:x.name, loc:x.loc, group:x.group, budRik:x.budRik, faktRik:x.faktRik, twin:x.twin || ''}); });
   if (f) items = items.filter(function(x){ return _normForMatch(x.loc) === _normForMatch(f); });
   // v7.358: (а) лише ПОТОЧНИЙ місяць — бюджет навч/доп поточного місяця > 0 (річний агрегат тримає й тих, хто
   // вибув/перейшов: «Антонець Злата» в Школі Осокорки «(без групи)» — гроші за весну, зараз вона в Школі 228);
@@ -40744,6 +40745,8 @@ function createCardFromPayment(body){
       return {ok:false, code:'EXISTS', error:'Картка вже є: «' + list[i]['ПІБ дитини'] + '»', id:list[i]['ID']};
   }
   var id = 'c_' + name.slice(0, 24) + '_' + loc.slice(0, 12);
+  for (var q = 0; q < list.length; q++) if (String(list[q]['ID']).trim() === id.trim())   // v7.835: інакше saveClient переписав би перейменовану картку
+    return {ok:false, code:'EXISTS', error:'Ця картка вже є під ім\'ям «' + list[q]['ПІБ дитини'] + '»', id:list[q]['ID']};
   var res = saveClient({id:id, name:name, loc:loc, group:group, status:'active', contractType:'standard',
     notes:'Заведено ' + formatDate(new Date()).slice(0, 10) + ' з Payment (ім\'я як у Payment) — допишіть підписанта, батьків і суму договору',
     updatedBy:(actor && actor.name) || ''});
@@ -45129,6 +45132,29 @@ function groupMapSetup(body){
   return {ok:true, dryRun:false, added:add, total:sh.getLastRow() - 1};
 }
 
+// ═══ v7.835: ІМ'Я З НОМЕРОМ («Прізвище Ім'я 727» — Нац.Гвардії) — картку заводить і нічний синк ═══
+// чиста: 'Прізвище Ім\'я 727' → {base, num}; інше (одне слово, дужки, рік, мала літера, службове слово) → null
+function _numberedKid(name){
+  var m = /^(.+?)\s+(\d{3})$/.exec(String(name || '').trim().replace(/\s+/g, ' ')); if (!m) return null;
+  var w = m[1].split(' '); if (w.length < 2 || w.length > 4) return null;
+  if (w.some(function(x){ return /^(знижк[аиу]|резерв|борг|оплат[аи]|бронь|місц[ея]|місць|вільн(і|их|о|е)|табір|разом|всього)$/i.test(x); })) return null;   // цілі слова: Бронська, Боргун — прізвища
+  return w.every(function(x){ return /^[A-ZА-ЯЄІЇҐ][A-Za-zА-Яа-яЄІЇҐєіїґ'’ʼ\-]+$/.test(x); }) ? {base:m[1], num:m[2]} : null;
+}
+// чиста: чи є серед карток локації ця сама дитина під іншим написанням → назва картки або ''.
+//   ім'я з номером: те саме без номера (і в іншому порядку слів); одна літера; дві при тому самому прізвищі й картці без номера; той самий номер і до трьох літер.
+//   ім'я без номера: лише картка з номером і тим самим ПІБ. Сумнів — картку НЕ заводимо, показуємо в «Потребують уваги».
+function _numberedKidTwin(name, cardNames){
+  function srt(x){ return _kidLoose(String(x).replace(/\s+\d+\s*$/, '').trim().split(/\s+/).sort(function(p, q){ p = _kidLoose(p); q = _kidLoose(q); return p < q ? -1 : p > q ? 1 : 0; }).join(' ')); }
+  var k = _numberedKid(name), base = k ? k.base : String(name || '').trim(), a = _kidLoose(base); if (!a) return '';
+  for (var i = 0; i < (cardNames || []).length; i++){
+    var c = String(cardNames[i] || '').trim(), b = _kidLoose(c), n = /(\d{3,4})\)?\s*$/.exec(c); if (!b) continue;
+    if (!k){ if (n && a === b) return c; continue; }
+    var short = a.length < b.length ? a : b, long = a.length < b.length ? b : a, d = _levSalary(a, b);
+    if (d <= 1 || (short.length >= 8 && long.indexOf(short) === 0) || srt(base) === srt(c) ||
+        (d === 2 && !n && _kidSurname(base) === _kidSurname(c)) || (n && n[1] === k.num && d <= 3)) return c;
+  }
+  return '';
+}
 function syncMissingClientsFromPayments(opts){
   _cacheBump('fill'); _cacheBump('clients');   /* v7.336 кеш getClients */   // v7.293 кеш getFillStatus (нові картки)
   opts = opts || {};
@@ -45201,6 +45227,9 @@ function syncMissingClientsFromPayments(opts){
   var chdrs = cvals[0].map(String);
   var cNameIdx = chdrs.indexOf('ПІБ дитини');
   var cLocIdx  = chdrs.indexOf('Локація');
+  // v7.835: для імен з номером — лише хто ходить зараз (бюджет поточного місяця) і без схожої картки
+  var _nm = MONTHS_CAL[Number(Utilities.formatDate(new Date(), 'Europe/Kiev', 'M')) - 1], _nBn = phdrs.indexOf(_nm + '-Бюджет-навч'), _nBd = phdrs.indexOf(_nm + '-Бюджет-доп'), _locCards = {}, numTwins = [], _nUp = phdrs.indexOf('Оновлено'), _nYr = Utilities.formatDate(new Date(), 'Europe/Kiev', 'yyyy');
+  for (var _lc = 1; _lc < cvals.length; _lc++){ var _ln = String(cvals[_lc][cNameIdx] || '').trim(), _ll = _nameFold(cvals[_lc][cLocIdx]); if (_ln) (_locCards[_ll] = _locCards[_ll] || []).push(_ln); }
 
   function normKey(name, loc){
     return _nameFold(name) + '|' + _nameFold(loc);   // v7.220
@@ -45314,8 +45343,16 @@ function syncMissingClientsFromPayments(opts){
     if (existing[normKey(cname, loc)]){ skip.existing++; continue; }
     // v7.209: не схоже на ПІБ → не заводимо картку автоматично (може бути службовий рядок), але віддаємо
     // список (notNameMissing) — «Потребують уваги» показує його з кнопкою «Завести картку».
-    if (!_looksLikeChildName(cname)){ skip.notName++; if (skipNotNameSamples.length < 20) skipNotNameSamples.push(cname);
-      notNameMissing.push({name:name, loc:loc, group:group, budRik:budRik, faktRik:faktRik}); continue; }
+    var _num = _numberedKid(cname), _numOk = false, _tw = '';   // v7.835
+    if (!_num){   // той самий ПІБ уже є в картці з номером — другу не заводимо
+      _tw = _numberedKidTwin(cname, _locCards[_nameFold(loc)]);
+      if (_tw){ numTwins.push({name:cname, loc:loc, card:_tw}); skip.notName++; notNameMissing.push({name:name, loc:loc, group:group, budRik:budRik, faktRik:faktRik, twin:_tw}); continue; }
+    }
+    if (_num && (_nUp < 0 || String(prow[_nUp]).indexOf(_nYr) >= 0) && ((_nBn >= 0 ? Number(prow[_nBn]) || 0 : 0) + (_nBd >= 0 ? Number(prow[_nBd]) || 0 : 0)) > 0){
+      _tw = _numberedKidTwin(cname, _locCards[_nameFold(loc)]); if (_tw) numTwins.push({name:cname, loc:loc, card:_tw}); else _numOk = true;
+    }
+    if (!_numOk && !_looksLikeChildName(cname)){ skip.notName++; if (skipNotNameSamples.length < 20) skipNotNameSamples.push(cname);
+      notNameMissing.push({name:name, loc:loc, group:group, budRik:budRik, faktRik:faktRik, twin:_tw}); continue; }
     // v7.113: неповне ПІБ (лише ім'я, напр. «Лев» без прізвища) — НЕ створюємо картку,
     // пропускаємо. Директор допише прізвище — синк підхопить наступного разу.
     if (cname.split(/\s+/).filter(function(x){ return x; }).length < 2){ skip.incomplete++; continue; }
@@ -45328,13 +45365,14 @@ function syncMissingClientsFromPayments(opts){
     // невідрізненними для patchClientCell/saveClient, а відмітки Табеля
     // рахуються на них разом. Пропускаємо і ГУЧНО кажемо про розбіжність.
     var _newId = genChildId(cname, group, loc);
-    if (existingIds[_newId]){
+    if (existingIds[_newId.trim()]){   // v7.835: у Нац.Гвардії ID має пробіл у кінці, а ключі тут обрізані
       skip.idTaken++;
       if (idTakenSamples.length < 20)
-        idTakenSamples.push(cname + ' (' + loc + ') → ID "' + _newId + '" уже в картки «' + existingIds[_newId] + '»');
+        idTakenSamples.push(cname + ' (' + loc + ') → ID "' + _newId + '" уже в картки «' + existingIds[_newId.trim()] + '»');
       continue;
     }
     seenNew[key] = true;
+    (_locCards[_nameFold(loc)] = _locCards[_nameFold(loc)] || []).push(cname);   // v7.835
     var _res = _groupMapResolve(_gMap, _cardGroups, loc, group);
     // «Вихователь» в Оплати-Рік буває датою (Манхетен: дата біля назви блоку) — таке не пишемо.
     var _tch = (Object.prototype.toString.call(prow[pTeachIdx]) === '[object Date]' ||
@@ -45382,6 +45420,7 @@ function syncMissingClientsFromPayments(opts){
     return {ok:true, dryRun:true, scope:(scope||'ALL'), missingCount:missing.length, byLoc:byLoc, skip:skip,
       notNameSamples: skipNotNameSamples,
       notNameMissing: notNameMissing,   // v7.357
+      numTwins: numTwins,   // v7.835: схожа картка вже є — ім'я в картці й Payment треба звірити
       preview: missing.map(function(m){ return {name:m.name, loc:m.loc, group:m.group, payGroup:m.payGroup, unmatched:!!m.unmatched, budRik:m.budRik, faktRik:m.faktRik}; }),   // v7.357: + group
       unmatched: _groupMapUnmatchedOf(missing)};   // v7.449
   }

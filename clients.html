@@ -8429,18 +8429,19 @@ async function _naNoCardLoad(){
   var items=(j.items||[]).filter(function(x){ return isHR() || x.loc===((S.user&&S.user.loc)||''); });
   if(!items.length){ box.innerHTML='<div style="color:var(--gray);font-size:13px">💳 Рядків Payment без картки немає.</div>'; return; }
   var h='<div style="font-size:16px;font-weight:700;margin-bottom:6px">💳 Рядки Payment без картки · '+items.length+'</div>'
-    +'<p style="color:var(--gray);font-size:13px;margin:0 0 10px;max-width:80ch">У Payment є бюджет, а картки дитини немає — її не видно в рахунках і списках. Імена з номерами чи дужками синк сам не заводить. «Завести картку» створює картку з ім\'ям точно як у Payment; Payment не змінюється.</p>';
+    +'<p style="color:var(--gray);font-size:13px;margin:0 0 10px;max-width:80ch">У Payment є бюджет, а картки дитини немає — її не видно в рахунках і списках. Нових дітей у садках система заводить уночі сама (тут лишаються ті, де вона не впевнена), у школах — заводьте кнопкою. «Завести картку» створює картку з ім\'ям точно як у Payment; Payment не змінюється.</p>';
   items.forEach(function(x,i){
     h+='<div id="naNC_'+i+'" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--card,#fff);border:1px solid var(--line,#e5ded7);border-radius:10px;padding:9px 12px;margin-bottom:7px">'
       +'<div style="flex:1;min-width:220px"><b>'+esc(x.name)+'</b>'+(x.kind==='notName'?' <span style="font-size:11px;color:#C77A12">ім\'я з номером/дужками</span>':'')
-      +'<div style="font-size:12px;color:var(--gray)">'+esc(x.loc)+' · група в Payment: '+esc(x.group||'—')+' · бюджет за рік '+Math.round(x.budRik||0).toLocaleString('uk-UA')+' ₴</div></div>'
+      +'<div style="font-size:12px;color:var(--gray)">'+esc(x.loc)+' · група в Payment: '+esc(x.group||'—')+' · бюджет за рік '+Math.round(x.budRik||0).toLocaleString('uk-UA')+' ₴</div>'
+      +(x.twin?'<div style="font-size:12px;color:#C77A12">Схожа картка вже є: «'+esc(x.twin)+'». Якщо це та сама дитина — виправте ім\'я в картці, нову не заводьте.</div>':'')+'</div>'
       +'<button class="btn btn-xs" onclick="naCreateFromPayment('+i+')">➕ Завести картку</button></div>';
   });
   box.innerHTML=h; S._naNoCard=items;
 }
 async function naCreateFromPayment(i){
   var x=(S._naNoCard||[])[i]; if(!x) return;
-  if(!confirm('Завести картку «'+x.name+'» ('+x.loc+', група '+(x.group||'—')+')? Потім допишіть підписанта, батьків і суму договору.')) return;
+  if(!confirm((x.twin?'Схожа картка вже є: «'+x.twin+'». Точно інша дитина? ':'')+'Завести картку «'+x.name+'» ('+x.loc+', група '+(x.group||'—')+')? Потім допишіть підписанта, батьків і суму договору.')) return;
   var r; try{ r=await apiPost({action:'createCardFromPayment', loc:x.loc, name:x.name, group:x.group||'', actorId:(S.user&&S.user.id)}); }catch(e){ r={ok:false,error:e.message}; }
   if(r&&r.ok){ showFloatMsg('✅ Картку заведено: '+x.name,'ok'); var el=document.getElementById('naNC_'+i); if(el) el.remove(); }
   else showFloatMsg('⚠️ '+((r&&(r.error||r.message))||'не вдалося'),'err');
