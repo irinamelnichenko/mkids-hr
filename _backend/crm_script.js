@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.833
+// m.kids CRM — Google Apps Script v7.834
+// v7.834: нічна перевірка відміток — сигнал «зависла» лише коли локацію не перевіряли понад 5 діб (раніше щодня хибно).
 // v7.833: тексти ботів (рахунки, «Банк», ліди, ГХЗД) — привітні й прості; логіка, кнопки й дані без змін; вітання лише у відповідь на підключення чи /start.
 // v7.832: рахунки Управління (Житомир, Благо) за 2027 — бюджети з файлів _27, як у садків; лише читання.
 // v7.831: ручний запис знижки за один тиждень більше не ховає іншу відпустку того ж місяця; на картці видно, якщо знижку не враховано в оплаті.
@@ -12349,7 +12350,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.833', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.834', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -20747,6 +20748,11 @@ function _nightlyExportGuarantee__impl(){
   // тож на початку місяця треба дотиснути ще й хвіст попереднього.
   var months = [{y: pm.y, m: pm.m}, {y: y, m: m}];
 
+  try {   // v7.834: коло не встигає завершитись до ранку — збої минулої ночі все одно пишемо в журнал
+    var _pe = (JSON.parse(props.getProperty(_EXP_GUARD_KEY) || '{}').errs || []).filter(function(x){ return String(x).indexOf('немає жодної відмітки') < 0 && String(x).indexOf('NO_MARKS') < 0; });
+    if (_pe.length) _tgErr('nightly-guard', _pe.length + ' збоїв минулої ночі: ' + _pe.join(' | '));
+  } catch(_pq){}
+  try { props.setProperty(GUARD_SEEN_KEY, JSON.stringify(_guardSeenSeed(_guardSeenLoad(), locs, Date.now()))); } catch(_sd){}   // нова локація рахується від сьогодні; закриті — прибираються
   locs = _guardOrder(locs, props.getProperty(_EXP_GUARD_KEY));   // v7.811
   var st = {locs: locs, months: months, pos: 0,
             pCells: 0, sCells: 0, pSum: 0, sSum: 0, errs: [], locsDone: 0,
@@ -20796,6 +20802,7 @@ function _expGuardRunBatch(){
     st.locsDone++; st.pos = i + 1; st.tryLoc = ''; st.tries = 0;
     if (st.errs.length > 40) st.errs = st.errs.slice(0, 40);
     props.setProperty(_EXP_GUARD_KEY, JSON.stringify(st));   // v7.725: позиція — після кожної локації
+    try { var _sn = _guardSeenLoad(); _sn[loc] = Date.now(); props.setProperty(GUARD_SEEN_KEY, JSON.stringify(_sn)); } catch(_se){}   // v7.834
   }
   st.pos = end;
   if (st.errs.length > 40) st.errs = st.errs.slice(0, 40);   // не роздувати property
@@ -20832,6 +20839,18 @@ function _expGuardRunBatch(){
   }
 }
 
+// v7.834: гарантія йде колом по кілька локацій за ніч (v7.811), щоранку стан починається заново — «повного прогону» за добу немає.
+//   Тому стежимо не за фінішем, а за тим, коли кожну локацію перевірено востаннє: {loc: ms}.
+var GUARD_SEEN_KEY = 'expguard_seen', GUARD_SEEN_MAX_H = 120;
+function _guardSeenLoad(){ try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(GUARD_SEEN_KEY) || '{}') || {}; } catch(_e){ return {}; } }
+// чиста: позначки лише для чинних локацій; нова — від зараз
+function _guardSeenSeed(seen, locs, now){ var o = {}; (locs || []).forEach(function(l){ o[l] = Number((seen || {})[l]) || now; }); return o; }
+// чиста: {stuck, oldest, hours}; без позначки — від старту стану (from)
+function _guardSeenState(seen, locs, now, from){
+  var out = {stuck:false, oldest:'', hours:0};
+  (locs || []).forEach(function(l){ var h = (now - (Number((seen || {})[l]) || from || now)) / 3600000; if (h > out.hours){ out.hours = Math.round(h * 10) / 10; out.oldest = l; } });
+  out.stuck = out.hours > GUARD_SEEN_MAX_H; return out;
+}
 // Read-only: чим закінчився ОСТАННІЙ прогін гарантії + чи не завис поточний.
 // GET ?action=getExportGuardStatus
 function getExportGuardStatus(){
@@ -20843,9 +20862,10 @@ function getExportGuardStatus(){
       var st = JSON.parse(cur);
       var mins = st.startedAt ? Math.round((Date.now() - new Date(st.startedAt).getTime()) / 60000) : null;
       out.running = true;
+      out.seen = _guardSeenState(_guardSeenLoad(), st.locs, Date.now(), Date.parse(st.startedAt) || 0);   // v7.834
       out.current = {startedAt: st.startedAt, pos: st.pos, locs: (st.locs || []).length,
                      locsDone: st.locsDone, minutesAgo: mins,
-                     stuck: (mins !== null && mins > 45)};   // 17 локацій ≈ 12 хв
+                     stuck: out.seen.stuck};   // v7.834: було «понад 45 хв» — хибна тривога щодня
     } catch(e){ out.current = {parseError: String(e && e.message)}; }
   }
   var last = props.getProperty(_EXP_GUARD_LAST_KEY);
@@ -52980,9 +53000,9 @@ function getErrLog(params){
     }
     var guard = null; try { guard = getExportGuardStatus(); } catch(_g){ guard = {ok:false, error:String(_g && _g.message || _g)}; }
     var guardAlert = '';
-    if (guard && guard.ok){
-      if (guard.running && guard.current && guard.current.stuck) guardAlert = 'Гарантія зависла: старт ' + guard.current.startedAt + ', ' + guard.current.minutesAgo + ' хв тому';
-      else if (guard.last && guard.last.hoursAgo != null && guard.last.hoursAgo > 30) guardAlert = 'Гарантія не завершувалась ' + Math.round(guard.last.hoursAgo) + ' год (останній фініш ' + guard.last.finishedAt + ')';
+    if (guard && guard.ok && !_ownerNew('EXPORT_OWNER')){   // після переходу експорт веде нова система
+      if (guard.running && guard.current && guard.current.stuck) guardAlert = 'Нічна перевірка відміток не дійшла до «' + guard.seen.oldest + '» уже ' + Math.round(guard.seen.hours) + ' год';
+      else if (!guard.running && guard.last && guard.last.hoursAgo != null && guard.last.hoursAgo > 120) guardAlert = 'Гарантія не завершувалась ' + Math.round(guard.last.hoursAgo) + ' год (останній фініш ' + guard.last.finishedAt + ')';
       else if (!guard.last && !guard.running) guardAlert = guard.note || 'Гарантія ще жодного разу не завершилась';
     }
     return {ok:true, days: days, total: total, byWhere: byWhere, byKind: byKind, byDay: byDay,

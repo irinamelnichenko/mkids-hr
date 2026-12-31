@@ -968,6 +968,10 @@ if (src.indexOf('\nfunction _invSoonDue(') >= 0){ // v7.830: відповідь 
     [S._invMore(null, null), S._invMore({processed: 1, items: [{ok: true}]}, {done: 1, left: 0}), S._invMore({processed: 5}, null), S._invMore({processed: 1, more: true}, null), S._invMore({processed: 1, items: [{ok: false}]}, null), S._invMore(null, {done: 3, left: 2}), S._invMore(null, {done: 0, left: 2})], [false, false, true, true, true, true, false]);
   const w = {st: 'стоїть', why: 'не ясно, з якого рахунку «ТОВ Приклад» платити: не вказано локацію'};
   check('v7.830 локацію дописали пізніше', 'перевіряємо знову лише такий рахунок', [S._payLocLate(w, 'Пуща'), S._payLocLate(w, ''), S._payLocLate({st: 'стоїть', why: 'інше'}, 'Пуща'), S._payLocLate({st: 'збережено', why: w.why}, 'Пуща'), S._payLocLate(null, 'Пуща')], [true, false, false, false, false]);
+  { const G = new Function('var GUARD_SEEN_MAX_H = 120;\n' + fn('_guardSeenState') + '\n' + fn('_guardSeenSeed') + '\nreturn {st:_guardSeenState, seed:_guardSeenSeed};')(), h = 3600000, n = 1000 * h;
+    check('v7.834 нічна перевірка: сигнал', 'три ночі на коло — не тривога; понад 5 діб — тривога; без позначок рахуємо від старту; нова локація — від сьогодні, закрита прибирається',
+      [G.st({A: n - 70 * h, B: n - 5 * h}, ['A', 'B'], n, 0), G.st({A: n - 130 * h, B: n}, ['A', 'B'], n, 0).stuck, G.st({}, ['A'], n, n - 130 * h).stuck, G.st({}, ['A'], n, n - 2 * h).stuck, G.seed({A: 5, X: 1}, ['A', 'C'], 9)],
+      [{stuck: false, oldest: 'A', hours: 70}, true, true, false, {A: 5, C: 9}]); }
   { const H = new Function(fn('_payHuman') + '\nreturn _payHuman;')();
     check('v7.833 причина людськими словами', 'IBAN не плутається з номером документа; довгі коди й рахунки приховано; прохання ввічливе',
       [H('у рахунку не видно: IBAN'), /\d{8}/.test(H('код отримувача 1234567890 не проходить контрольну цифру')), H('банк відмовив, наберіть вручну'), H('')],
