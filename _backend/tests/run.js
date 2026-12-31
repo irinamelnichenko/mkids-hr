@@ -285,7 +285,7 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
       {name: 'Курінний Михайло', navch: {debt: 31000, carried: 6000}, dop: null, total: 31000}],
     [{name: 'Боднік Віка', paid: 15000, fee: 19500}, {name: 'Драгунов Іван', paid: 20500, fee: 35500}], '16.11', 'жовтень')[0].split('\n');
   check('банк: боржники одним списком', 'v7.742: за сумою від більшої; стовпчиком; лише ненульові позиції; суми праворуч; без «(навчання X + …)»; разом + reply',
-        {rows: dg.filter((l) => /^<code>/.test(l)), paren: dg.some((l) => /\(навчання|₴ \(/.test(l)), sub: dg[1], tot: dg.find((l) => /Разом боргу/.test(l)), reply: dg.some((l) => /reply/.test(l))},
+        {rows: dg.filter((l) => /^<code>/.test(l)), paren: dg.some((l) => /\(навчання|₴ \(/.test(l)), sub: dg[1], tot: dg.find((l) => /Разом боргу/.test(l)), reply: dg.some((l) => /Дайте відповідь на це повідомлення/.test(l))},
         {rows: ['<code>1. Курінний Михайло  31 000</code>', '<code>   навчання          31 000</code>',
                 '<code>2. Боднік Віка       30 000</code>', '<code>   навчання          25 500</code>', '<code>   вступний           4 500</code>',
                 '<code>3. Драгунов Іван     15 000</code>', '<code>   вступний          15 000</code>',
@@ -319,7 +319,7 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
   check('банк: заявка понад бюджет', 'витрачено + черга + заявка − бюджет; текст попередження',
         {over: K._bankInvOver(5720, 5412, 0, 1055.2), under: K._bankInvOver(5720, 0, 640, 1000), text: K._bankInvOverText('290', 'ХОЗ.ТОВАРИ', 747.2, 5720),
          cat: [K._bankInvCat('госп.товари', ['ХОЗ.ТОВАРИ', 'ПРАЛЬНЯ']), K._bankInvCat('Пральня 760 +', ['ХОЗ.ТОВАРИ', 'ПРАЛЬНЯ']), K._bankInvCat('Вітаю', ['ХОЗ.ТОВАРИ'])]},
-        {over: 747.2, under: 0, text: '⚠️ Рахунок #290, ХОЗ.ТОВАРИ: після оплати перевищення <b>747,20 ₴</b> з 5 720. Потрібне погодження.', cat: ['ХОЗ.ТОВАРИ', 'ПРАЛЬНЯ', '']});
+        {over: 747.2, under: 0, text: '☝️ Рахунок № 290, ХОЗ.ТОВАРИ: після оплати вийдемо за бюджет на <b>747,20 ₴</b> (бюджет 5 720 ₴). Потрібне погодження CFO.', cat: ['ХОЗ.ТОВАРИ', 'ПРАЛЬНЯ', '']});
   const sweep = fn('_bankBudgetSweep'), bsend = fn('_bankSend');
   check('банк: попередження лише в групу «Банк»', 'тік заявок пише тільки через _bankSend, а той — лише в чат локації з _bankChatFor',
         {viaBank: /_bankSend\(loc, _bankInvOverText/.test(sweep), noInvGroup: !/_invSend\(|INVOICE_CHAT_ID|_invChatId\(\)\s*,\s*'/.test(sweep), guarded: /_bankChatFor\(_bankGroups\(\), loc,/.test(bsend)},
@@ -388,7 +388,7 @@ if (src.indexOf('\nfunction _bankChatFor(') >= 0){
     check('банк: «Оплатили» — дати в банку', 'заголовок — період оплат у банку, не день надсилання',
           {many: K._bankPaidTexts('Осокорки', [{child: 'А', amount: 1, kind: 'навчання', date: '29.11.2026'}, {child: 'Б', amount: 2, kind: 'навчання', date: '27.11.2026'}], '30.11')[0].split('\n')[0],
            one: K._bankPaidTexts('Пуща', [{child: 'А', amount: 1, kind: 'навчання', date: '27.11.2026'}], '30.11')[0].split('\n')[0]},
-          {many: '💰 <b>Оплатили — Осокорки, оплати з 27.11 по 29.11</b>', one: '💰 <b>Оплатили — Пуща, оплати 27.11</b>'});
+          {many: '💰 <b>Оплатили: Осокорки, з 27.11 по 29.11</b>', one: '💰 <b>Оплатили: Пуща, 27.11</b>'});
   }
 }
 
@@ -446,8 +446,8 @@ if (src.indexOf('\nfunction _leadStripMentions(') >= 0){
 // v7.632: лід-бот — Start в особистому чаті записується в «Бот_Старт» і отримує відповідь; отримувачів — за @username
 if (src.indexOf('\nfunction _tgStartLog(') >= 0){
   const core = fn('_tgWebhookCore'), iStart = core.indexOf("msg.chat.type === 'private'"), iChat = core.indexOf("ignored:'chat'");
-  check('лід-бот v7.632: Start в особистому', 'обробляється до фільтра «не наша група»; запис у «Бот_Старт»; відповідь «Звіти й ескалації — у групі m.kids Leads» (v7.634); ескалація й звіт беруть user_id за @username',
-    {before: iStart > 0 && iStart < iChat, log: /_tgStartLog\(msg\.from/.test(core), reply: /Звіти й ескалації — у групі m\.kids Leads/.test(core),
+  check('лід-бот v7.632: Start в особистому', 'обробляється до фільтра «не наша група»; запис у «Бот_Старт»; відповідь «Працюємо в групі m.kids Leads» (v7.833); ескалація й звіт беруть user_id за @username',
+    {before: iStart > 0 && iStart < iChat, log: /_tgStartLog\(msg\.from/.test(core), reply: /Працюємо в групі m\.kids Leads/.test(core),
      esc: /_tgStartIdByUsername\(v\[r\]\[1\]\)/.test(fn('_tgEscRecipients')), rep: /_tgStartIdByUsername\(uid\)/.test(fn('_reportRecipients'))},
     {before: true, log: true, reply: true, esc: true, rep: true});
 }
@@ -535,7 +535,7 @@ if (src.indexOf('\nfunction _bankTopicFor(') >= 0){
         {S}, {S: {main: {plan: 55000, paid: 42000}, subjects: {plan: 14000, paid: 3000}, extras: {plan: 4000, paid: 4500}}});
   check('банк: «💼 Фонд ЗП» — вигляд', 'шапка й «на ДД.ММ»; колонки в <code> без копійок; залишок може бути з мінусом; внизу «Разом: залишок»; без імен співробітників',
         {lines: ST[0].split('\n'), names: /Директор|Вихователь|Хореограф/.test(ST[0]), empty: P._bankSalaryTexts('X', 'листопад', {main: {plan: 0, paid: 0}}, '16.11').length},
-        {lines: ['💼 <b>Фонд ЗП — Осокорки сад, листопад</b>', '<i>на 16.11</i>', '',
+        {lines: ['💼 <b>Фонд зарплати: Осокорки сад, листопад</b>', '<i>на 16.11</i>', '',
           '<code>Розділ         План  Виплачено  Залишок</code>',
           '<code>Основні      55 000     42 000   13 000</code>',
           '<code>Предметники  14 000      3 000   11 000</code>',
@@ -712,7 +712,7 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
         {t: K._catQuestionText('301', 'ТОВ «Епіцентр К»', 2450, L2.items, dQ.ask).split('\n')[1],
          a2: K._catAnswerParse('2', dQ.ask, OS), ar: K._catAnswerParse('Ремонт.', dQ.ask, OS), ak: K._catAnswerParse('канц', dQ.ask, OS),
          y: K._catAnswerParse('так', ['КАНЦТОВАРИ'], OS), y2: K._catAnswerParse('так', dQ.ask, OS), x: K._catAnswerParse('не знаю', dQ.ask, OS)},
-        {t: '<b>Фарба біла, Валик</b> — ХОЗ.ТОВАРИ чи РЕМОНТ?', a2: 'РЕМОНТ', ar: 'РЕМОНТ', ak: 'КАНЦТОВАРИ', y: 'КАНЦТОВАРИ', y2: '', x: ''});
+        {t: 'Підкажіть, будь ласка, до якої статті віднести <b>Фарба біла, Валик</b>: ХОЗ.ТОВАРИ чи РЕМОНТ?', a2: 'РЕМОНТ', ar: 'РЕМОНТ', ak: 'КАНЦТОВАРИ', y: 'КАНЦТОВАРИ', y2: '', x: ''});
 }
 
 // ── v7.563: експорт допів під локом + перерахунок після видалення (Голосієво, дубль Лего 28.10, +340 у трьох дітей) ──
@@ -875,8 +875,8 @@ if (src.indexOf('\nfunction _catDecide(') >= 0){
   const lt = Q._invLocThreads(map);
   check('рахунки: повне «оплачено»', '«✅ Оплачено ДД.ММ — Локація — Контрагент — сума ₴ — опис / № рахунку»; без опису й номера — видно, чого бракує',
         {full: full, bare: Q._invPaidTextFull({dmy: '17.11.2026', amount: 481.5})},
-        {full: '✅ Оплачено 18.11 — Тичини — ТОВ «Епіцентр К» — 5 500 ₴ — Тичини канцтовари для групи / № 301',
-         bare: '✅ Оплачено 17.11 — локація ? — контрагент ? — 481,50 ₴ — без опису'});
+        {full: '✅ Оплачено 18.11 · Тичини · ТОВ «Епіцентр К» · 5 500 ₴ · Тичини канцтовари для групи, рахунок № 301',
+         bare: '✅ Оплачено 17.11 · локація ? · контрагент ? · 481,50 ₴ · без опису'});
   check('рахунки: куди писати «оплачено»', 'у гілці — відповіддю в ній; із загальної (до гілок) — у гілку локації без відповіді; Кар\'єрна — основна гілка, не «Кухня»; без гілки локації — загальна відповіддю',
         {lt: lt, inThread: Q._invPaidRoute({messageId: 160, threadId: '4', loc: 'Тичини'}, lt), general: Q._invPaidRoute({messageId: 596, threadId: '', loc: 'Осокорки'}, lt),
          kar: Q._invPaidRoute({messageId: 601, threadId: '', loc: "Кар'єрна"}, lt), none: Q._invPaidRoute({messageId: 794, threadId: '', loc: 'Школа 228'}, lt)},
@@ -968,6 +968,10 @@ if (src.indexOf('\nfunction _invSoonDue(') >= 0){ // v7.830: відповідь 
     [S._invMore(null, null), S._invMore({processed: 1, items: [{ok: true}]}, {done: 1, left: 0}), S._invMore({processed: 5}, null), S._invMore({processed: 1, more: true}, null), S._invMore({processed: 1, items: [{ok: false}]}, null), S._invMore(null, {done: 3, left: 2}), S._invMore(null, {done: 0, left: 2})], [false, false, true, true, true, true, false]);
   const w = {st: 'стоїть', why: 'не ясно, з якого рахунку «ТОВ Приклад» платити: не вказано локацію'};
   check('v7.830 локацію дописали пізніше', 'перевіряємо знову лише такий рахунок', [S._payLocLate(w, 'Пуща'), S._payLocLate(w, ''), S._payLocLate({st: 'стоїть', why: 'інше'}, 'Пуща'), S._payLocLate({st: 'збережено', why: w.why}, 'Пуща'), S._payLocLate(null, 'Пуща')], [true, false, false, false, false]);
+  { const H = new Function(fn('_payHuman') + '\nreturn _payHuman;')();
+    check('v7.833 причина людськими словами', 'IBAN не плутається з номером документа; довгі коди й рахунки приховано; прохання ввічливе',
+      [H('у рахунку не видно: IBAN'), /\d{8}/.test(H('код отримувача 1234567890 не проходить контрольну цифру')), H('банк відмовив, наберіть вручну'), H('')],
+      ['У рахунку не видно: IBAN (номер банківського рахунку)', false, 'Банк відмовив, наберіть, будь ласка, вручну', '']); }
   check('v7.830 не рахунок', 'бот відповідає, а не мовчить; причина без локації — та сама, яку шукаємо', [/ss = x\.skip \? 'стоїть' : 'витяг'/.test(fn('_payAutoSweep')), /': не вказано локацію'/.test(fn('_payDecide')), /sh\.appendRow\(row\);[\s\S]*_invSoon\(\)/.test(fn('tgInvoiceWebhook')), /finally \{ P\.deleteProperty\('INV_RUN'\)/.test(fn('_invoiceQueueTick__impl'))], [true, true, true, true]);
 }
 { // v7.826: оренда у фізособи — ПДФО і військовий збір окремими платежами
@@ -1925,7 +1929,7 @@ if (src.indexOf('\nfunction _slaActions(') >= 0){
   const na1 = row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"28.11.2026 10:01"}'});
   check('ліди: «не відповів» (v7.619)', '+2 год після натиску — «час набрати ще раз» (спроба 2/3); 30 хв без дії — ескалація повним текстом у групу (v7.633), статус не змінюється; повтор — без дублю',
     {h1: keys(na, '28.11.2026 09:30'), h2: keys(na, '28.11.2026 10:01'), wait: keys(na1, '28.11.2026 10:20'), esc: keys(na1, '28.11.2026 10:31'),
-     escDm: /Ескалація по ліду/.test(L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].text) && !L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].dm, noAuto: L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who).every((a) => !a.mirror),
+     escDm: /Родина чекає на повторний дзвінок/.test(L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].text) && !L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who)[0].dm, noAuto: L._slaActions(na1, at('28.11.2026 10:31'), '28.11.2026 10:31', who).every((a) => !a.mirror),
      done: keys(row({lead_id: 'n', status: 'no_answer', last_noanswer_at: '28.11.2026 08:00', call_attempts: '1', reminders: '{"na1":"x","naEsc1":"y"}'}), '28.11.2026 12:00')},
     {h1: [], h2: ['na1+'], wait: [], esc: ['naEsc1+'], escDm: true, noAuto: true, done: []});
   const W = [L.LEADS_BOT_HEADER, nw, row({lead_id: 'a', status: 'signed'}), row({lead_id: 'b', status: 'excursion', excursion_date: '27.11.2026', reminders: '{"exEve":1,"ex2h":1,"exAfter":1}'}), na];
@@ -2068,8 +2072,8 @@ if (src.indexOf('\nfunction _leadLocFuzzy(') >= 0){
   const V = [D.LEADS_BOT_HEADER, row({lead_id: 'a', phone: '+380630010114', status: 'signed'}), row({lead_id: 'b', phone: '+380630010114', status: 'callback_later'}), row({lead_id: 'c', phone: '+380671112233', status: 'refused'})];
   check('ліди: дубль за телефоном', 'відкритий лід з тим самим номером (будь-який формат) — повторне звернення; договір / відмова — новий лід',
     {open: D._leadOpenDup(V, '0630010114'), closed: D._leadOpenDup(V, '+38 067 111 22 33'), none: D._leadOpenDup(V, '0501234567')}, {open: 2, closed: -1, none: -1});
-  check('ліди: повторне звернення і злиття', 'нова картка не створюється — reply «🔁 повторне звернення», текст у коментар; leadMerge: журнал і коментар у ціль, дубль — з таблиці й дзеркала, картка дубля без кнопок',
-    {repeat: /🔁 <b>повторне звернення<\/b>/.test(fn('_tgCreateLead')) && /_leadOpenDup\(/.test(fn('_tgCreateLead')), merge: /sh\.deleteRow\(rf \+ 1\)/.test(fn('leadMerge')) && /_mirrorDropFrom\(/.test(fn('leadMerge')) && /dryRun !== false/.test(fn('leadMerge'))},
+  check('ліди: повторне звернення і злиття', 'нова картка не створюється — reply «🔁 Родина звернулась ще раз», текст у коментар; leadMerge: журнал і коментар у ціль, дубль — з таблиці й дзеркала, картка дубля без кнопок',
+    {repeat: /🔁 <b>Родина звернулась ще раз<\/b>/.test(fn('_tgCreateLead')) && /_leadOpenDup\(/.test(fn('_tgCreateLead')), merge: /sh\.deleteRow\(rf \+ 1\)/.test(fn('leadMerge')) && /_mirrorDropFrom\(/.test(fn('leadMerge')) && /dryRun !== false/.test(fn('leadMerge'))},
     {repeat: true, merge: true});
   const rec = fs.readFileSync(path.join(__dirname, '..', '..', 'pl_reconcile.js'), 'utf8');
   check('Польща: вибір рядка для витрати', 'для витрати — лише рядки контрагентів OPEX (усі підряд, зі статтею); бекенд віддає opexBlock',
@@ -4097,7 +4101,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     return {u:function(p){ var r = _hrPhoneUser(p, _hrPhoneRows(), _hrActorsLoad()); return r.user ? r.user.id : r.error; }, on:function(id, p){ E.length = 0; _hrOnContact({contact:{user_id:id, phone_number:p}}, 'c', '55'); return E.join('|'); }};`)([]);
   check('кадри hrbot v1.10: вхід за номером', 'номер працівника → його користувач m.kids; спільний номер, CFO, без користувача, невідомий, порожній чи чужий контакт — без прив\'язки',
     {dir: api.u('670000005'), dirNo: api.u('670000006'), ok: api.u('+380 67 000-00-01'), many: api.u('380670000002'), cfo: api.u('0670000003'), none: api.u('0670000004'), unk: api.u('0679999999'), bad: api.u(''), on: api.on(55, '380670000001'), alien: /bind/.test(api.on(56, '380670000001')), noId: /bind/.test(api.on(undefined, '380670000001'))},
-    {dir: 9, dirNo: 'у вас немає доступу до кадрових заявок', ok: 7, many: 'цей номер записано за кількома працівниками', cfo: 'CFO входить лише за логіном', none: 'у вас немає доступу до кадрових заявок', unk: 'цього номера немає серед працівників у кадровій таблиці', bad: 'номер не розпізнано', on: 'bind 7 Legal|✅ Впізнав|меню', alien: false, noId: false});
+    {dir: 9, dirNo: 'у вас немає доступу до кадрових заявок', ok: 7, many: 'цей номер записано за кількома працівниками', cfo: 'CFO входить лише за логіном', none: 'у вас немає доступу до кадрових заявок', unk: 'цього номера немає серед працівників у кадровій таблиці', bad: 'номер не розпізнано', on: 'bind 7 Legal|✅ Дякую! |меню', alien: false, noId: false});
 }
 
 // hrbot v1.6: реквізити, номер наказу, ПІБ, заповнення шаблонів, діалог звільнення
@@ -4163,14 +4167,14 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
     L.f(); o.none = J.rows.length; L.j('7', '', 'Бот просить виправити заяву', {kind: 'fire', emp: 'Гнатюк Олег', loc: 'Бета'}, 'посада'); L.f(); L.f(); o.seed = J.rows.map((x) => [x[1], x[2], x[3], x[6]].join('|')); o.locks = J.locks;
     L.stub([]); L.j('7', '', 'тест', {}); L.stub(null); L.f(); o.stub = J.rows.length;
     o.pick = [L.p(J.rows, '', null).length, L.p(J.rows, 'к-1', null).length, L.p(J.rows, 'гнатюк', null).length, L.p(J.rows, '', ['Гамма'], '7').length, L.p(J.rows, '', ['Гамма'], '9').length, L.p(J.rows, '', null)[0][4]];
-    L.s('c', '7', {role: 'hr', id: 5}, ''); o.show = [/30\.12\.2026/.test(J.sent), /Кадри Б<\/b> — Прийнято: прийом, Савка Марта, Альфа · № K-1/.test(J.sent)]; L.s('c', '7', {role: 'hr', id: 5}, 'нема'); o.show.push(/Записів немає/.test(J.sent));
+    L.s('c', '7', {role: 'hr', id: 5}, ''); o.show = [/30\.12\.2026/.test(J.sent), /Кадри Б<\/b> — Прийнято: прийом, Савка Марта, Альфа · № K-1/.test(J.sent)]; L.s('c', '7', {role: 'hr', id: 5}, 'нема'); o.show.push(/Поки записів немає/.test(J.sent));
     J.busy = 1; L.j('', 'бот', 'Наказ сформовано', reqs[0]); L.f(); o.busy = [J.rows.length, J.err.length, Object.keys(J.props).length]; J.busy = 0; L.j('', 'бот', 'Далі', reqs[0]); L.f(); o.late = [J.rows.slice(-2).map((x) => x[2]).join(), Object.keys(J.props).length, J.ins > 0];
     J.props = {HRST_7_fire: JSON.stringify({kind: 'fire', emp: 'Гнатюк Олег', loc: 'Бета', step: 'confirm', bad: 1, at: 5}), HRST_7: '{"step":"login"}', HRST_8_docs: '{"kind":"docs"}', HRST_9_vac: 'зіпсовано'}; o.un = L.u().map((x) => [x.who, x.emp, x.wait]);
     check('кадри hrbot v1.32: журнал', 'хто, що й коли; перший запис — з історією заявок; директор бачить свої локації й свої дії; збій журналу не спиняє', o,
       {none: 0, seed: ['Директор А|Подано|Прийом|K-1', 'Кадри Б|Прийнято|Прийом|K-1', 'Директор А|Бот просить виправити заяву|Звільнення|'], locks: 1, stub: 3, pick: [3, 2, 1, 2, 0, 'Гнатюк Олег'], show: [true, true, true], busy: [3, 1, 1], late: ['Наказ сформовано,Далі', 0, true], un: [['Директор А', 'Гнатюк Олег', 'бот чекає виправлену заяву']]});
   }
   { // v1.32: друга заява на ту саму дату — одразу; інша дата — попередження; відхилена не рахується
-    const app = 'від Тест Особа Іванівна\nпосада няня\nЗаява\nПрошу звільнити мене 15.01.2027 за власним бажанням\n', q = (rows, wr) => { E.rows = rows; E.st = null; E.sent = []; E.ocr = app + wr; D.photo(); return [E.st && E.st.step, E.sent.filter((x) => /вже є в заявці/.test(x)).length, E.st ? E.st.warns.filter((w) => /одна$|заднім/.test(w)).length : 0]; };
+    const app = 'від Тест Особа Іванівна\nпосада няня\nЗаява\nПрошу звільнити мене 15.01.2027 за власним бажанням\n', q = (rows, wr) => { E.rows = rows; E.st = null; E.sent = []; E.ocr = app + wr; D.photo(); return [E.st && E.st.step, E.sent.filter((x) => /уже оформлюємо/.test(x)).length, E.st ? E.st.warns.filter((w) => /одна$|заднім/.test(w)).length : 0]; };
     const R = (from, status) => [{id: 'K-7', type: 'Звільнення · за угодою сторін', loc: 'Пуща', emp: 'Тест Особа', from, status}], d2 = [q(R('2027-01-15', 'прийнято'), '28.12.2026'), q(R('2027-01-20', 'прийнято'), '28.12.2026'), q(R('2027-01-15', 'відхилено'), '28.12.2026'), q([], '28.12.26')]; E.rows = [];
     const DI = new Function(H('_hrDatesIn') + '\nreturn _hrDatesIn;')(), OI = new Function([V('_APOSTROPHES'), ASKV, V('HR_ORG_COMMON'), H('_nameFold'), H('_hrLev'), H('_hrOrgIss')].join('\n') + '\nreturn _hrOrgIss;')();
     const AD = new Function([H('_hrParseDate'), H('_hrAddDays'), H('_hrAppDate')].join('\n') + '\nreturn _hrAppDate;')();
@@ -4269,8 +4273,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
       var CC = {}; CacheService = {getScriptCache:function(){ return {get:function(k){ return CC[k]; }, put:function(k, v){ CC[k] = v; }, remove:function(k){ delete CC[k]; }}; }}; LockService = {getScriptLock:function(){ return {tryLock:function(){ return true; }, releaseLock:function(){}}; }};
       return function(th, x){ var m = {chat:{id:11, type:'private'}, message_thread_id:th}, pt = _HR_PT, rw = _HR_RAW, back = E.nest; _HR_MEMO = {}; _HR_RD = {}; if (x.photo) m.photo = [{file_id:'P'}]; else if (!x.cb) m.text = x; _hrPtIn(m, !th); if (back){ m.text = x; _hrOnPrivateText(m, '11', '11'); _HR_PT = pt; _HR_RAW = rw; return; } if (x.cb){ _hrOnPrivateCb({}, '11', '11', x.cb.split('|')); } else if (x.photo){ m.photo = [{file_id:'P'}]; _hrOnPrivateFile(m, '11', '11'); } else { m.text = x; _hrOnPrivateText(m, '11', '11'); } var s = _hrState('11'); return s && s.step; };`.replace('CacheService =', 'var CacheService =').replace('LockService =', 'var LockService ='))(E);
     const ph = {photo: 1}, last = () => { const x = E.api.filter((y) => y.m === 'sendMessage').slice(-1)[0], k = JSON.parse(x.kb || '""'); return x.t + ((k && k.inline_keyboard) || []).flat().map((b, i) => '\n' + (i + 1) + ' — ' + b.text).join(''); }, head = 'Директору ПЗДО «Мрія»\nМарченку Петру Олеговичу\n', o = {}, cnt = () => (E.sheet || []).length;
-    E.ocr = head + 'Савки Марти Іванівни\nЗаява\nПрошу звільнити мене з посади вихователя 30.12.2026 за угодою сторін.\n29.12.2026 [підпис]'; o.good = [N(2, ph), cnt(), /помилок немає[^]*K-1/.test(last()), E.pdf];
-    E.ocr = E.ocr.replace('Марченку Петру', 'Марченко Петру'); o.bad = [N(2, ph), cnt(), E.pdf, /Ще не подано[^]*Працівнику переписати[^]*«Марченко Петру Олеговичу» → має бути «Марченку Петру Олеговичу»/.test(last()), /Це справді помилки\?[^]*1 — Так\n2 — Ні/.test(last())];
+    E.ocr = head + 'Савки Марти Іванівни\nЗаява\nПрошу звільнити мене з посади вихователя 30.12.2026 за угодою сторін.\n29.12.2026 [підпис]'; o.good = [N(2, ph), cnt(), /усе правильно[^]*K-1/.test(last()), E.pdf];
+    E.ocr = E.ocr.replace('Марченку Петру', 'Марченко Петру'); o.bad = [N(2, ph), cnt(), E.pdf, /поки не подаю[^]*Треба дещо виправити[^]*«Марченко Петру Олеговичу» → має бути «Марченку Петру Олеговичу»/.test(last()), /Я все правильно помітив\?[^]*1 — Так\n2 — Ні/.test(last())];
     E.ocr = E.ocr.replace('Марченко Петру', 'Марченку Петру'); o.fixed = [N(2, ph), cnt()];
     E.ocr = 'Нечитко\nЗаява\nПрошу надати відпустку з 11.01.2027 по 24.01.2027'; o.vac = [N(3, ph), N(3, 'коваль'), /1 — Коваль Анна[^]*2 — Коваль Олена/.test(last()), N(3, '2'), N(3, 'Петрівна'), /1 — щорічна/.test(last()), N(3, '1'), /немає керівника|звірити|шапк/.test(last()), N(3, 'ні'), cnt()];
     o.sick = [N(4, 'Савка'), N(4, '28.12.2026'), cnt()]; o.none = [N(2, 'Савка'), N(2, '2'), N(2, '30.12.2026'), E.pdf, N(2, 'скасувати')];
@@ -4314,7 +4318,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
         const reset = () => { [1, 2, 3, 4].forEach((k) => N(k, 'скасувати')); E.ocr = ''; }, msgs = (n) => E.api.filter((y) => y.m === 'sendMessage').slice(-n).map((y) => [y.th || 0, y.t.replace(/<[^>]+>/g, '').split('\n')[0]]), state = () => ['hire', 'fire', 'vac', 'sick'].map((k) => (JSON.parse(E.props['HRST_11_' + k] || 'null') || {}).step || '').join('|'), H1 = head + 'Гнатюк Олени Петрівни\nЗаява\nПрошу прийняти мене на роботу на посаду вихователя з 05.01.2027\n29.12.2026 [підпис]', y = {}, age = (k, h) => { const s = JSON.parse(E.props['HRST_11_' + k]); s.at = Date.now() - h * 3600000; E.props['HRST_11_' + k] = JSON.stringify(s); };
         reset(); E.ocr = H1; N(1, ph); N(1, 'так'); y.home = [state()]; N(0, 'бета'); y.home.push(state(), msgs(1)[0][0]); N(0, '15000'); y.home.push(state()); N(0, 'скасувати'); y.home.push(state()); N(0, 'добрий день'); y.home.push(/відкрийте потрібну/.test(last()));
         reset(); E.ocr = H1; N(0, ph); y.photo = [state(), msgs(4)]; let c = cnt(); reset(); E.ocr = fire; N(0, ph); y.photoFire = [cnt() - c, state()];
-        reset(); E.ocr = fire; c = cnt(); N(1, ph); y.moved = [cnt() - c, state(), msgs(9).some((z) => z[0] === 1 && z[1] === 'Це заява про звільнення. Переніс у гілку «Звільнення», далі — там.')]; reset(); E.ocr = 'Паспорт'; N(1, ph); y.none = [state(), /Це документ, а не заява/.test(last())]; E.ocr = 'Рахунок'; N(1, ph); y.none.push(/не бачу заяви про прийом/.test(last()));
+        reset(); E.ocr = fire; c = cnt(); N(1, ph); y.moved = [cnt() - c, state(), msgs(9).some((z) => z[0] === 1 && z[1] === '📂 Це заява про звільнення, тож я переніс її в гілку «Звільнення». Продовжимо там.')]; reset(); E.ocr = 'Паспорт'; N(1, ph); y.none = [state(), /Це документ, а не заява/.test(last())]; E.ocr = 'Рахунок'; N(1, ph); y.none.push(/не бачу заяви про прийом/.test(last()));
         reset(); N(1, 'Гнатюк Олена Петрівна'); N(2, 'Савка'); N(0, 'бета'); y.many = [state(), last().replace(/<[^>]+>/g, '')]; age('fire', 2); N(0, 'бета'); y.many.push(state()); age('hire', 30); age('fire', 30); N(0, 'привіт'); y.many.push(state(), /відкрийте потрібну/.test(last()));
         reset(); N(3, 'Савка'); N(1, 'Гнатюк Олена Петрівна'); N(1, 'бета'); N(1, 'вихователь'); N(1, '05.01.2027'); N(1, '15000'); E.ocr = H1; N(2, ph); y.busy = [state(), /незавершена заявка «Гнатюк Олена Петрівна»/.test(last())];
         const rej = (ago) => { E.props.HRREJU_11 = JSON.stringify({id: 'K-9', chat: '11', thread: 3, qmid: 77, at: Date.now() - ago}); E.props.HRREJ_77 = JSON.stringify({id: 'K-9', chat: '11'}); };
@@ -4326,7 +4330,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
         const leave = fire.replace('звільнити мене з посади вихователя 30.12.2026 за угодою сторін', 'надати щорічну відпустку з 11.01.2027 по 24.01.2027'); reset(); E.ocr = 'Нечитко\nЗаява\nПрошу звільнити мене 30.12.2026 за угодою сторін'; N(2, ph); const p0 = JSON.parse(E.props.HRST_11_fire).ph.text; E.ocr = leave; c = cnt(); N(2, ph); y.keep = [JSON.parse(E.props.HRST_11_fire).ph.text === p0, cnt() - c];
         up(); E.ocr = fire.replace('звільнити мене з посади вихователя 30.12.2026 за угодою сторін', 'надати щорічну відпустку з 11.01.2027 по 24.01.2027').replace(' [підпис]', ''); N(3, ph); E.ocr = 'Паспорт громадянина'; N(0, ph); y.two = [dn('hire'), /кілька[^]*«Прийом»/.test(last())];
         reset(); E.ocr = H1.replace('Марченку', 'Марченко'); N(1, ph); N(1, 'так'); N(1, 'бета'); const t1 = last(); E.ocr = H1; N(1, ph); const t2 = last(); reset(); E.ocr = H1.replace('29.12.2026 ', ''); N(1, ph); N(1, 'так'); N(1, 'бета'); const t3 = last();
-        y.hire = [/Працівнику переписати/.test(t1), /₴ \(число\)/.test(t1), /написана правильно[^]*₴ \(число\)/.test(t2), /Працівнику переписати/.test(t3), /Переписувати не треба[^]*₴ \(число\)/.test(t3)]; reset();
+        y.hire = [/треба дещо виправити/.test(t1), /оклад у гривнях/.test(t1), /написана правильно[^]*оклад у гривнях/.test(t2), /треба дещо виправити/.test(t3), /Переписувати не треба[^]*оклад у гривнях/.test(t3)]; reset();
         // v1.30: «#K-1» у Телеграмі — хештег, натискання вело в пошук по чужих каналах
         check('кадри hrbot v1.30: без хештегів', 'номер заявки ніде не пишемо через #', (HSRC.replace(/\/\/.*$/gm, '').match(/#(?=<\/?b>|' \+|K-)/g) || []).length, 0);
         { // v1.31: після «Прийнято» картка кілька секунд мала «Сформувати наказ» — натиск робив другий наказ
@@ -4344,7 +4348,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
           z.ctl = [/Чекають рішення\n• № K-1 Прийом: Гнатюк[^]*наказу немає\n• № K-3[^]*немає підписаних\n• № K-2[^\n]*Трудовий договір/.test(c), /за 7 днів\n• № K-2[^\n]*та сама людина й подала · наказ/.test(c) && /h\|doc\|K-3/.test(E.api.map((y) => y.kb).join()) && !/h\|doc\|K-[12]\b/.test(E.api.map((y) => y.kb).join()), state()];
           { const now = Date.now(); reset(); E.rows = [R('K-1', 'нова', '', '', '')]; E.props.HRREJU_11 = JSON.stringify({id: 'K-1', by: 1, chat: '11', thread: 1, at: now}); N(1, 'контроль'); z.rej = [!!E.props.HRREJU_11, /Контроль кадрів/.test(last())]; }
           { reset(); E.rows = []; for (let i = 1; i < 60; i++) E.rows.push(R('K-' + i, i % 2 ? 'нова' : 'прийнято', i % 2 ? '' : 'Рада Ніна', '29.12.2026 09:00', i % 4 ? '' : 'https://d/' + 'x'.repeat(60))); const n0 = E.api.length; N(1, 'контроль'); const mm = E.api.slice(n0).filter((y) => y.m === 'sendMessage'); z.long = [mm.length > 1, mm.every((y) => y.t.length < 4096)]; reset(); }
-          E.rows = []; N(1, 'контроль'); z.empty = /Нічого не висить/.test(last());
+          E.rows = []; N(1, 'контроль'); z.empty = /нічого не чекає/.test(last());
           const T = (rv, o) => { const s = []; new Function('S', V('HR_ST') + V('HR_REQ_SHEET') + 'var _HR_FAKE_FILE = null, _HR_PRIV_STUB = null, _HR_STUB = null; function _hrE(x){ return x; } function _nameFoldTight(x){ return String(x); } function _hrCfoTgIds(){ return ["11"]; } function _hrReqGet(){ return null; } function _hrThX(){ return 1; } function _hrKindOf(){ return "hire"; } function _hrSend(c, t, x){ S.push([c, t, x]); }' + H('_hrDocDone') + H('_hrReqKb') + H('_hrOneHand') + H('_hrTellCfo') + 'return _hrTellCfo;')(s)('K-1', o, rv); return s; };
           const o = {ID: 'K-1', 'Тип': 'Прийом', 'Працівник': 'П', 'Локація': 'Бета', 'Директор': 'Рада Ніна', 'Ким опрацьовано': 'Рада Ніна', 'Статус': 'прийнято', 'Наказ': 'https://d/x', 'Попередження': 'текст\n⚠️ увага', 'Папка документів': 'https://d/f'}, m = T({id: 7, role: 'legal'}, o);
           z.tell = [m.length, m[0][0], /одна людина[^]*⚠️ увага[^]*відкрити/.test(m[0][1]), T({id: 7, role: 'legal'}, Object.assign({}, o, {'Директор': 'Інша'}))[0][1].indexOf('одна людина'), T({id: 1, role: 'CFO'}, o).length];
@@ -4354,22 +4358,22 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
         { // v1.29: після «Готово» бот не вів далі
           const H0 = ['ID', 'Тип', 'Локація', 'Працівник', 'Статус', 'Наказ', 'Дата з', 'DirTgId'], z = {}, plain = () => last().replace(/<[^>]+>/g, ''), kb = () => (E.api.filter((y) => y.m === 'sendMessage').slice(-1)[0].kb.match(/h\|[a-z]+\|[^"\\]*/g) || []).join();
           const dd = (st, ord) => { reset(); const v = ['K-1', 'Прийом', 'Бета', 'Гнатюк Олена Петрівна', st, ord, '05.01.2027', '11']; E.rows = st ? [{id: 'K-1', type: 'Прийом', loc: 'Бета', emp: v[3], status: st, raw: v, H: H0}] : []; E.props.HRST_11_hire = JSON.stringify({tg: '11', kind: 'docs', step: 'form', loc: 'Бета', emp: v[3], legal: 'ЮО1', legalHr: 'ЮО1', at: Date.now()}); N(1, {cb: 'h|dd|'}); return [state(), plain(), kb()]; };
-          const a = dd('нова', 'очікує шаблон'); z.fresh = [a[0], /немає підписаних: Внутрішній опис, Трудовий договір[^]*Далі: перевірте заявку № K-1 і натисніть «Прийнято»/.test(a[1]), a[2]];
+          const a = dd('нова', 'очікує шаблон'); z.fresh = [a[0], /додати підписані: Внутрішній опис, Трудовий договір[^]*Що далі: перевірте, будь ласка, заявку № K-1 і натисніть «Прийнято»/.test(a[1]), a[2]];
           const b = dd('прийнято', 'https://d/x'); z.ok = [/Наказ про прийом[^]*1\. Роздрукуйте[^]*До 05\.01\.2027 бухгалтер/.test(b[1]), b[2]];
           const c1 = dd('прийнято', 'не сформовано: шаблон'); z.fail = [/наказу ще немає \(не сформовано: шаблон\)[^]*Сформувати наказ/.test(c1[1]), c1[2]];
           z.none = /^✅ Готово: [^]*«документи»/.test(dd('', '')[1]); z.no = /^✅ Готово/.test(dd('відхилено', '')[1]); E.rows = []; reset();
           const HS = new Function(V('HR_ST') + V('HR_DOC_WAIT') + 'function _hrE(x){ return x; }' + 'function _hrToday(){ return "2026-12-29"; }' + H('_hrDmyToIso') + H('_hrDocDone') + H('_hrReqKb') + H('_hrHireStep') + 'return _hrHireStep;')();
           z.dir = [/перевірять кадри/.test(HS({ID: 'K-1', 'Статус': 'нова'}, false).t), HS({ID: 'K-1', 'Статус': 'нова'}, false).kb];
           const D1 = (d, sg) => HS({ID: 'K-1', 'Статус': 'прийнято', 'Наказ': 'https://d/x', 'Дата з': d}, true, sg); 
-          z.signed = [/^👉 <b>Далі:<\/b> До 05\.01\.2027/.test(D1('05.01.2027', true).t), D1('05.01.2027', true).kb, /3\. Перевірте, що повідомлення в ДПС подано до 01\.12\.2026/.test(D1('01.12.2026').t)];
+          z.signed = [/^👉 <b>Що далі:<\/b> До 05\.01\.2027/.test(D1('05.01.2027', true).t), D1('05.01.2027', true).kb, /3\. Перевірте, будь ласка, що повідомлення в податкову подано до 01\.12\.2026/.test(D1('01.12.2026').t)];
           const SE = new Function(V('_APOSTROPHES') + H('_nameFold') + H('_hrSameEmp') + 'return _hrSameEmp;')(); z.same = [SE('Гнатюк Олена', 'Гнатюк Олена Петрівна'), SE('Гнатюк Олена Іванівна', 'Гнатюк Олена Петрівна'), SE('Гнатюк Ольга', 'Гнатюк Олена Петрівна'), SE('Гнатюк', 'Гнатюк Олена')];
-          reset(); E.ocr = H1; N(1, ph); N(1, 'так'); const s0 = E.props.HRST_11_hire; N(1, {cb: 'h|hf|K-1'}); z.keep = [E.props.HRST_11_hire === s0, /Спершу завершіть заявку «Гнатюк Олена Петрівна»/.test(last())]; reset();
+          reset(); E.ocr = H1; N(1, ph); N(1, 'так'); const s0 = E.props.HRST_11_hire; N(1, {cb: 'h|hf|K-1'}); z.keep = [E.props.HRST_11_hire === s0, /Спершу завершіть, будь ласка, заявку «Гнатюк Олена Петрівна»/.test(last())]; reset();
           const PF = new Function('var Utilities = {getUuid:function(){ return "a-b"; }};' + H('_hrPdfForm') + 'return _hrPdfForm;')()({chat_id: '1', message_thread_id: ''}, 'Наказ "1"'); z.pdf = [PF.bd, PF.head.split('\r\n').join('|'), PF.tail.split('\r\n').join('|')];
           check('кадри hrbot v1.29: що далі', 'після «Готово» — чого бракує й наступний крок: нова → «Прийнято», прийнято → підписи й ДПС; без наказу — чому; директору кнопок рішення не даємо; назва PDF кирилицею', z,
             {fresh: ['|||', true, 'h|ok|K-1,h|no|K-1'], ok: [true, 'h|hf|K-1'], fail: [true, 'h|doc|K-1'], none: true, no: true, pdf: ['hrpab', '--hrpab|Content-Disposition: form-data; name="chat_id"||1|--hrpab|Content-Disposition: form-data; name="document"; filename="Наказ 1.pdf"|Content-Type: application/pdf||', '|--hrpab--|'], dir: [true, null], signed: [true, null, true], same: [true, false, false, false], keep: [true, true]});
         }
         { // v1.28: паспорт і код кинули, коли бот чекав оклад
-          const PAS = 'ГНАТЮК\nОЛЕНА\nПЕТРІВНА\n1 січня 1990 року\nВигаданої області', IPN = 'КАРТКА ФІЗИЧНОЇ ОСОБИ — ПЛАТНИКА ПОДАТКІВ', z = {}, ai = (o) => { const a = E.ai; E.ocr = o; const s = N(1, ph); return [s, E.ai - a, last().replace(/<[^>]+>/g, '').split('\n')[0]]; }, SAL = '📎 Документи прийму після окладу. Напишіть оклад числом, напр. 18000.';
+          const PAS = 'ГНАТЮК\nОЛЕНА\nПЕТРІВНА\n1 січня 1990 року\nВигаданої області', IPN = 'КАРТКА ФІЗИЧНОЇ ОСОБИ — ПЛАТНИКА ПОДАТКІВ', z = {}, ai = (o) => { const a = E.ai; E.ocr = o; const s = N(1, ph); return [s, E.ai - a, last().replace(/<[^>]+>/g, '').split('\n')[0]]; }, SAL = '📎 Дякую, документи прийму після окладу. Напишіть, будь ласка, оклад числом, наприклад 18000.';
           const go = (h) => { reset(); E.ocr = h; N(1, ph); N(1, 'так'); N(1, 'бета'); }; go(H1); z.pas = ai(PAS); z.ipn = ai(IPN); z.blank = ai('')[1]; E.gerr = 1; z.err = ai(PAS)[1]; E.gerr = 0; delete E.err;
           z.next = [N(1, '15000'), ai(PAS), dn('hire')]; const a0 = E.ai; E.ocr = PAS; N(0, ph); z.home = [dn('hire') - z.next[2], E.ai - a0];
           go(H1); z.app = ai(H1.replace('вихователя', 'юриста')); go(H1); E.ocr = fire; c = cnt(); N(1, ph); z.fire = cnt() - c;
@@ -4378,8 +4382,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
           E.ocr = H1; N(1, ph); z.pib = ai(PAS); reset(); z.first = ai(PAS).slice(1); go(H1); age('hire', 20); z.old = ai(PAS); go(H1.replace('Марченку', 'Марченко')); E.goc = 'заява медичної сестри області'; z.nurse = ai(H1).slice(0, 2); E.gerr = 1; z.fail = ai(H1); E.gerr = 0; E.goc = null; delete E.err;
           up(); E.goc = 'каракулі'; const n0 = dn('hire'); E.ocr = fire; const a1 = E.ai; N(0, ph); z.murky = [dn('hire') - n0, E.ai - a1, /Не розібрав, що на фото/.test(last())]; E.goc = null; reset();
           check('кадри hrbot v1.28: документи до окладу', 'паспорт і код на кроці «оклад» — не нова заява й до ШІ не йдуть; переписана заява читається; чужа заява переноситься', z,
-            {pas: ['salary', 0, SAL], ipn: ['salary', 0, SAL], blank: 0, err: 0, next: ['doc', ['doc', 0, '📎 Документ 2/11: надішліть фото або файл — ІПН'], 1], home: [2, 0], app: ['pos', 1, 'У заяві посада «юриста». Напишіть посаду для наказу, напр. «юрист»:'], fire: 1, badDoc: ['salary', 0, SAL], badApp: ['salary', 1, '🆕 Гнатюк Олена Петрівна'], loc: ['loc', 0, '📎 Документи прийму трохи згодом. Спершу дайте відповідь на запитання вище.'],
-             pib: ['pib', 0, '📎 Документи прийму трохи згодом. Спершу дайте відповідь на запитання вище.'], first: [0, '📎 Це документ, а не заява. Почніть із фото заяви про прийом або напишіть ПІБ нового працівника. Документи попрошу після окладу.'], old: ['salary', 0, SAL], nurse: ['salary', 1], fail: ['salary', 0, 'Не вдалося перевірити фото. Киньте його ще раз за хвилину.'], murky: [0, 0, true]});
+            {pas: ['salary', 0, SAL], ipn: ['salary', 0, SAL], blank: 0, err: 0, next: ['doc', ['doc', 0, '📎 Документ 2/11: надішліть, будь ласка, фото або файл — ІПН'], 1], home: [2, 0], app: ['pos', 1, '✏️ У заяві посада «юриста». Напишіть, будь ласка, посаду для наказу, наприклад «юрист».'], fire: 1, badDoc: ['salary', 0, SAL], badApp: ['salary', 1, '🆕 Гнатюк Олена Петрівна'], loc: ['loc', 0, '📎 Дякую, документи прийму трохи згодом. Спершу дайте, будь ласка, відповідь на запитання вище.'],
+             pib: ['pib', 0, '📎 Дякую, документи прийму трохи згодом. Спершу дайте, будь ласка, відповідь на запитання вище.'], first: [0, '📎 Це документ, а не заява. Почніть, будь ласка, з фото заяви про прийом або напишіть ПІБ нового працівника. Документи попрошу після окладу.'], old: ['salary', 0, SAL], nurse: ['salary', 1], fail: ['salary', 0, '📷 Не вдалося відкрити фото. Надішліть його, будь ласка, ще раз за хвилину.'], murky: [0, 0, true]});
         }
         { // v1.26: заява 30.12.2026 — юрист, а бот узяв «Вихователь 1\\2» і вчорашню локацію
           const PP = new Function([V('_APOSTROPHES'), ASKV, H('_nameFold'), H('_hrLev'), H('_hrPosFull'), H('_hrPosClean'), H('_hrPosAsk'), H('_hrPosPick'), H('_hrPosMiss')].join('\n') + '\nreturn {p:function(x, l){ return _hrPosPick(_hrPosAsk(_nameFold(x)), l); }, m:function(x, q){ return _hrPosMiss(_nameFold(x), q); }};')();
@@ -4399,10 +4403,10 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
           check('кадри hrbot v1.27: код ЄДРПОУ', 'немає — кажемо; є, зокрема з пробілами, — мовчимо; інший чи нерозібраний — звірити; код ФОП не вимагаємо', [oi(''), oi('код ЄДРПОУ 12345678'), oi('1234 5678'), oi('код ЄДРПОУ 87654321'), oi('код ЄДРПОУ 1234567'), oi('', 'РНОКПП 1234567890'), oi('', '')], ['немає коду ЄДРПОУ 12345678', '', '', 'код: 12345678', 'код: 12345678', '', '']);
         }
         check('кадри hrbot v1.25: відповідь і фото поза гілкою', 'відповідь іде до незавершеної заявки; фото — у свою гілку без повторного надсилання; кілька заявок — каже, де писати; причина відхилення не губиться; переписати — лише за помилки, а не за почерк', y,
-          {home: ['loc|||', 'salary|||', 1, 'doc|||', '|||', true], photo: ['pib|||', [[2, '🔎 Читаю заяву…'], [2, 'Це заява про прийом. Переніс у гілку «Прийом», далі — там.'], [1, '🔎 Читаю заяву…'], [1, '🆕 Новий працівник: Гнатюк Олена Петрівна']]], photoFire: [1, '|||'], moved: [1, '|||', true], none: ['|||', true, true],
-            many: ['loc|ftype||', 'Незавершених заявок кілька. Надішліть це в потрібну гілку: «Прийом», «Звільнення».', 'pos|ftype||', 'pos|ftype||', true], busy: ['doc||vtype|', true], rej: [true, undefined, true, 'pos|||', true], doc: [1, 1, 1, 1, true], fdoc: ['|fdoc||', 0, true, '|fdoc||', 0, 1], vacDoc: [1, 1, '||confirm|', 1], two: [0, true], keep: [true, 1], hire: [true, false, true, false, true]});
+          {home: ['loc|||', 'salary|||', 1, 'doc|||', '|||', true], photo: ['pib|||', [[2, '🔎 Дякую, читаю заяву. Це займе кілька секунд.'], [2, '📂 Це заява про прийом, тож я переніс її в гілку «Прийом». Продовжимо там.'], [1, '🔎 Дякую, читаю заяву. Це займе кілька секунд.'], [1, '🆕 Новий працівник: Гнатюк Олена Петрівна']]], photoFire: [1, '|||'], moved: [1, '|||', true], none: ['|||', true, true],
+            many: ['loc|ftype||', '🙂 У вас кілька незавершених заявок. Надішліть це, будь ласка, в потрібну гілку: «Прийом», «Звільнення».', 'pos|ftype||', 'pos|ftype||', true], busy: ['doc||vtype|', true], rej: [true, undefined, true, 'pos|||', true], doc: [1, 1, 1, 1, true], fdoc: ['|fdoc||', 0, true, '|fdoc||', 0, 1], vacDoc: [1, 1, '||confirm|', 1], two: [0, true], keep: [true, 1], hire: [true, false, true, false, true]});
       }
-      { const NK = new Function([V('_APOSTROPHES'), ASKV, H('_nameFold'), H('_hrAskKinds'), H('_hrNotAsk')].join('\n') + '\nreturn _hrNotAsk;')(); check('кадри hrbot v1.23: не та гілка', 'немає куди перенести — каже, куди кинути', [NK('Прошу звільнити мене з посади вихователя', 'hire'), NK('Прошу надати щорічну відпустку', 'fire'), NK('Прошу призначити мене на посаду', 'vac')], ['Це заява про звільнення. Киньте її в гілку «Звільнення».', 'Це заява про відпустку. Киньте її в гілку «Відпустки».', 'Це заява про прийом. Киньте її в гілку «Прийом».']); }
+      { const NK = new Function([V('_APOSTROPHES'), ASKV, H('_nameFold'), H('_hrAskKinds'), H('_hrNotAsk')].join('\n') + '\nreturn _hrNotAsk;')(); check('кадри hrbot v1.23: не та гілка', 'немає куди перенести — каже, куди кинути', [NK('Прошу звільнити мене з посади вихователя', 'hire'), NK('Прошу надати щорічну відпустку', 'fire'), NK('Прошу призначити мене на посаду', 'vac')], ['📂 Це заява про звільнення. Надішліть її, будь ласка, в гілку «Звільнення».', '📂 Це заява про відпустку. Надішліть її, будь ласка, в гілку «Відпустки».', '📂 Це заява про прийом. Надішліть її, будь ласка, в гілку «Прийом».']); }
       N(1, 'скасувати'); N(2, 'скасувати'); N(3, 'скасувати');
     }
     const HN2 = new Function([V('_APOSTROPHES'), ASKV, H('_nameFold'), H('_hrLev'), H('_hrHasName')].join('\n') + '\nreturn _hrHasName;')(), hn = (t, e) => HN2('директору марченку петру ' + t + ' заява прошу', e);
@@ -4503,8 +4507,8 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const out = {vac: run(vac, {}, true), fire: run(fire, {}), err: run(vac, {err: 'посада'}), noTg: run(vac, {noTg: true}), wrong: run({kind: 'vac', step: 'to', vtype: 'u'}, {}).length};
   run(vac, {gone: true}); out.gone = E.st; run(fire, {}); E.log = []; api('x', ''); out.cancel = [E.log.join(), E.st];
   check('кадри hrbot v1.8: заява на підпис', 'формує раз і вдруге шле той самий файл; помилка — причина й порада від руки; без Telegram — посилання; надіслану чи скасовану чернетку не відновлює; «Скасувати» прибирає заяву', out,
-    {vac: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'pdf PDF'], fire: ['build true Звільнення · за власним бажанням ', 'pdf PDF'], err: ['build true Відпустка · без збереження ЗП 5', 'text ❌ Заяву не сформовано: посада'],
-     noTg: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'text 📝 Заява · Тест'], wrong: 1, gone: null, cancel: ['кошик PDF,кошик DOC,text Скасовано.', null]});
+    {vac: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'pdf PDF'], fire: ['build true Звільнення · за власним бажанням ', 'pdf PDF'], err: ['build true Відпустка · без збереження ЗП 5', 'text 🙏 Не вдалося підготувати заяву: посада.'],
+     noTg: ['build true Відпустка · без збереження ЗП 5', 'pdf PDF', 'text 📝 Заява · Тест'], wrong: 1, gone: null, cancel: ['кошик PDF,кошик DOC,text 👌 Добре, скасував. Нічого не подано.', null]});
 }
 
 // hrbot v1.9: бланки особової справи
@@ -4521,14 +4525,14 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
   const go = (st, x, acts, tg) => { Object.assign(E, {log: [], c: {}, bad: '', gone: false, role: '', full: 'Тест Особа Іванівна'}, x); E.st = st && Object.assign({tg: 't', kind: 'docs', emp: 'Тест Особа', loc: 'Пуща', legal: 'не внесено', step: 'dpick'}, st); acts.forEach((a) => api(tg || 't', a)); return E.log.slice(); };
   const out = {};
   go({}, {full: ''}, [['dp', '']]); out.patr = E.st.step; api('t', ['np', '']); out.legal = E.st.step; api('t', ['fj', '7']); out.badLegal = E.st.step; api('t', ['fj', '0']); out.form = [E.st.step, E.st.legal, E.st.legalHr];
-  out.all = go({legal: 'ЮО-1', step: 'form'}, {bad: 'pk_dog'}, [['df', 'all']]).filter((x) => /^build|❌/.test(x));
+  out.all = go({legal: 'ЮО-1', step: 'form'}, {bad: 'pk_dog'}, [['df', 'all']]).filter((x) => /^build|🙏/.test(x));
   out.twice = go({legal: 'ЮО-1', step: 'form'}, {}, [['df', 'pk_p2'], ['df', 'pk_p2'], ['df', 'pk_psp']]).filter((x) => /^build|^pdf/.test(x));
   out.busy = go({legal: 'ЮО-1', step: 'form'}, {c: {hrform_t: 1}}, [['df', 'all']]).filter((x) => /^build/.test(x)).length;
   go({legal: 'ЮО-1', step: 'form'}, {gone: true}, [['df', 'pk_p2']]); out.gone = E.st;
   go(null, {}, [['hf', 'K-1']]); out.req = [E.st.step, E.st.legal, E.st.pos, E.st.kind];
   out.deny = [['K-1', 'x'], ['K-2', 't'], ['K-3', 't'], ['K-9', 't']].map(([id, tg]) => { go(null, {}, [['hf', id]], tg); return E.st; }); go(null, {role: 'teacher'}, [['hf', 'K-1']]); out.deny.push(E.st);
   check('кадри hrbot v1.9: бланки', 'по батькові й юрособа — якщо бракує; «усі» = п’ять, помилка одного решти не спиняє; повторно — той самий файл; одночасно не формує; закриту сесію не відновлює; за заявкою — лише прийом, свій, не відхилений', out,
-    {patr: 'patr', legal: 'flegal', badLegal: 'flegal', form: ['form', 'ЮО-1', 'ЮО-1'], all: ['build pk_opys ЮО-1', 'build pk_dog ЮО-1', 'build pk_list ЮО-1', 'build pk_p2 ЮО-1', 'build pk_zgoda ЮО-1', 'T ❌ Не сформовано:'], twice: ['build pk_p2 ЮО-1', 'pdf Ppk_p2', 'pdf Ppk_p2'], busy: 0, gone: null,
+    {patr: 'patr', legal: 'flegal', badLegal: 'flegal', form: ['form', 'ЮО-1', 'ЮО-1'], all: ['build pk_opys ЮО-1', 'build pk_dog ЮО-1', 'build pk_list ЮО-1', 'build pk_p2 ЮО-1', 'build pk_zgoda ЮО-1', 'T 🙏 Ці бланки не вдалося підготувати:'], twice: ['build pk_p2 ЮО-1', 'pdf Ppk_p2', 'pdf Ppk_p2'], busy: 0, gone: null,
      req: ['form', 'ЮО-1', 'няня', 'docs'], deny: [null, null, null, null, null]});
 
   const a4 = new Function(H('_hrA4') + '\nreturn _hrA4;')(), sec = (h, w, l) => `<w:sectPr><w:pgSz w:h="${h}" w:w="${w}" w:orient="portrait"/><w:pgMar w:bottom="1440" w:top="1440" w:left="${l}" w:right="1440" w:header="720" w:footer="720"/></w:sectPr>`;
@@ -4555,7 +4559,7 @@ if (src.indexOf('\nfunction _empRateAt(') >= 0){
 {
   const H = fnFrom(HSRC), B = varBlockFrom(HSRC), V = varLineFrom(HSRC);
   const E = {st: null, rows: [], sent: [], trash: 0, saveErr: '', sheetErr: false, role: 'director'};
-  const api = new Function('E', [B('HR_KINDS'), B('HR_HIRE_DOCS'), V('HR_EMP_DOCS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_FORM_BTN'), V('HR_DOCS_KB'), V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrPickEmp', '_hrEmpName', '_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrSameEmp', '_hrDocsHave', '_hrAskEmpDoc', '_hrOnEmpDocFile', '_hrOnPrivateFile', '_hrOnPrivateCb'].map(H)).join('\n')
+  const api = new Function('E', [B('HR_KINDS'), B('HR_HIRE_DOCS'), V('HR_EMP_DOCS'), V('HR_VAC_TYPES'), V('HR_ST'), V('HR_FORM_BTN'), V('HR_DOCS_KB'), V('_APOSTROPHES')].concat(['_nameFold', '_nameFoldTight', '_hrPickEmp', '_hrEmpName', '_hrGrid', '_hrReviewerRole', '_hrSubmitRole', '_hrSameEmp', '_hrDocsHave', '_hrAskEmpDoc', '_hrNoSave', '_hrOnEmpDocFile', '_hrOnPrivateFile', '_hrOnPrivateCb'].map(H)).join('\n')
     + `\nvar HR_DOCS_SHEET = 'D', HR_DOCS_HEADER = ['Коли','Локація','Юрособа','Працівник','Документ','Файл','Хто додав','ID файлу'], SpreadsheetApp = {flush:function(){}}, LockService = {getScriptLock:function(){ return {waitLock:function(){}, releaseLock:function(){}}; }};
     function _hrDraft(){} function _hrDraftEnd(){} function _hrState(){ return E.st && JSON.parse(JSON.stringify(E.st)); } function _hrStateSet(t, s){ E.st = s ? JSON.parse(JSON.stringify(s)) : null; } function _hrE(x){ return x; } function _hrNow(){ return '28.12.2026 12:00'; } function _hrLogErr(){} function _hrMenuKb(){ return {menu:1}; }
     function _hrSend(c, t, x){ E.sent.push(t); E.kb = x && x.reply_markup; } function _hrUserByTg(){ return {id:9, name:'Директор', role:E.role}; } function _hrEmpFolder(l, p){ E.folder = p; return 'F'; } function _hrTrashFiles(s){ E.trash += ((s && s.docs) || []).length; }

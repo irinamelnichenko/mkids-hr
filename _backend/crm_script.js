@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// m.kids CRM — Google Apps Script v7.832
+// m.kids CRM — Google Apps Script v7.833
+// v7.833: тексти ботів (рахунки, «Банк», ліди, ГХЗД) — привітні й прості; логіка, кнопки й дані без змін; вітання лише у відповідь на підключення чи /start.
 // v7.832: рахунки Управління (Житомир, Благо) за 2027 — бюджети з файлів _27, як у садків; лише читання.
 // v7.831: ручний запис знижки за один тиждень більше не ховає іншу відпустку того ж місяця; на картці видно, якщо знижку не враховано в оплаті.
 // v7.830: відповідь «набрано» / «під питанням» під кожним файлом групи рахунків за 1–2 хв (_invSoon), також коли це не рахунок; локацію дописали пізніше — перевіряємо знову.
@@ -2773,18 +2774,18 @@ function _tgDailyDigest__impl(){
          + (extra ? ' — ' + extra : '');
   }
 
-  var L = ['☀️ <b>Зведення по лідах</b> · ' + today, ''];
+  var L = ['☀️ <b>Доброго ранку! Ліди на ' + today + '</b>', ''];
   L.push('🆕 Нових лідів учора (' + yest + '): <b>' + newY + '</b>');
   L.push('✍️ Підписано вчора: <b>' + signedY.length + '</b>');
   signedY.forEach(function(ld){ L.push('   ' + line(ld)); });
 
   L.push('');
   if (stale.length){
-    L.push('🔴 <b>Без реакції понад 15 хв: ' + stale.length + '</b>');
+    L.push('🔴 <b>Ще чекають на дзвінок: ' + stale.length + '</b>');
     stale.sort(function(a,b){ return b.mins - a.mins; });
     stale.forEach(function(x){ L.push(line(x.ld, x.mins + ' хв') + ' → ' + who(x.ld)); });
   } else {
-    L.push('🟢 Лідів без реакції немає');
+    L.push('🟢 Лідів, що чекають понад 15 хвилин, немає. Дякую!');
   }
 
   L.push('');
@@ -3104,10 +3105,10 @@ function _invPaidTextFull(o){
   var a = Math.round((Number(o.amount) || 0) * 100) / 100, sum = '';
   if(a){ var i = Math.floor(a), f = Math.round((a - i) * 100); sum = String(i).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (f ? ',' + (f < 10 ? '0' : '') + f : '') + ' ₴'; }
   var cap = String(o.caption || '').replace(/\s+/g, ' ').trim(); if(cap.length > 120) cap = cap.slice(0, 117) + '…';
-  var num = String(o.number || '').trim(), tail = [cap, num ? '№ ' + num : ''].filter(Boolean).join(' / ');
+  var num = String(o.number || '').trim(), tail = [cap, num ? 'рахунок № ' + num : ''].filter(Boolean).join(', ');
   var esc = function(x){ return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
   return ['✅ Оплачено ' + String(o.dmy || '').slice(0, 5), o.loc || 'локація ?', o.supplier || 'контрагент ?', sum || 'сума ?', tail || 'без опису']
-    .map(function(x, k){ return k ? esc(x) : x; }).join(' — ');
+    .map(function(x, k){ return k ? esc(x) : x; }).join(' · ');
 }
 function _invPaidFromRow(row, H, ctx){
   var g = function(n){ var i = H.indexOf(n); return i >= 0 ? row[i] : ''; };
@@ -3554,7 +3555,7 @@ function tgInvoiceSetup(body){
     var sh = _invSheet(true);
     // v7.319: мовчазний за замовчуванням — вітання лише за явним silent:false.
     var send = (body.silent === false)
-      ? _invSend(chatId, '🧾 <b>Бот рахунків на зв’язку.</b>\nКидайте рахунок фото або файлом, у підписі — <i>стаття / локація</i> (напр. «Кухня / Кругла»).')
+      ? _invSend(chatId, '👋 <b>Вітаю! Я бот рахунків m.kids.</b>\nПриймаю рахунки й показую, що з ними далі.\n\n👉 <b>Що зробити зараз</b>\nНадішліть фото або файл рахунку. У підписі вкажіть статтю й локацію, наприклад: «Кухня / Кругла».\n\n<b>Як ми працюємо</b>\n1. Ви надсилаєте рахунок у цю групу.\n2. Я читаю його й готую платіж. Якщо щось незрозуміло, напишу тут.\n3. Після оплати позначу рахунок «✅ Оплачено».')
       : {ok:true, skipped:true};
     return {ok:true, bot:(me.result&&me.result.username)?('@'+me.result.username):'', chatId:String(chatId), chatFound:found, secretSet:!!secret,
             sheet:INV_SHEET_NAME, sheetRows:sh.getLastRow(), columns:INV_HEADER.length,
@@ -5658,12 +5659,12 @@ function _bankPaidTexts(loc, items, dayLabel){
   // v7.627: замість дня надсилання — дати оплат у банку: «оплати з 27.11 по 29.11» / «оплати 27.11»
   var ds = items.map(function(x){ var m = String(x.date || '').match(/^(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + m[2] + m[1] : ''; }).filter(Boolean).sort();
   var dm = function(k){ return k.slice(6, 8) + '.' + k.slice(4, 6); };
-  if (ds.length) dayLabel = ds[0] === ds[ds.length - 1] ? 'оплати ' + dm(ds[0]) : 'оплати з ' + dm(ds[0]) + ' по ' + dm(ds[ds.length - 1]);
+  if (ds.length) dayLabel = ds[0] === ds[ds.length - 1] ? dm(ds[0]) : 'з ' + dm(ds[0]) + ' по ' + dm(ds[ds.length - 1]);
   var tot = 0, W = 0, A = 0;
   items.forEach(function(x){ tot += Number(x.amount) || 0; W = Math.max(W, String(x.child).length); A = Math.max(A, _bankInt(x.amount).length); });
   var lines = items.map(function(x){ return _bankCode(_bankPadR(x.child, W) + '  ' + _bankPadL(_bankInt(x.amount), A) + '  ' + x.kind); });
-  var head = '💰 <b>Оплатили — ' + _htmlEsc(loc) + (dayLabel ? ', ' + _htmlEsc(dayLabel) : '') + '</b>';
-  return _bankChunks(head, lines, '<b>Разом: ' + _bankInt(tot) + ' ₴</b>', '💰 <b>Оплатили — ' + _htmlEsc(loc) + '</b> (продовження)');
+  var head = '💰 <b>Оплатили: ' + _htmlEsc(loc) + (dayLabel ? ', ' + _htmlEsc(dayLabel) : '') + '</b>';
+  return _bankChunks(head, lines, '<b>Разом: ' + _bankInt(tot) + ' ₴</b>', '💰 <b>Оплатили: ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 // Боржники по дітях: навчання / допи / вступний → кожна дитина один раз; блоки «кілька позицій» → «тільки навчання» → «тільки допи» → «тільки вступний».
 function _bankDebtGroups(debtors, entries){
@@ -5709,8 +5710,8 @@ function _bankShortName(name, max){
 function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth){
   var G = _bankDebtGroups(debtors, entries), all = G.multi.concat(G.navch, G.dop, G.entry);
   all.sort(function(a, b){ return b.total - a.total || String(a.name).localeCompare(String(b.name), 'uk'); });
-  var head = '🔴 <b>Боржники — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · оплата до 5-го</i>' : '');
-  if (!all.length) return [head + '\nБоргів за місяць немає ✅'];
+  var head = '📌 <b>Ще очікуємо оплату: ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · оплата до 5-го</i>' : '');
+  if (!all.length) return [head.replace('📌 <b>Ще очікуємо оплату: ', '🎉 <b>') + '\nУсі оплатили, боргів за місяць немає. Дякую за роботу!'];
   // v7.742 (CFO 16.12): стовпчиком, моноширинний — «N. ПІБ  сума», під ним ненульові позиції; суми вирівняні праворуч, без «(навчання X + допи Y)».
   var tot = 0, lines = [''], rows = [], W = 0, A = 0;
   all.forEach(function(x, i){
@@ -5724,8 +5725,8 @@ function _bankDebtorsTexts(loc, monthName, debtors, entries, dayLabel, prevMonth
     r.parts.forEach(function(q){ lines.push(_bankCode(_bankPadR(q.t, W) + '  ' + _bankPadL(q.amt, A))); });
     if (r.comment) lines.push('💬 <i>' + _htmlEsc(r.comment) + '</i>');
   });
-  var foot = '\n<b>Разом боргу: ' + _bankInt(tot) + ' ₴ · ' + _bankKids(all.length) + '</b>\n\n<i>Коментар до боргу — відповіддю (reply) на цей список: «Прізвище: текст».</i>';
-  return _bankChunks(head, lines, foot, '🔴 <b>Боржники — ' + _htmlEsc(loc) + '</b> (продовження)');
+  var foot = '\n<b>Разом боргу: ' + _bankInt(tot) + ' ₴ · ' + _bankKids(all.length) + '</b>\n\n<i>💬 Є домовленість? Дайте відповідь на це повідомлення: «Прізвище: текст».</i>';
+  return _bankChunks(head, lines, foot, '📌 <b>Ще очікуємо оплату: ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 function _bankOpexTexts(loc, monthName, calc, dayLabel, monthPct){
   if (!calc || !calc.lines.length) return [];
@@ -5741,25 +5742,25 @@ function _bankOpexTexts(loc, monthName, calc, dayLabel, monthPct){
   rows.forEach(function(x){ U = Math.max(U, _bankInt(x.used).length); B = Math.max(B, _bankInt(x.budget).length); P = Math.max(P, last(x).length); });
   var fmt = function(x){ return _bankCode(_bankPadR(x.name, W) + ' ' + _bankPadL(_bankInt(x.used), U) + ' / ' + _bankPadL(_bankInt(x.budget), B) + '  ' + _bankPadL(last(x), P)); };
   var byPct = function(a, b){ return b.pct - a.pct; }, lines = [];
-  [[red, '🔴 <b>Перевищено</b>'], [yel, '🟡 <b>Майже вичерпано</b> (понад 80%)'], [grn, '🟢 <b>У нормі</b>']].forEach(function(bl){
+  [[red, '🔴 <b>Понад бюджет</b>'], [yel, '🟡 <b>Майже використано</b> (понад 80%)'], [grn, '🟢 <b>У нормі</b>']].forEach(function(bl){
     if (!bl[0].length) return;
     lines.push('\n' + bl[1]);
     bl[0].sort(byPct).forEach(function(x){ lines.push(fmt(x)); });
   });
   if (none.length) lines.push('\n⚪ <b>Без витрат:</b> ' + _htmlEsc(none.join(', ')));
   var T = calc.total, U2 = T.spent, free = T.budget - U2, W = Number(T.wait) || 0;
-  var foot = '\n<b>Разом: витрачено ' + _bankInt(U2) + ' з ' + _bankInt(T.budget) + ' · ' + (free >= 0 ? 'вільно ' + _bankInt(free) : 'перевищено на ' + _bankInt(-free)) + ' ₴</b>' +
+  var foot = '\n<b>Разом: витрачено ' + _bankInt(U2) + ' з ' + _bankInt(T.budget) + ' · ' + (free >= 0 ? 'вільно ' + _bankInt(free) : 'понад бюджет на ' + _bankInt(-free)) + ' ₴</b>' +
     (W >= 1 ? '\n⏳ очікує оплати: ' + _bankInt(W) + ' ₴' + (calc.noCat >= 1 ? ' (з них без статті ' + _bankInt(calc.noCat) + ')' : '') : '');   // v7.627
-  var head = '📊 <b>OPEX — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · минуло ' + Math.round(monthPct || 0) + '% місяця</i>' : '');
-  return _bankChunks(head, lines, foot, '📊 <b>OPEX — ' + _htmlEsc(loc) + '</b> (продовження)');
+  var head = '📊 <b>Витрати: ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + ' · минуло ' + Math.round(monthPct || 0) + '% місяця</i>' : '');
+  return _bankChunks(head, lines, foot, '📊 <b>Витрати: ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 function _bankInvOverText(id, cat, over, budget){
-  return '⚠️ Рахунок #' + _htmlEsc(id) + ', ' + _htmlEsc(cat) + ': після оплати перевищення <b>' + _bankMoney(over) + ' ₴</b> з ' + _bankMoney(budget) + '. Потрібне погодження.';
+  return '☝️ Рахунок № ' + _htmlEsc(id) + ', ' + _htmlEsc(cat) + ': після оплати вийдемо за бюджет на <b>' + _bankMoney(over) + ' ₴</b> (бюджет ' + _bankMoney(budget) + ' ₴). Потрібне погодження CFO.';
 }
 function _bankOverTexts(loc, monthName, items){
   if (!items || !items.length) return [];
-  return _bankChunks('🔴 <b>Перевищення бюджету</b> — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName),
-    items.map(function(x){ return '• ' + _htmlEsc(x.name) + ' −' + _bankMoney(x.deficit) + ' ₴ (бюджет ' + _bankMoney(x.budget) + ', витрачено ' + _bankMoney(x.spent) + ')'; }), '');
+  return _bankChunks('☝️ <b>' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + ': вийшли за бюджет</b>',
+    items.map(function(x){ return '• ' + _htmlEsc(x.name) + ' на ' + _bankMoney(x.deficit) + ' ₴ (бюджет ' + _bankMoney(x.budget) + ', витрачено ' + _bankMoney(x.spent) + ')'; }), '\nНові витрати за цими статтями, будь ласка, погоджуйте.');
 }
 // Reply на список боржників → дитина: один у списку — він; інакше прізвище з тексту (рівно один збіг).
 function _bankCommentTarget(children, text){
@@ -6390,12 +6391,12 @@ function _bankLinkFromMessage(msg, chatId){
   var cache = CacheService.getScriptCache(), loc = cache.get('inv_bank_link_' + m[1]) || _bankLinkCode(m[1]); if (!loc) return null;
   if (!/^-\d+$/.test(chatId) || chatId === String(_invChatId() || '')) return {ok:true, ignored:'bank-link-bad-chat'};
   var g = _bankGroups(), other = _bankLocOfChat(g, chatId);
-  if (other && other !== loc && !_bankOwnersOk(_bankOwners(g, chatId).concat([loc]))){ if (_bankLive(other)) _invSend(chatId, '⛔ Цю групу вже підключено до «Банк — ' + _htmlEsc(other) + '». Одна група — одна локація.'); return {ok:true, refused:other}; }
+  if (other && other !== loc && !_bankOwnersOk(_bankOwners(g, chatId).concat([loc]))){ if (_bankLive(other)) _invSend(chatId, '🙏 Ця група вже працює для локації «' + _htmlEsc(other) + '». Для іншої локації створіть, будь ласка, окрему групу.'); return {ok:true, refused:other}; }
   g[loc] = chatId;
   PropertiesService.getScriptProperties().setProperty(BANK_GROUPS_PROP, JSON.stringify(g));
   cache.remove('inv_bank_link_' + m[1]); _bankLinkCode(m[1], true);
   // v7.537: підтвердження в групу — лише якщо група вже ввімкнена; інакше тиша до bankGroupsGo
-  if (_bankLive(loc)) _invSend(chatId, '✅ Групу підключено: <b>Банк — ' + _htmlEsc(loc) + '</b>. Повідомлення — щобанківського дня о 16:00; звичайну переписку бот не читає.');
+  if (_bankLive(loc)) _invSend(chatId, '👋 <b>Вітаю! Це група «Банк — ' + _htmlEsc(loc) + '».</b>\nТут я показую оплати, борги й витрати вашої локації. Звичайну переписку не читаю.\n\n👉 <b>Що зробити зараз</b>\nНічого налаштовувати не треба, усе вже працює.\n\n<b>Як ми працюємо</b>\n1. У банківські дні надсилаю, хто оплатив.\n2. З 6-го числа надсилаю список боргів.\n3. Щопонеділка надсилаю витрати й фонд зарплати.\nДомовились із батьками про дату? Дайте відповідь на список: «Прізвище: текст».');
   return {ok:true, bankLinked:loc};
 }
 function _bankOnGroupMessage(loc, msg, chatId){
@@ -6427,9 +6428,9 @@ function _bankOnGroupMessage(loc, msg, chatId){
   var tg = _bankCommentTarget(kids, msg.text);
   var who = [msg.from && msg.from.first_name, msg.from && msg.from.last_name].filter(Boolean).join(' ') || (msg.from && msg.from.username) || '';
   _bankSheet(BANK_FB_SHEET, BANK_FB_HEADER).appendRow([new Date(), loc, tg ? tg.child : '', who, String(msg.text), '🔴 Боржники', '']);   // v7.680
-  if (!tg){ _invSend(chatId, 'Не зрозумів, про кого. Почніть із прізвища дитини, напр. «Абраменко: обіцяли до 15-го».', _bankReplyExtra(msg)); return {ok:true, ambiguous:true}; }
+  if (!tg){ _invSend(chatId, '🙂 Не зрозумів, про кого йдеться. Почніть, будь ласка, з прізвища дитини, наприклад «Абраменко: обіцяли до 15-го».', _bankReplyExtra(msg)); return {ok:true, ambiguous:true}; }
   _bankSheet(BANK_CMT_SHEET, BANK_CMT_HEADER).appendRow([new Date(), loc, tg.child, tg.text, who, "'" + _bankYM(new Date())]);   // v7.795: місяць — текстом (Google робив з «2026-12» дату)
-  _invSend(chatId, '💬 Збережено для ' + _htmlEsc(tg.child) + '.', _bankReplyExtra(msg));
+  _invSend(chatId, '💬 Дякую, записав коментар: ' + _htmlEsc(tg.child) + '.', _bankReplyExtra(msg));
   return {ok:true, comment:tg.child};
 }
 
@@ -6484,7 +6485,7 @@ function bankDebtCheckSend(body){
   var head = String(body.header || 'Перевірте, будь ласка, список. Якщо щось не так — відповідайте на це повідомлення: «Прізвище: що не так».');
   var kids = (r.debtNames || []).filter(function(n, i, a){ return a.indexOf(n) === i; }), sent = [];   // v7.756: дитина з двома позиціями — один раз
   texts.forEach(function(t, i){
-    t = t.replace(/\n\n<i>Коментар до боргу — відповіддю[^<]*<\/i>$/, '');
+    t = t.replace(/\n\n<i>💬 Є домовленість\?[^<]*<\/i>$/, '');
     var x = _bankSend(loc, (i === 0 ? _htmlEsc(head) + '\n\n' : '') + t, 'debtCheck', kids);
     sent.push({ok:!!(x && x.ok), message_id:x && x.result && x.result.message_id, thread:x && x.result && x.result.message_thread_id, error:x && !x.ok ? String(x.description || '') : ''});
   });
@@ -6638,7 +6639,7 @@ function _bankOnTestReply(loc, rec, msg, chatId){
   var who = [msg.from && msg.from.first_name, msg.from && msg.from.last_name].filter(Boolean).join(' ') || (msg.from && msg.from.username) || '';
   var kind = rec ? ({paid:'💰 Оплатили', debt:'🔴 Боржники', debtCheck:'🔴 Боржники (перевірка)', opex:'📊 Ліміти', salary:'💼 Фонд ЗП'}[String(rec[4])] || String(rec[4])) : '';
   _bankSheet(BANK_FB_SHEET, BANK_FB_HEADER).appendRow([new Date(), loc, tg ? tg.child : '', who, String(msg.text), kind, '']);
-  _invSend(chatId, '📝 Записано, дякуємо.', _bankReplyExtra(msg));
+  _invSend(chatId, '📝 Дякую, записав.', _bankReplyExtra(msg));
   return {ok:true, feedback:true, child:tg ? tg.child : ''};
 }
 // Зведення відгуків: items [{loc, child, who, text, kind, at}] → тексти (по локаціях).
@@ -6770,10 +6771,10 @@ function _bankSalaryTexts(loc, monthName, S, dayLabel, prev){
   var hdr = ['Розділ', 'План', 'Виплачено', 'Залишок'], W = hdr.map(function(h){ return h.length; });
   rows.forEach(function(r){ r.forEach(function(c, i){ W[i] = Math.max(W[i], c.length); }); });
   var fmt = function(r){ return _bankCode(_bankPadR(r[0], W[0]) + '  ' + _bankPadL(r[1], W[1]) + '  ' + _bankPadL(r[2], W[2]) + '  ' + _bankPadL(r[3], W[3])); };
-  var head = '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + '</i>' : '');
+  var head = '💼 <b>Фонд зарплати: ' + _htmlEsc(loc) + ', ' + _htmlEsc(monthName) + '</b>' + (dayLabel ? '\n<i>на ' + _htmlEsc(dayLabel) + '</i>' : '');
   var lines = pl.length ? pl.concat(rows.length ? ['', '<b>' + _htmlEsc(String(monthName || '').replace(/^./, function(c){ return c.toUpperCase(); })) + '</b>'] : []) : [''];
   if (rows.length) lines = lines.concat([fmt(hdr)], rows.map(fmt));
-  return _bankChunks(head, lines, rows.length ? '\n<b>Разом: залишок ' + _bankInt(T.plan - T.paid) + ' ₴</b>' : '', '💼 <b>Фонд ЗП — ' + _htmlEsc(loc) + '</b> (продовження)');
+  return _bankChunks(head, lines, rows.length ? '\n<b>Разом: залишок ' + _bankInt(T.plan - T.paid) + ' ₴</b>' : '', '💼 <b>Фонд зарплати: ' + _htmlEsc(loc) + '</b> (продовження)');
 }
 // ── з Google / Telegram ──
 function _bankSalaryData(loc, M, Y){
@@ -7172,7 +7173,7 @@ function _invSyncAmount(sh, H0, rowNum, dryRun){
   }
   if (INV_AMOUNT_ASK_ON && d.ask && !String(row[col('питання_msg')] || '').trim()){
     var chat = String(row[col('chat_id')] || ''), mid = String(row[col('message_id')] || '');
-    var q = _invSend(chat, 'Сума <b>' + _invMoney(cAmt) + ' ₴</b> (у підписі) чи <b>' + _invMoney(ocr) + ' ₴</b> (у файлі)? Відповідь — reply на це повідомлення з правильною сумою.',
+    var q = _invSend(chat, 'Сума <b>' + _invMoney(cAmt) + ' ₴</b> (у підписі) чи <b>' + _invMoney(ocr) + ' ₴</b> (у файлі)? Напишіть, будь ласка, правильну суму у відповідь на це повідомлення.',
                      {reply_to_message_id: mid});
     if (q && q.ok) sh.getRange(rowNum, col('питання_msg') + 1).setValue(String(q.result.message_id));
     res.asked = !!(q && q.ok);
@@ -7200,8 +7201,8 @@ function _invAmountGuard(sh, rowNum){
   sh.getRange(rowNum, col('статус') + 1).setValue(INV_ST.REVIEW);
   sh.getRange(rowNum, lc + 1).setValue((prev ? prev + ' · ' : '') + '⚠️ сума ' + String(amt).slice(0, 40) + ' не схожа на гроші — на перевірці CFO ' + formatDate(new Date()));
   var to = _invCfoTarget(_invProp('INVOICE_CFO_CHAT_ID'), _invChatId());
-  if (to) _invSend(to, '⚠️ <b>Заявка #' + _htmlEsc(id) + (loc ? ' — ' + _htmlEsc(loc) : '') + '</b>: сума ' + _htmlEsc(String(amt).slice(0, 40)) +
-    ' не схожа на гроші (понад 1 000 000 ₴ або не число). Не прийнято — статус «на перевірці». Правильна — invoicePatch сума, помилкова — «відхилено».');
+  if (to) _invSend(to, '☝️ <b>Рахунок № ' + _htmlEsc(id) + (loc ? ' — ' + _htmlEsc(loc) : '') + '</b>: сума ' + _htmlEsc(String(amt).slice(0, 40)) +
+    ' не схожа на гроші (понад 1 000 000 ₴ або не число). Поки не прийняв, рахунок на перевірці. Гляньте, будь ласка, суму у звірці.');
   return {held:true, id:id, amount:String(amt)};
 }
 // Відповідь у групі на питання бота «Сума X чи Y?» → нова сума заявки.
@@ -7215,7 +7216,7 @@ function _invOnAmountAnswer(msg, chatId){
     if (!(amt > 0)) return {ok:true, kind:'amount-answer', ignored:'без числа'};
     if (String(v[r][H.indexOf('статус')]).trim() === INV_ST.PAID) return {ok:true, kind:'amount-answer', ignored:'оплачено'};
     if (!_invAmountSane(amt)) return {ok:true, kind:'amount-answer', ignored:'сума не схожа на гроші'};   // v7.689
-    if (_invAmountDateLike(amt)){ _invSend(chatId, 'Схоже на дату — напишіть суму числом, напр. 4860.', {reply_to_message_id: msg.message_id}); return {ok:true, kind:'amount-answer', ignored:'схоже на дату'}; }   // v7.695
+    if (_invAmountDateLike(amt)){ _invSend(chatId, '🙂 Схоже, це дата. Напишіть, будь ласка, суму числом, наприклад 4860.', {reply_to_message_id: msg.message_id}); return {ok:true, kind:'amount-answer', ignored:'схоже на дату'}; }   // v7.695
     sh.getRange(r + 1, H.indexOf('сума') + 1).setValue(amt);
     var lc = H.indexOf('лог') + 1, prev = String(sh.getRange(r + 1, lc).getValue() || '');
     sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'сума ' + amt + ' — відповідь у групі ' + _invAuthor(msg) + ' ' + formatDate(new Date()));
@@ -7412,9 +7413,9 @@ function _catKbTop(ask, locTop){
 }
 function _catQuestionText(id, supplier, amount, items, opts){
   var what = (items || []).length ? items.slice(0, 3).join(', ') : (supplier || 'рахунок');
-  return '❓ Заявка #' + id + (supplier ? ' · ' + _htmlEsc(supplier) : '') + (amount ? ' · ' + _bankMoney(amount) + ' ₴' : '') + '\n' +
-    '<b>' + _htmlEsc(what) + '</b> — ' + (opts && opts.length ? _htmlEsc(opts.length > 1 ? opts[0] + ' чи ' + opts[1] : opts[0]) + '?' : 'яка стаття?') + '\n' +
-    'Оберіть кнопкою або відповідайте (reply) назвою статті.';   // v7.695
+  return '❓ Рахунок № ' + id + (supplier ? ' · ' + _htmlEsc(supplier) : '') + (amount ? ' · ' + _bankMoney(amount) + ' ₴' : '') + '\n' +
+    'Підкажіть, будь ласка, до якої статті віднести <b>' + _htmlEsc(what) + '</b>' + (opts && opts.length ? ': ' + _htmlEsc(opts.length > 1 ? opts[0] + ' чи ' + opts[1] : opts[0]) : '') + '?\n' +
+    'Оберіть кнопку або напишіть назву у відповідь на це повідомлення.';   // v7.695
 }
 // v7.702 (Іра): кухні («Кухня … (не локація)») — CFO вносить сама в загальний файл; бот лише приймає рахунок. Чиста (тест).
 function _invIsKitchen(loc){ return /не\s*локація/i.test(String(loc || '')) || /^кухня\b/i.test(String(loc || '').trim()); }
@@ -7675,7 +7676,7 @@ function _catOnAnswer(loc, rec, msg, chatId){
   var meta = {}; try { meta = JSON.parse(rec[5] || '{}') || {}; } catch(_m){}
   var cats = _invOpexCats(loc), opts = meta.opts || [];
   var cat = _catAnswerParse(msg.text, opts, cats) || _catAnswerParse(_opexNormalizeCategoryName(trim(msg.text)), opts, cats);
-  if (!cat){ _invSend(chatId, 'Не впізнав статтю. Натисніть кнопку під питанням або напишіть назву статті OPEX.', _bankReplyExtra(msg)); return {ok:true, ignored:'cat-unknown'}; }
+  if (!cat){ _invSend(chatId, '🙂 Не знайшов такої статті. Натисніть, будь ласка, кнопку під питанням або напишіть назву інакше.', _bankReplyExtra(msg)); return {ok:true, ignored:'cat-unknown'}; }
   var who = [msg.from && msg.from.first_name, msg.from && msg.from.last_name].filter(Boolean).join(' ') || (msg.from && msg.from.username) || '';
   var r = _catApply(loc, meta.id, cat, who, 'відповідь');
   if (r.ok) _invSend(chatId, r.text, _bankReplyExtra(msg));
@@ -7691,7 +7692,7 @@ function _catApply(loc, id, cat, who, how){
     if (cat === CAT_NOT_INVOICE){
       sh.getRange(r + 1, c('статус') + 1).setValue(INV_ST.REJECTED);
       sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + '🚫 не рахунок — ' + how + (how === 'CFO у звірці' ? ' ' : ' у групі «Банк» ') + who + ' ' + when);
-      return {ok:true, rejected:true, text:'🚫 #' + _htmlEsc(id) + ' — не рахунок, прибрано з черги' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '.'};
+      return {ok:true, rejected:true, text:'👌 Добре, № ' + _htmlEsc(id) + ' не рахунок, прибрав із черги' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '.'};
     }
     sh.getRange(r + 1, c('стаття (з підпису)') + 1).setValue(cat);
     sh.getRange(r + 1, c('стаття_джерело') + 1).setValue('відповідь ' + who);
@@ -7699,7 +7700,7 @@ function _catApply(loc, id, cat, who, how){
     sh.getRange(r + 1, lc).setValue((prev ? prev + ' · ' : '') + 'стаття ' + cat + ' — ' + how + (how === 'CFO у звірці' ? ' ' : ' у групі «Банк» ') + who + ' ' + when);
     var L = {saved:[]};
     if (cat !== INV_CAT_SALARY) try { L = _catLearn(loc, v[r][c('ЄДРПОУ')], trim(v[r][c('постачальник')]), _catItemsFromCell(v[r][c('позиції')]), cat, 'відповідь', who, id); } catch(_l){ _tgErr('inv:catLearn', _l); }
-    return {ok:true, learned:L.saved.length, text:'✅ #' + _htmlEsc(id) + ' → <b>' + _htmlEsc(cat) + '</b>' + (who ? ' (' + _htmlEsc(who) + ')' : '') + (L.saved.length ? '. Запам\'ятав на майбутнє.' : '')};
+    return {ok:true, learned:L.saved.length, text:'✅ Дякую! Рахунок № ' + _htmlEsc(id) + ' → <b>' + _htmlEsc(cat) + '</b>' + (who ? ' (' + _htmlEsc(who) + ')' : '') + (L.saved.length ? '. Запам\'ятав на майбутнє.' : '')};
   }
   return {ok:false, ignored:'cat-no-invoice'};
 }
@@ -7761,7 +7762,7 @@ function _invOnCallback(cq){
   }
   if (parts[0] === 'amt'){
     var ex2 = {reply_to_message_id:msg.message_id, reply_markup:{force_reply:true, selective:true, input_field_placeholder:'Сума, напр. 4860'}}; for (var k2 in th) ex2[k2] = th[k2];
-    var q = _invSend(chatId, '✏️ Сума заявки #' + _htmlEsc(id) + ' — напишіть числом у відповідь на це повідомлення' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '.', ex2);
+    var q = _invSend(chatId, '✏️ Напишіть, будь ласка, суму рахунку № ' + _htmlEsc(id) + ' числом у відповідь на це повідомлення' + (who ? ' (' + _htmlEsc(who) + ')' : '') + '.', ex2);
     if (q && q.ok) _invRowSet(inv.r, 'питання_msg', String(inv.q || '').split(',').filter(Boolean).concat([String(q.result.message_id)]).join(','));
     ack('Введіть суму'); return {ok:true, kind:'amt-prompt', id:id};
   }
@@ -8678,7 +8679,7 @@ function tgAdminSetup(body){
     var secret = _tgProp('TG_WEBHOOK_SECRET');
     if(!secret){ secret = 'lb_' + Utilities.getUuid().replace(/-/g,'').slice(0,24); props.setProperty('TG_WEBHOOK_SECRET', secret); }
     var sh = _leadsBotSheet();
-    var send = _tgSend(chatId, '🤖 <b>Бот лідів на зв’язку.</b>\nchat_id збережено, лист «Ліди_Бот» готовий. (Етап 1)');
+    var send = _tgSend(chatId, '👋 <b>Вітаю! Я бот лідів m.kids.</b>\nСтежу, щоб жодна родина не лишилась без відповіді.\n\n👉 <b>Що зробити зараз</b>\nНапишіть у групу дані нового ліда: ім’я, телефон, локація. Я створю картку.\n\n<b>Як ми працюємо</b>\n1. З’явилась картка: зателефонуйте батькам протягом 15 хвилин.\n2. Натисніть кнопку на картці: додзвонились, екскурсія, договір.\n3. Я нагадаю про дзвінок і про екскурсію.');
     return {ok:true, chatId:chatId, secretSet:!!secret, sheetRows:sh.getLastRow(),
             sendOk:!!(send&&send.ok), sendErr:(send&&send.ok)?'':(send&&send.description)};
   } catch(e){ return {ok:false, error:String(e&&e.message||e)}; }
@@ -8748,7 +8749,7 @@ function _tgWebhookCore(e){
     // v7.632: «Start» в особистому чаті з ботом — записуємо в «Бот_Старт» (user_id, ім'я, @username) і відповідаємо; інше в особистому — ігноруємо
     if (msg && msg.chat && msg.chat.type === 'private'){
       if (/^\/start\b/i.test(String(msg.text || ''))){ try { _tgStartLog(msg.from || {}); } catch(_sl){ _tgErr('botStart', _sl); }
-        try { _tgSend(chatId, 'Звіти й ескалації — у групі m.kids Leads'); } catch(_sr){}   // v7.634
+        try { _tgSend(chatId, '👋 Вітаю! Працюємо в групі m.kids Leads: там картки, нагадування і звіти.'); } catch(_sr){}   // v7.634
         return {ok:true, kind:'start', user:String((msg.from || {}).id || '')}; }
       return {ok:true, ignored:'private'};
     }
@@ -8788,7 +8789,7 @@ function _tgWebhookCore(e){
           var parsed = _parseLead(txt);
           var cr = _tgCreateLead(parsed, who);
           return {ok:true, kind:'newlead', id:cr.id};
-        }catch(ce){ _tgErr('createLead', ce); try{ _tgSend(allow,'⚠️ Помилка створення картки (залоговано).'); }catch(_){}; return {ok:false, stage:'create', error:String(ce&&ce.message||ce)}; }
+        }catch(ce){ _tgErr('createLead', ce); try{ _tgSend(allow,'🙏 Не вдалося створити картку. Надішліть, будь ласка, дані ще раз: ім’я, телефон, локація.'); }catch(_){}; return {ok:false, stage:'create', error:String(ce&&ce.message||ce)}; }
       }
       return {ok:true, kind:'ignored'};   // звичайний чат
     }
@@ -8944,7 +8945,7 @@ function _parseLead(text){
 }
 
 // ── ЕТАП 4: картка ліда + кнопки + обробка callback ─────────────────────────
-var LEAD_STATUS_LABEL = {new:'🟡 новий — чекає реакції (SLA 15 хв)', in_progress:'🔵 в роботі',
+var LEAD_STATUS_LABEL = {new:'🟡 новий, чекає на дзвінок до 15 хвилин', in_progress:'🔵 в роботі',
   called:'📞 додзвонились', no_answer:'🔕 не відповів', excursion:'🗓 записаний на екскурсію',
   signed:'✅ підписали договір', refused:'🚫 відмова', closed:'🧹 закрито (тест)',
   unreachable:'📵 не вдалось додзвонитись', callback_later:'⏳ передзвонити пізніше'};
@@ -8953,7 +8954,7 @@ var LEAD_REFUSE = [ ['move','переїзд','переїзд / за кордон
   ['other','інше','інше'] ];
 function _leadCardText(ld){
   var lines = ['🆕 <b>Лід</b>'+(ld.loc?' · '+_htmlEsc(ld.loc):'')];
-  if(!String(ld.loc||'').trim()) lines.push('📍 <b>Локацію не вказано</b> — оберіть кнопкою нижче');   // v7.621
+  if(!String(ld.loc||'').trim()) lines.push('📍 <b>Локацію не вказано.</b> Оберіть її, будь ласка, кнопкою нижче.');   // v7.621
   if(ld.child || ld.age) lines.push('👶 '+_htmlEsc(ld.child||'—')+(ld.age?', '+_htmlEsc(_leadAgeText(ld.age)):''));   // v7.619: вік «3 роки 1 міс»
   if(ld.parent) lines.push('👤 '+_htmlEsc(ld.parent));
   if(ld.phone) lines.push('📞 '+_htmlEsc(ld.phone));
@@ -8968,7 +8969,7 @@ function _leadCardText(ld){
   // відповідальний директор за локацією (тег)
   // v7.156: якщо директорки для локації немає — кажемо це в картці, а не мовчимо.
   var _w=null; try{ _w=_tgWhoFor(ld.loc); }catch(_){}
-  if(_w && !_w.missing) lines.push('👤 Відповідальна: '+_w.tag);
+  if(_w && !_w.missing) lines.push('🙋 Займається: '+_w.tag);
   else if(_w) lines.push('⚠️ Відповідальну не призначено в ТГ_Директори');
   lines.push('');
   if(ld.status==='refused' && ld.refusal) lines.push('🚫 Причина відмови: <b>'+_htmlEsc(ld.refusal)+'</b>');   // v7.617
@@ -9368,7 +9369,7 @@ function _tgCreateLead(parsed, who){
       drow[LB.updated_at] = dnow; sh.getRange(_dr + 1, 1, 1, drow.length).setValues([drow]);
       _mirrorSafe(drow);
       var dld = _leadObj(drow);
-      _tgSend(drow[LB.tg_chat_id] || _leadsChatId(), '🔁 <b>повторне звернення</b>' + (extra ? ': ' + _htmlEsc(extra) : '') + ' (' + (who || '') + ')', {reply_to_message_id:drow[LB.tg_message_id]});
+      _tgSend(drow[LB.tg_chat_id] || _leadsChatId(), '🔁 <b>Родина звернулась ще раз</b>' + (extra ? ': ' + _htmlEsc(extra) : '') + (who ? ' (' + who + ')' : '') + '\nЗателефонуйте їй, будь ласка.', {reply_to_message_id:drow[LB.tg_message_id]});
       try { _tgApi('editMessageText', {chat_id:dld.chat_id, message_id:dld.tg_message_id, text:_leadCardText(dld), parse_mode:'HTML', reply_markup:LEAD_CLOSED_ST[dld.status] ? {inline_keyboard:[]} : _leadKb(dld.lead_id, null, dld)}); } catch(_e){}
       return {ok:true, id:drow[LB.lead_id], repeat:true};
     }
@@ -11361,14 +11362,14 @@ function _tgHandleCallback(cq){
     // v7.617: «🚫 Відмова → інше» — фіксуємо відмову одразу (статус, кнопки прибрано, нагадування вимкнено) і просимо написати свою причину
     if(act==='r:other'){ var ro=_tgUpdateLead(id, act, who);
       if(ro&&ro.ld) _tgApi('editMessageText',{chat_id:ro.ld.chat_id, message_id:ro.ld.tg_message_id, text:_leadCardText(ro.ld), parse_mode:'HTML', reply_markup:{inline_keyboard:[]}});
-      _tgSetPending(cq, id, 'refother', 'напишіть причину відмови (своїми словами):', 'Причина відмови'); return; }
+      _tgSetPending(cq, id, 'refother', 'напишіть, будь ласка, чому родина відмовилась, своїми словами.', 'Причина відмови'); return; }
     // Кнопки, що чекають ВВІД: лише popup-підтвердження, НІЧОГО в чат; наступне повідомлення = ввід.
-    if(act==='note'){    _tgAck(cq); _tgSetPending(cq, id, 'note',    'напишіть примітку:',              'Примітка до ліда'); return; }
-    if(act==='campaign'){_tgAck(cq); _tgSetPending(cq, id, 'campaign','напишіть кампанію:',              'напр. знижка вересень'); return; }   // v7.169
-    if(act==='exother'){ _tgAck(cq); _tgSetPending(cq, id, 'excdate', 'напишіть дату екскурсії (26.08):','ДД.ММ'); return; }
-    if(act==='extother'){_tgAck(cq); _tgSetPending(cq, id, 'exctime', 'напишіть час екскурсії (14:30):', 'ГГ:ХХ'); return; }
-    if(act==='cbother'){ _tgAck(cq); _tgSetPending(cq, id, 'cbdate',  'напишіть дату передзвону (26.08):','ДД.ММ'); return; }
-    if(act==='cbtother'){_tgAck(cq); _tgSetPending(cq, id, 'cbtime',  'напишіть час передзвону (14:30):','ГГ:ХХ'); return; }
+    if(act==='note'){    _tgAck(cq); _tgSetPending(cq, id, 'note',    'напишіть, будь ласка, примітку до ліда.',              'Примітка до ліда'); return; }
+    if(act==='campaign'){_tgAck(cq); _tgSetPending(cq, id, 'campaign','напишіть, будь ласка, назву кампанії.',              'напр. знижка вересень'); return; }   // v7.169
+    if(act==='exother'){ _tgAck(cq); _tgSetPending(cq, id, 'excdate', 'на яку дату екскурсія? Напишіть, наприклад, 26.08.','ДД.ММ'); return; }
+    if(act==='extother'){_tgAck(cq); _tgSetPending(cq, id, 'exctime', 'о котрій екскурсія? Напишіть, наприклад, 14:30.', 'ГГ:ХХ'); return; }
+    if(act==='cbother'){ _tgAck(cq); _tgSetPending(cq, id, 'cbdate',  'коли передзвонити? Напишіть дату, наприклад 26.08.','ДД.ММ'); return; }
+    if(act==='cbtother'){_tgAck(cq); _tgSetPending(cq, id, 'cbtime',  'о котрій передзвонити? Напишіть, наприклад, 14:30.','ГГ:ХХ'); return; }
     // Меню-переходи (лише клавіатура)
     _tgAck(cq);
     if(act==='later'){ _tgEditKb(id, _leadCbKb(id)); return; }          // ⏳ Передзвонити → дати кнопками
@@ -11630,8 +11631,8 @@ function _slaActions(row, nowRef, now, who){
   var setRem = function(k, val){ return function(x){ var r0 = {}; try { r0 = JSON.parse(x[LB.reminders] || '{}') || {}; } catch(_){} r0[k] = val; x[LB.reminders] = JSON.stringify(r0); }; };
   var setCol = function(col, val){ return function(x){ if (LB[col] != null) x[LB[col]] = val; }; };
   var esc = function(kind, mins, why){   // v7.633: ескалація — ПОВНИМ текстом у групу лідів (особисті вимкнено): хто відповідальна, скільки без реакції, картка ліда
-    return {group:'‼️ <b>Ескалація по ліду</b> — ' + why + '\n⏱ без реакції: <b>' + mins + ' хв</b>\n👤 Відповідальна: ' + (w.missing ? '—' : (men || w.name || '—')) +
-               (w.missing ? (w.noLoc ? '\n⚠️ локацію не вказано' : '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку') : '') + '\n\n' + _leadCardText(_leadObj(row)),
+    return {group:(kind === 'na' ? '🔔 <b>Родина чекає на повторний дзвінок</b>\n' + why + ', минуло ще ' + mins + ' хв' : '🔔 <b>Родина чекає на дзвінок уже ' + mins + ' хв</b>') + '\n🙋 Займається: ' + (w.missing ? '—' : (men || w.name || '—')) +
+               (w.missing ? (w.noLoc ? '\n⚠️ локацію не вказано' : '\n⚠️ на локації ' + _htmlEsc(w.loc || '—') + ' не призначено директорку') : '') + '\nХто може зателефонувати зараз? Дякую!\n\n' + _leadCardText(_leadObj(row)),
             dm:''};
   };
   if (st === 'new' && !row[LB.first_reaction_at]){
@@ -11639,7 +11640,7 @@ function _slaActions(row, nowRef, now, who){
     var mins = Math.round((nowRef - cMs) / 60000); if (mins < 0) return out;
     if (mins >= TG_M30 && !rem.r2){ var e2 = esc('sla', mins, 'немає першої реакції');
       out.push({key:'r2', text:e2.group, dm:e2.dm, patch:[setRem('r2', now), setRem('r1', rem.r1 || now), setCol('r2_sent_at', now)]}); }
-    else if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:(w.missing ? (men ? men + ', ' : '') + '<b>лід без реакції і без відповідальної</b>' : '⏰ ' + men + ', <b>лід без реакції</b>') + warn,
+    else if (mins >= TG_M15 && !rem.r1) out.push({key:'r1', text:(w.missing ? (men ? men + ', ' : '') + '<b>родина чекає на дзвінок, а відповідальну ще не призначено</b>' : '⏰ ' + men + ', <b>родина чекає на дзвінок</b>. Зателефонуйте, будь ласка, і натисніть кнопку на картці.') + warn,
       patch:[setRem('r1', now), setCol('r1_sent_at', now)]});
   }
   else if (st === 'no_answer'){
@@ -11648,9 +11649,9 @@ function _slaActions(row, nowRef, now, who){
     var lastMs = _leadMs(row[LB.last_noanswer_at] || row[LB.updated_at]); if (lastMs == null) return out;
     var att = Math.max(1, Number(row[LB.call_attempts] || 0)), nk = 'na' + att, ek = 'naEsc' + att;
     if (!rem[nk] && (nowRef - lastMs) / 3600000 >= TG_CALLH)
-      out.push({key:nk, text:'🔁 ' + men + ', час набрати ще раз (спроба ' + Math.min(att + 1, 3) + '/3)' + warn, patch:[setRem(nk, now)]});
+      out.push({key:nk, text:'🔁 ' + men + ', спробуйте, будь ласка, зателефонувати ще раз. Це спроба ' + Math.min(att + 1, 3) + ' з 3.' + warn, patch:[setRem(nk, now)]});
     else if (rem[nk] && !rem[ek]){ var rMs = _leadMs(rem[nk]);
-      if (rMs != null && nowRef - rMs >= TG_M30 * 60000){ var eN = esc('na', Math.round((nowRef - rMs) / 60000), 'після «час набрати ще раз» немає дії (спроба ' + att + '/3)');
+      if (rMs != null && nowRef - rMs >= TG_M30 * 60000){ var eN = esc('na', Math.round((nowRef - rMs) / 60000), 'Нагадував про спробу ' + Math.min(att + 1, 3) + ' з 3');
         out.push({key:ek, text:eN.group, dm:eN.dm, patch:[setRem(ek, now)]}); } }
   }
   else if (st === 'excursion' && row[LB.excursion_date]){
@@ -11658,13 +11659,13 @@ function _slaActions(row, nowRef, now, who){
     var day00 = _leadDateTimeMs(row[LB.excursion_date], '00:00', nowRef), excDT = _leadDateTimeMs(row[LB.excursion_date], tt, nowRef);
     if (day00 == null || excDT == null) return out;
     var eve = TG_TEST ? (excDT - 4 * 60000) : (day00 - 6 * HR), pre2 = TG_TEST ? (excDT - 2 * 60000) : (excDT - 2 * HR), after = TG_TEST ? (excDT + 4 * 60000) : (day00 + 33 * HR);
-    if (!rem.exEve && past(eve)) out.push({key:'exEve', text:due(eve) ? '🔔 ' + men + ' завтра о ' + tt + ' екскурсія — ' + _htmlEsc(row[LB.child] || 'лід') + warn : '', patch:[setRem('exEve', 1)]});
-    if (!rem.ex2h && past(pre2)) out.push({key:'ex2h', text:(due(pre2) && (TG_TEST || _exc2hOk(excDT, nowRef))) ? '⏰ ' + men + ' за 2 год екскурсія о ' + tt + warn : '', patch:[setRem('ex2h', 1)]});
-    if (!rem.exAfter && past(after)) out.push({key:'exAfter', text:due(after) ? '❓ ' + men + ' чим закінчилась екскурсія? онови статус ліда' + warn : '', patch:[setRem('exAfter', 1)]});
+    if (!rem.exEve && past(eve)) out.push({key:'exEve', text:due(eve) ? '🗓 ' + men + ', завтра о ' + tt + ' екскурсія, чекаємо на родину: ' + _htmlEsc(row[LB.child] || 'лід') + '.' + warn : '', patch:[setRem('exEve', 1)]});
+    if (!rem.ex2h && past(pre2)) out.push({key:'ex2h', text:(due(pre2) && (TG_TEST || _exc2hOk(excDT, nowRef))) ? '⏰ ' + men + ', за 2 години екскурсія, о ' + tt + '. Гарної зустрічі!' + warn : '', patch:[setRem('ex2h', 1)]});
+    if (!rem.exAfter && past(after)) out.push({key:'exAfter', text:due(after) ? '😊 ' + men + ', як минула екскурсія? Оновіть, будь ласка, статус на картці.' + warn : '', patch:[setRem('exAfter', 1)]});
   }
   else if (st === 'callback_later' && row[LB.callback_date]){
     var cbT = _leadDateTimeMs(row[LB.callback_date], _fmtTime(row[LB.callback_time]) || (TG_TEST ? '00:00' : '09:00'), nowRef);
-    if (cbT != null && !rem.cb && past(cbT)) out.push({key:'cb', text:due(cbT) ? '📞 ' + men + ' час передзвонити (' + _htmlEsc(row[LB.callback_date]) + (_fmtTime(row[LB.callback_time]) ? (' о ' + _fmtTime(row[LB.callback_time])) : '') + ')' + warn : '', patch:[setRem('cb', 1)]});
+    if (cbT != null && !rem.cb && past(cbT)) out.push({key:'cb', text:due(cbT) ? '📞 ' + men + ', нагадую: домовлялись передзвонити ' + _htmlEsc(row[LB.callback_date]) + (_fmtTime(row[LB.callback_time]) ? (' о ' + _fmtTime(row[LB.callback_time])) : '') + '.' + warn : '', patch:[setRem('cb', 1)]});
   }
   return out;
 }
@@ -12348,7 +12349,7 @@ function doGet(e) {
     else if (action === 'syncExport')         result = syncExport(e.parameter || {});
     else if (action === 'issueUserToken')     result = issueUserToken(e.parameter || {});   // v7.798 вхід старої для проксі нової (лише токен синхронізації)
     else if (action === 'issueTestTokens')    result = issueTestTokens(e.parameter || {});   // v7.789 тестові входи нової системи (лише токен синхронізації)   // v7.788 синхронізація стара → нова (лише токен терміналу)   // v7.787 нова система (mkids-system) перевіряє токен старої
-    else if (action === 'ping')               result = {ok:true, msg:'pong v7.832', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
+    else if (action === 'ping')               result = {ok:true, msg:'pong v7.833', ts: new Date().toISOString(), scriptId:(function(){ try { return ScriptApp.getScriptId(); } catch(_s){ return ''; } })(), authEnforce: _authEnforceOn(), cli: _cliInfo()};
     else if (action === 'getSystemMode')      result = getSystemMode();   // v7.797 «лише читання» (перехід), без токена
     else if (action === 'getLoginUsers')      result = getLoginUsers();   // v7.491 публічний список для входу
     else if (action === 'getLocations')       result = getLocations({noCache: String(e.parameter && e.parameter.nocache || '') === '1'});   // v7.274 кеш 5 хв
@@ -25294,13 +25295,19 @@ function _payShort(n){
   if (/^(ФОП )?[А-ЯІЇЄҐ'’ʼ\-]+( [А-ЯІЇЄҐ'’ʼ\-]+){2}$/.test(x)) x = x.split(' ').map(function(w, i){ return w === 'ФОП' && !i ? w : w.toLowerCase().replace(/(^|-)(\S)/g, function(a, b, c){ return b + c.toUpperCase(); }); }).join(' ');
   return x.slice(0, 80);
 }
+// Чиста: причина людськими словами — лише для показу; збережені й порівнювані причини (x.hold) не міняємо, інакше бот напише про старі рахунки вдруге
+function _payHuman(why){
+  var w = String(why || '').replace(/UA[\dA-ZА-ЯІЇЄ]{10,}/gi, 'IBAN').replace(/\d{8,}/g, '…').replace(/^рахунок без IBAN\.?$/i, 'у рахунку не видно номера банківського рахунку. Надішліть, будь ласка, чіткіше фото або реквізити').replace(/IBAN прочитано з помилкою[^.]*/i, 'номер банківського рахунку прочитав неточно. Звірте його, будь ласка, з рахунком').replace(/змінився IBAN/gi, 'змінився номер банківського рахунку').replace(/звірте IBAN/gi, 'звірте номер банківського рахунку')
+    .replace(/IBAN/g, 'IBAN (номер банківського рахунку)').replace(/набрати вручну/gi, 'наберіть вручну').replace(/(^|[.:,;—] )(наберіть|перевірте)(?!, будь ласка)/gi, '$1$2, будь ласка,');
+  w = w.replace(/, будь ласка,(?=\s*($|[.;]))/g, ', будь ласка'); return w.charAt(0).toUpperCase() + w.slice(1);
+}
 // Чиста: один короткий текст і для CFO, і для групи: стан, хто, скільки; далі лише те, що треба зробити (CFO 29.12.2026)
 function _payText(st, o){
-  var esc = _htmlEsc, head = {'збережено':'✅ <b>Набрано</b>', 'частково':'❗️ <b>Набрано частину</b>', 'невідомо':'❓ <b>Під питанням</b>', 'стоїть':'❓ <b>Під питанням, не набрано</b>', 'витяг':'✅ <b>Витяг прийнято</b>'}[st]; if (!head) return '';
-  var why = String(o.why || '').replace(/UA[\dA-ZА-ЯІЇЄ]{10,}/gi, 'IBAN').replace(/\d{8,}/g, '…').slice(0, 250); var m2 = /другий платіж на .*?не набирали/i.exec(why); if (st === 'невідомо') why = 'Банк не відповів: перевірте в Приваті, чи є цей платіж' + (m2 ? '. ' + m2[0].charAt(0).toUpperCase() + m2[0].slice(1) : '');
+  var esc = _htmlEsc, head = {'збережено':'✅ <b>Платіж підготовлено, чекає підпису</b>', 'частково':'☝️ <b>Підготовлено лише частину суми</b>', 'невідомо':'⏳ <b>Банк поки не відповів</b>', 'стоїть':'❓ <b>Потрібна ваша допомога, платіж ще не підготовлено</b>', 'витяг':'✅ <b>Дякую, витяг прийнято</b>'}[st]; if (!head) return '';
+  var why = String(o.why || '').replace(/UA[\dA-ZА-ЯІЇЄ]{10,}/gi, 'IBAN').replace(/\d{8,}/g, '…').slice(0, 250); var m2 = /другий платіж на .*?не набирали/i.exec(why); if (st === 'невідомо') why = 'Перевірте, будь ласка, у Приват24, чи з’явився цей платіж' + (m2 ? '. ' + m2[0].charAt(0).toUpperCase() + m2[0].slice(1) : '');
   return [head, esc([_payShort(o.name) || 'отримувача не прочитано', o.sum ? _invMoneyUa(o.sum) + ' грн' : '', o.loc].filter(Boolean).join(' · ')),
     o.rest && st === 'збережено' ? 'Двома платежами: ' + _invMoneyUa(o.pay.amount) + ' з рахунку енергозбереження, ' + _invMoneyUa(o.rest.amount) + ' з основного' : '',
-    o.note ? esc(o.note) : '', st !== 'збережено' && why ? esc(why.charAt(0).toUpperCase() + why.slice(1)) : ''].concat((o.warn || []).map(function(w){ return '⚠️ ' + esc(w); })).filter(Boolean).join('\n');
+    o.note ? esc(o.note) : '', st !== 'збережено' && why ? esc(_payHuman(why)) : ''].concat((o.warn || []).map(function(w){ return '☝️ ' + esc(_payHuman(w)); })).filter(Boolean).join('\n');
 }
 function _payTell(sh, H, rowNum, st, o){
   o.warn = (o.warn || []).concat(o.again && st === 'збережено' ? ['Якщо вже набрали вручну, цей видаліть'] : []);
@@ -25330,7 +25337,7 @@ function _payMark(row, H, id, o){
 function _payListText(items, dmy, day){
   var esc = function(x){ return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }, line = function(x){ return '• ' + esc([(_payShort(x.name) || 'отримувача не прочитано').slice(0, 60), x.sum ? _invMoneyUa(x.sum) + ' грн' : '', x.loc].filter(Boolean).join(' · ')); };
   var ok = items.filter(function(x){ return x.st === 'збережено'; }), q = items.filter(function(x){ return x.st !== 'збережено' && x.st !== 'раніше'; }), late = items.filter(function(x){ return x.st === 'раніше'; }), cut = function(a, f){ return a.slice(0, 15).map(f).concat(a.length > 15 ? ['… і ще ' + (a.length - 15)] : []); };
-  return ['<b>Платежі на ' + dmy + '</b>', day ? 'Надійшло сьогодні: ' + day.got + ' · набрано: ' + day.ok + ' · під питанням: ' + (day.got - day.ok) : '', ok.length ? '\n<b>✅ Набрано: ' + ok.length + '</b>\n' + cut(ok, function(x){ return line(x) + (x.warn ? '\n   ⚠️ ' + esc(x.warn) : ''); }).join('\n') : '', q.length ? '\n<b>❓ Під питанням: ' + q.length + '</b>\n' + cut(q, function(x){ return line(x) + '\n   ' + esc(String(x.why || '').slice(0, 160)); }).join('\n') : '', late.length ? '\n<b>⏳ Набрано раніше, у виписці ще не бачу: ' + late.length + '</b>\n' + cut(late, line).join('\n') : ''].filter(Boolean).join('\n');
+  return ['📋 <b>Платежі за ' + dmy + '</b>', day ? 'Сьогодні надійшло: ' + day.got + ' · підготовлено: ' + day.ok + ' · потребують уточнення: ' + (day.got - day.ok) : '', ok.length ? '\n<b>✅ Підготовлено: ' + ok.length + '</b>\n' + cut(ok, function(x){ return line(x) + (x.warn ? '\n   ☝️ ' + esc(_payHuman(x.warn)) : ''); }).join('\n') : '', q.length ? '\n<b>❓ Потребують уточнення: ' + q.length + '</b>\n' + cut(q, function(x){ return line(x) + '\n   ' + esc(_payHuman(x.why).slice(0, 220)); }).join('\n') : '', late.length ? '\n<b>⏳ Підготовлено раніше, оплати ще не видно: ' + late.length + '</b>\n' + cut(late, line).join('\n') : ''].filter(Boolean).join('\n');
 }
 // Раз на день о 15:45 (Київ): що набрано сьогодні і що досі під питанням (не оплачено й не відхилено).
 function _payDayList(now){
@@ -58748,7 +58755,7 @@ function ghzdSaveKid(b){
     cur[1] = c.name; cur[14] = Utilities.formatDate(new Date(), 'Europe/Kiev', 'dd.MM.yyyy HH:mm'); cur[15] = _ghzdWho(au);
     if (KR[id]) sh.getRange(KR[id].row, 1, 1, cur.length).setValues([cur]); else sh.appendRow(cur);
     var effPack = String(cur[3] || '').trim() || _ghzdDefaultPack(c.loc);
-    if (fresh) _ghzdTg('⚖️ Нова дитина ГХЗД: ' + _htmlEsc(c.name) + ', ' + _htmlEsc(c.loc) + (effPack ? '' : ' — ⚠️ локація без пакета ГХЗД, призначте пакет'));
+    if (fresh) _ghzdTg('👶 Нова дитина ГХЗД: ' + _htmlEsc(c.name) + ', ' + _htmlEsc(c.loc) + (effPack ? '. Перевірте, будь ласка, документи.' : '. У локації ще немає пакета ГХЗД, призначте його, будь ласка.'));
     return {ok:true, pack:effPack, warn:(/^так$/.test(String(cur[2])) && !effPack) ? 'Локація «' + c.loc + '» не входить у жоден пакет ГХЗД — пакет призначить юрист або CFO' : ''};
   } finally { lock.releaseLock(); }
 }
@@ -59431,8 +59438,8 @@ function ghzdCycleAct(b){
       if (to === 'Готово директором' && row.st !== 'Звірено юристом' && !U.eval.canReady) return {ok:false, error:'Ще не все готово: ' + U.eval.reasons.join('; '), eval:U.eval};
       if (to === 'Директор готує' && row.st === 'Готово директором' && !String(b.note || '').trim()) return {ok:false, error:'Вкажіть, що виправити (коментар директору)'};
       _ghzdCycMove(row, to, who, String(b.note || ''));
-      if (to === 'Готово директором') _ghzdTg('✅ ГХЗД ' + _htmlEsc(loc) + ' (' + _htmlEsc(pack) + '), ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ': директор підготував пакет — можна звіряти' + (test ? ' [тест]' : ''));
-      if (to === 'Директор готує' && law) _ghzdTgTo('директор ' + loc, String((S['Загальні'] || {})['DIR_CHAT_' + loc] || ''), '↩️ ГХЗД ' + _htmlEsc(loc) + ': юрист повернув пакет за ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' — ' + _htmlEsc(b.note));
+      if (to === 'Готово директором') _ghzdTg('✅ ГХЗД ' + _htmlEsc(loc) + ' (' + _htmlEsc(pack) + '), ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ': директор підготував пакет. Можна перевіряти.' + (test ? ' [тест]' : ''));
+      if (to === 'Директор готує' && law) _ghzdTgTo('директор ' + loc, String((S['Загальні'] || {})['DIR_CHAT_' + loc] || ''), '↩️ ГХЗД ' + _htmlEsc(loc) + ', ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + '\nЮрист просить дещо виправити: ' + _htmlEsc(b.note) + '\nПісля цього натисніть, будь ласка, «Готово» ще раз.');
       return {ok:true, status:to};
     }
     // пакет цілком (усі локації): «Звірено юристом», «Подано в УО»
@@ -59478,12 +59485,12 @@ function _ghzdCycleDaily(){
     if (made.length) lawMsg.push('📦 ' + pk + ', ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ': сформовано (' + made.join(', ') + '), подача до ' + _ghzdDmy(d.deadline));
     _ghzdUnitsFor([{pack:pk, ym:ym}], au).forEach(function(u){
       if (u.status !== 'Сформовано' && u.status !== 'Директор готує') return;
-      var miss = u.eval.blockN, txt = '📦 <b>ГХЗД ' + _htmlEsc(u.loc) + '</b>, ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + ' — статус «' + u.status + '».\n' +
-        (u.eval.canReady ? 'Усе зібрано — натисніть «Готово» у вкладці ГХЗД.' : 'Бракує: ' + _htmlEsc(u.eval.reasons.join('; ')) + '.') + '\nПодача в УО до ' + _ghzdDmy(u.deadline) + (u.overdue ? ' ⛔ прострочено' : '');
+      var miss = u.eval.blockN, txt = '📦 <b>ГХЗД ' + _htmlEsc(u.loc) + '</b>, ' + GHZD_MON[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4) + '\n' +
+        (u.eval.canReady ? '🎉 Усе зібрано! Натисніть, будь ласка, «Готово» у вкладці ГХЗД.' : 'Щоб подати пакет, залишилось додати: ' + _htmlEsc(u.eval.reasons.join('; ')) + '.') + (u.overdue ? '\n☝️ Строк подачі вже минув (' + _ghzdDmy(u.deadline) + '). Допоможіть, будь ласка, завершити сьогодні.' : '\nПодаємо в управління освіти до ' + _ghzdDmy(u.deadline) + '. Дякую!');
       _ghzdTgTo('директор ' + u.loc, String(G['DIR_CHAT_' + u.loc] || ''), txt);
     });
   });
-  if (lawMsg.length) _ghzdTg('🏛 <b>ГХЗД — цикл</b>\n' + lawMsg.map(_htmlEsc).join('\n'));
+  if (lawMsg.length) _ghzdTg('🏛 <b>ГХЗД: нові пакети</b>\n' + lawMsg.map(_htmlEsc).join('\n'));
 }
 // GET ghzdKidCard&cardId= — блок ГХЗД у картці дитини (ті самі дані, що на вкладці ГХЗД)
 function ghzdKidCard(p){
