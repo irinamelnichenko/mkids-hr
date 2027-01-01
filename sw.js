@@ -5,7 +5,7 @@
 //   • GET до /macros/ (Apps Script) → network-only, fallback на cache
 //   • GET до інших static URLs → cache-first з фоновим оновленням
 
-var CACHE = 'mkids-cache-v7.807';
+var CACHE = 'mkids-cache-v7.836';
 // v7.401: бібліотеки (xlsx 952 КБ, pdf.js + worker 1,3 МБ, chart.js, Leaflet) — в ОКРЕМОМУ кеші, який НЕ
 // стирається з кожним релізом і не перекачується щоразу у фоні. Нова версія бібліотеки → змінити LIBS.
 var LIBS = 'mkids-libs-v1';
@@ -15,6 +15,7 @@ var SHELL = [
   './',
   'brand.css',          // v7.785 фірмовий стиль
   'logo.png',
+  'moved.js?v=1',       // 01.01.2027 стара закрита для локацій
   'activities.html',
   'leads.html',
   'meals.html',
